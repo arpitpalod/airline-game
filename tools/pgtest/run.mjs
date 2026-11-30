@@ -84,13 +84,14 @@ await db.exec(`update public.game_params set num = case key when 'growth_year_in
 const z5Params = (await db.query(`select key, num::float from public.game_params where key in ('event_fx_prob_day', 'bot_fight_random')`)).rows;
 await db.exec(`update public.game_params set num = case key when 'event_fx_prob_day' then 0.003 else 0 end
   where key in ('event_fx_prob_day', 'bot_fight_random');`);
-// The checks written before migration 0024 run with the old disruption rates and the old computer-run airlines (one route per
-// aircraft, no cost floor, fights that fill every seat) and fares that ignore fuel; checks_14 puts the 0024 values back.
+// The checks written before migration 0024 run with the old disruption rates, computer-run airlines with no cost floor and
+// fights that fill every seat, and fares that ignore fuel; checks_14 puts the 0024 values back. (Since 0042 they plan with
+// the current planner: the old one-route-per-aircraft planner is gone.)
 const y1Params = (await db.query(`select key, num::float from public.game_params where key in ('ground_prob_day', 'event_fuel_prob_day',
-  'event_engine_prob_day', 'bot_drop_min_days', 'bot_plan', 'bot_sell_floor_lf', 'bot_fight_follow', 'fuel_pass')`)).rows;
+  'event_engine_prob_day', 'bot_drop_min_days', 'bot_sell_floor_lf', 'bot_fight_follow', 'fuel_pass')`)).rows;
 await db.exec(`update public.game_params set num = case key when 'ground_prob_day' then 0.004 when 'event_fuel_prob_day' then 0.004
     when 'event_engine_prob_day' then 0.002 when 'bot_drop_min_days' then 364 else 0 end
-  where key in ('ground_prob_day', 'event_fuel_prob_day', 'event_engine_prob_day', 'bot_drop_min_days', 'bot_plan',
+  where key in ('ground_prob_day', 'event_fuel_prob_day', 'event_engine_prob_day', 'bot_drop_min_days',
                 'bot_sell_floor_lf', 'bot_fight_follow', 'fuel_pass');`);
 
 // The checks written before migration 0041 run without gems (hidden demand); checks_29 switches them on.

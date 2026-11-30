@@ -58,7 +58,9 @@ export async function checks2c(t) {
   const bots = await q(`select al.code, al.is_ai, (select count(*)::int from public.aircraft x where x.airline_id = al.id) fleet
     from public.airlines al where al.world_id = $1 and al.is_ai order by al.code`, [W]);
   const want = await one(`select sum(ceil(game.bot_trips(aircraft, weekly_trips, 0.5)::numeric / weekly_trips))::int from public.bot_network`);
-  ok('six computer-run airlines start on day 1, fleets scaled to the world', bots.length === 6 && bots.reduce((s, b) => s + b.fleet, 0) === want,
+  // since 0024 they share aircraft between routes, so they need fewer than one aircraft per route
+  ok('six computer-run airlines start on day 1, fleets scaled to the world', bots.length === 6 && bots.every((b) => b.fleet > 0)
+    && bots.reduce((s, b) => s + b.fleet, 0) <= want && bots.reduce((s, b) => s + b.fleet, 0) >= 0.5 * want,
     bots.map((b) => `${b.code} ${b.fleet}`).join(', '));
   const trunks = await q(`select m.a || '-' || m.b mkt, (select count(*)::int from public.routes r join public.airlines al on al.id = r.airline_id
       where al.is_ai and al.world_id = $1 and least(r.origin, r.dest) = m.a and greatest(r.origin, r.dest) = m.b
