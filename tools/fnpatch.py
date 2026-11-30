@@ -6,6 +6,9 @@ patch.py defines:
   HEAD = '-- Migration 00NN (spec ...): ...\\n...'   # the migration's opening comment and any plain SQL (tables, values)
   PATCHES = [('game.sell_week', [(old, new), ...]), ...]   # each old text must occur exactly once
   TAIL = '...'                                        # optional SQL after the functions
+or, for a restructure (splitting or moving code):
+  NEEDS = ['game.sell_week', ...]                     # the functions whose current definitions it needs
+  BUILD = lambda defs: '...'                          # returns the whole migration text
 
 The current definitions come from the local test database with every migration in supabase/migrations applied
 (tools/pgtest/fndef.mjs), so a patch always starts from what is live once those migrations are. A function patched
@@ -34,6 +37,11 @@ def edit(name, text, edits):
 def main():
     spec, out = sys.argv[1], sys.argv[2]
     p = runpy.run_path(spec)
+    if 'BUILD' in p:   # a restructure: BUILD(current definitions) returns the whole migration
+        with open(out, 'w') as f:
+            f.write(p['BUILD'](current(p['NEEDS'])))
+        print(f'wrote {out} from {len(p["NEEDS"])} functions')
+        return
     defs = current([n for n, _ in p['PATCHES']])
     parts = [p.get('HEAD', '')]
     for name, edits in p['PATCHES']:
