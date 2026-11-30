@@ -23,7 +23,8 @@ import { Admin } from './screens/Admin';
 import { Extras } from './screens/Extras';
 import { Insights } from './screens/Insights';
 import { Consultant } from './screens/Consultant';
-import { Ops, OpsDollar, OpsFuel, OpsMaint, OpsStyle } from './screens/Ops';
+import { Ops, OpsHedging, OpsMaint, OpsStyle } from './screens/Ops';
+import { Studies } from './screens/Studies';
 import { NewWorld, Worlds } from './screens/Worlds';
 
 const PICK_KEY = 'airline-game-airline';
@@ -130,8 +131,10 @@ function GameProvider({ game }: { game: Game }) {
           <Route path="/network" element={<Network />} />
           <Route path="/route/:id" element={<RouteDetail />} />
           <Route path="/ops" element={<Ops />} />
-          <Route path="/ops/fuel" element={<OpsFuel />} />
-          <Route path="/ops/dollars" element={<OpsDollar />} />
+          <Route path="/ops/hedging" element={<OpsHedging />} />
+          <Route path="/ops/fuel" element={<Navigate to="/ops/hedging?show=fuel" replace />} />
+          <Route path="/ops/dollars" element={<Navigate to="/ops/hedging?show=usd" replace />} />
+          <Route path="/studies" element={<Studies />} />
           <Route path="/ops/maintenance" element={<OpsMaint />} />
           <Route path="/ops/style" element={<OpsStyle />} />
           <Route path="/fleet" element={<Fleet />} />

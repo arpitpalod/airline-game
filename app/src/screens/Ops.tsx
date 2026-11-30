@@ -2,19 +2,19 @@
 // for the whole fleet (fuel hedging, dollar hedging from 0026, maintenance, operating style). Every choice shows its cost or
 // revenue before and after.
 import { useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { call } from '../lib/api';
 import { useAirlineDaily, useAirlineOps, useCostBenchmarks, useFleet, useGame, useMaintPlans, useOpStyles, useOpsPreview, useRoutes } from '../lib/data';
 import { Cap, fxRefOf, gameDate, inr, money, num, pct, perDollar, perKg, plural, unit, usd, weekOf } from '../lib/format';
 import type { AirlineDaily, OpsPreview } from '../lib/types';
 import { CrewCard } from '../components/PilotsCard';
 import { useAction } from '../components/toast';
-import { Badge, Button, Loading, PageHeader } from '../components/ui';
+import { Badge, Button, Loading, PageHeader, Seg } from '../components/ui';
 import { CashButton } from '../components/Cash';
 
 // ---------- cost lines ----------
 const LINES: { key: string; name: string; color: string; lever: string; to?: string; usd?: boolean; of: (d: AirlineDaily) => number }[] = [
-  { key: 'fuel', name: 'Fuel', color: '#0E7C70', lever: 'Fuel hedging · operating style', to: '/ops/fuel', of: (d) => d.c_fuel },
+  { key: 'fuel', name: 'Fuel', color: '#0E7C70', lever: 'Fuel hedging · operating style', to: '/ops/hedging?show=fuel', of: (d) => d.c_fuel },
   { key: 'aircraft', name: 'Aircraft', color: '#4FA59A', lever: 'Lease or buy, in Get aircraft · insurance included', to: '/market', usd: true, of: (d) => d.c_rent + d.c_depr + Number(d.c_insurance ?? 0) },
   { key: 'maintenance', name: 'Maintenance', color: '#9AD0C7', lever: 'Maintenance strategy', to: '/ops/maintenance', usd: true, of: (d) => d.c_maint },
   { key: 'crew', name: 'Crew', color: '#1E5AA8', lever: 'Hired for you · operating style', to: '/ops/style', of: (d) => d.c_crew },
@@ -204,7 +204,7 @@ export function Ops() {
                   })}
                 </div>
                 {usdCost > 0 && !money.pegged && (
-                  <Link to="/ops/dollars" className="fx-strip" aria-label="Currency: open dollar hedging">
+                  <Link to="/ops/hedging?show=usd" className="fx-strip" aria-label="Currency: open dollar hedging">
                     <div className="fx-head"><span className="small strong">Currency</span><span className="small strong" style={{ color: 'var(--accent)' }}>Hedge ›</span></div>
                     <div><div className="tiny muted">{Cap(money.word.replace(/^the /, ''))}</div><div className="strong num">{perDollar(world.fx_inr_usd)}</div><div className="tiny muted">a dollar</div></div>
                     <div><div className="tiny muted">In dollars</div><div className="strong num">{pct(usdCost / (allCost || 1))}</div><div className="tiny muted">of your costs</div></div>
@@ -226,12 +226,12 @@ export function Ops() {
             <div className="card-title" style={{ padding: '14px 16px 0' }}><h2>Your strategies</h2><span className="small muted">for the whole fleet</span></div>
             {!o ? <Loading h={120} /> : (
               <div className="list">
-                <Link to="/ops/fuel" className="item link">
+                <Link to="/ops/hedging?show=fuel" className="item link">
                   <div className="grow"><div className="tiny muted">Fuel hedging</div><div className="strong">{o.hedge_share > 0 ? `${pct(o.hedge_share)} of each week's fuel` : 'No hedge'}</div></div>
                   <span className={`small ${hedgeWeek > 0 ? 'good' : hedgeWeek < 0 ? 'bad-ink' : 'muted'}`}>
                     {hedgeWeek > 0 ? `Saved ${inr(hedgeWeek)} last week` : hedgeWeek < 0 ? `Cost ${inr(-hedgeWeek)} last week` : 'No hedge result yet'}</span>
                 </Link>
-                <Link to="/ops/dollars" className="item link">
+                <Link to="/ops/hedging?show=usd" className="item link">
                   <div className="grow"><div className="tiny muted">Dollar hedging</div><div className="strong">{o.usd_hedge_share > 0 ? `${pct(o.usd_hedge_share)} of each week's dollars` : 'No hedge'}</div></div>
                   <span className={`small ${usdHedgeWeek > 0 ? 'good' : usdHedgeWeek < 0 ? 'bad-ink' : 'muted'}`}>
                     {usdHedgeWeek > 0 ? `Saved ${inr(usdHedgeWeek)} last week` : usdHedgeWeek < 0 ? `Cost ${inr(-usdHedgeWeek)} last week` : 'No hedge result yet'}</span>
@@ -294,7 +294,7 @@ function Expect({ title, items, note }: { title: ReactNode; items: { label: stri
 
 const signed = (x: number) => (Math.abs(x) < 1 ? `±${money.symbol}0` : `${x > 0 ? '+' : '−'}${inr(Math.abs(x))}`);
 
-export function OpsFuel() {
+export function OpsFuel({ head = true }: { head?: boolean } = {}) {
   const { world, airline, ref } = useGame();
   const pv = useOpsPreview();
   const daily = useAirlineDaily(91);
@@ -303,7 +303,7 @@ export function OpsFuel() {
   const p = pv.data;
   const step = Number(ref.param.hedge_step ?? 0.25), max = Number(ref.param.hedge_max ?? 0.75);
   const options = useMemo(() => Array.from({ length: Math.round(max / step) + 1 }, (_, i) => Math.round(i * step * 100) / 100), [step, max]);
-  if (!p) return <div className="stack-lg"><PageHeader title="Fuel hedging" back="/ops" /><Loading /></div>;
+  if (!p) return <div className="stack-lg">{head && <PageHeader title="Fuel hedging" back="/ops" />}<Loading /></div>;
   const share = pick ?? p.hedge_share;
   const cur = p.styles.find((s) => s.key === p.style);
   const fuelWeek = cur?.fuel_week ?? 0;
@@ -320,7 +320,7 @@ export function OpsFuel() {
     : h <= 0.25 ? 'Takes the edge off a shock.' : h <= 0.5 ? "Half of each week's fuel bought ahead: steadier costs." : 'Most of the bill fixed 13 weeks ahead. Costly if prices fall.');
   return (
     <div className="stack-lg">
-      <PageHeader title="Fuel hedging" back="/ops" sub={`Buy part of each week's fuel ${p.hedge_lead_weeks} weeks ahead, at the price expected then plus ${pct(p.hedge_premium)}. It evens out shocks, and costs a little when prices fall.`} />
+      {head ? <PageHeader title="Fuel hedging" back="/ops" sub={`Buy part of each week's fuel ${p.hedge_lead_weeks} weeks ahead, at the price expected then plus ${pct(p.hedge_premium)}. It evens out shocks, and costs a little when prices fall.`} /> : <p className="small muted">{`Buy part of each week's fuel ${p.hedge_lead_weeks} weeks ahead, at the price expected then plus ${pct(p.hedge_premium)}. It evens out shocks, and costs a little when prices fall.`}</p>}
       <div className="split">
         <div className="stack-lg">
           <div className="card stack" style={{ gap: 8 }}>
@@ -363,7 +363,7 @@ export function OpsFuel() {
   );
 }
 
-export function OpsDollar() {
+export function OpsDollar({ head = true }: { head?: boolean } = {}) {
   const { world, airline } = useGame();
   const pv = useOpsPreview();
   const daily = useAirlineDaily(91);
@@ -372,7 +372,7 @@ export function OpsDollar() {
   const p = pv.data;
   const u = p?.usd;
   const options = useMemo(() => (u ? Array.from({ length: Math.round(u.max / u.step) + 1 }, (_, i) => Math.round(i * u.step * 100) / 100) : []), [u]);
-  if (!p || !u) return <div className="stack-lg"><PageHeader title="Dollar hedging" back="/ops" /><Loading /></div>;
+  if (!p || !u) return <div className="stack-lg">{head && <PageHeader title="Dollar hedging" back="/ops" />}<Loading /></div>;
   const share = pick ?? u.share;
   const fx = world.fx_inr_usd, weak = fx / u.ref - 1;
   const usdWeek = u.week_usd * fx;
@@ -390,7 +390,7 @@ export function OpsDollar() {
   const res = (xs: typeof days) => sum(xs, (d) => d.usd_hedge_inr ?? 0);
   return (
     <div className="stack-lg">
-      <PageHeader title="Dollar hedging" back="/ops" sub={`Aircraft rent, maintenance and dollar loans are paid in dollars; your fares are in ${money.plural}. Buy part of each week's dollars ${p.hedge_lead_weeks} weeks ahead, at the rate expected then plus ${pct(u.premium)}.`} />
+      {head ? <PageHeader title="Dollar hedging" back="/ops" sub={`Aircraft rent, maintenance and dollar loans are paid in dollars; your fares are in ${money.plural}. Buy part of each week's dollars ${p.hedge_lead_weeks} weeks ahead, at the rate expected then plus ${pct(u.premium)}.`} /> : <p className="small muted">{`Aircraft rent, maintenance and dollar loans are paid in dollars; your fares are in ${money.plural}. Buy part of each week's dollars ${p.hedge_lead_weeks} weeks ahead, at the rate expected then plus ${pct(u.premium)}.`}</p>}
       <div className="split">
         <div className="stack-lg">
           <div className="card stack" style={{ gap: 8 }}>
@@ -553,6 +553,20 @@ export function OpsStyle() {
           <p className="tiny muted" style={{ textAlign: 'center' }}>Pilot and cabin crew salaries are not affected.</p>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Hedging (refactor, merge C): fuel and dollar hedging on one page, one tab each. /ops/fuel and /ops/dollars lead here. */
+export function OpsHedging() {
+  const [params, setParams] = useSearchParams();
+  const show = params.get('show') === 'usd' ? 'usd' : 'fuel';
+  return (
+    <div className="stack-lg">
+      <PageHeader title="Hedging" back="/ops" sub="Buy part of your fuel and your dollars weeks ahead, at the price expected then, so a shock costs you less." />
+      <Seg block value={show} onChange={(v) => setParams({ show: v }, { replace: true })}
+        options={[{ value: 'fuel', label: 'Fuel' }, { value: 'usd', label: 'Dollars' }]} />
+      {show === 'fuel' ? <OpsFuel head={false} /> : <OpsDollar head={false} />}
     </div>
   );
 }

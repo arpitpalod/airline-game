@@ -144,6 +144,8 @@ export function StrategyCard({ route }: { route: Route }) {
       {booked > 0 && (
         <p className="tiny muted">On this route lately: {pct(noShows / booked, 1)} of bookings did not turn up{denied >= 0.5 ? `; ${num(Math.round(2 * denied))} could not board and were compensated or refunded` : ''}.</p>
       )}
+      {/* refactor, merge D: the route's pricing strategy, where it sells and network selling in one card */}
+      <NetworkCard route={route} flat />
     </div>
   );
 }
@@ -349,7 +351,7 @@ export function RouteAudit({ route, km, intl, refFare, airlines }: { route: Rout
 
 /** Network selling (0039): whether the route also sells connections through its two airports, the share of its own
  * fare a connection pays it, and how many of its seats connections may take. */
-export function NetworkCard({ route }: { route: Route }) {
+export function NetworkCard({ route, flat }: { route: Route; flat?: boolean }) {
   const { airline } = useGame();
   const net = useRoutes();
   const plans = useNetPlans();
@@ -372,8 +374,8 @@ export function NetworkCard({ route }: { route: Route }) {
   const econ = add((w) => w.bk_be + w.bk_l + w.bk_u), fare = econ > 0 ? add((w) => Number(w.rev_e)) / econ : 0;
   const reset = () => { setOn(null); setPct(null); setShare(null); };
   return (
-    <div className="card stack">
-      <div className="card-title" style={{ marginBottom: 0 }}><h2>Network selling</h2><span className="small muted">connections through {ends.join(' or ')}</span></div>
+    <div className={flat ? 'stack' : 'card stack'} style={flat ? { borderTop: '1px solid var(--line)', paddingTop: 14 } : undefined}>
+      <div className="card-title" style={{ marginBottom: 0 }}>{flat ? <h3>Network selling</h3> : <h2>Network selling</h2>}<span className="small muted">connections through {ends.join(' or ')}</span></div>
       <Seg block value={isOn ? 'on' : 'off'} onChange={(v) => setOn(v === 'on')}
         options={[{ value: 'off', label: 'Nonstop only' }, { value: 'on', label: 'Also connections' }]} />
       {isOn && (

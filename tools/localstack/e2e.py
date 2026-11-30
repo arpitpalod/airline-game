@@ -130,7 +130,8 @@ with sync_playwright() as p:
     page.get_by_role('heading', name='Your strategies').wait_for()
     expect(page.locator('.card', has_text='Crew')).to_contain_text('hired for you')
     shot(page, 'p05b-ops')
-    go(page, '/ops/fuel')
+    go(page, '/ops/fuel')   # refactor (merge C): the old address leads to Hedging, fuel tab
+    page.get_by_role('heading', name='Hedging').wait_for()
     page.get_by_role('radio', name='50%').click()
     page.get_by_role('button', name='Hedge this way').click()
     toast_ok(page, 'Hedging 50%')
@@ -147,7 +148,8 @@ with sync_playwright() as p:
     page.get_by_role('button', name='Fly this way').click()
     toast_ok(page, 'High utilisation from')
     print('ops: hedge a quarter of each week\'s dollars')
-    go(page, '/ops/dollars')
+    go(page, '/ops/hedging')
+    page.get_by_role('tab', name='Dollars').click()
     page.get_by_text('The rupee this week').wait_for()
     page.get_by_role('radio', name='25%').click()
     shot(page, 'p05f-dollars')
@@ -197,7 +199,7 @@ with sync_playwright() as p:
     expect(page.locator('.card', has_text='Competition')).to_contain_text('Recent moves')
     shot(page, 'p07b-selling')
     print('connections (0039): the route sells network-based, at 70% of its fare')
-    net = page.locator('.card', has_text='Network selling')
+    net = page.locator('.card', has_text='How it sells')
     net.get_by_role('tab', name='Also connections').click()
     net.get_by_role('tab', name='70%').click()
     expect(net).to_contain_text('Seats open to connections')
@@ -316,6 +318,11 @@ with sync_playwright() as p:
     toast_ok(page, 'Study done')
     expect(page.get_by_text('Top connecting markets through Mumbai')).to_be_visible()
     shot(page, 'p11d-hub-study')
+    print('studies (refactor, merge A): the hub study is listed with the prices')
+    go(page, '/studies')
+    expect(page.locator('.card', has_text='Prices')).to_contain_text('Hub and route study')
+    expect(page.locator('.list')).to_contain_text('Mumbai')
+    shot(page, 'p11e-studies')
     go(page, '/network'); page.wait_for_timeout(500)
 
     print('fly 7 more weeks so the leased aircraft arrive')
@@ -399,6 +406,11 @@ with sync_playwright() as p:
 
     go(page, '/ranks'); page.wait_for_timeout(500)
     shot(page, 'p13-ranks')
+    print('one feed (refactor, merge E): filters')
+    feed = page.locator('.card', has_text='News and world events')
+    feed.get_by_role('tab', name='Yours').click()
+    expect(feed).to_contain_text('joined your fleet')
+    feed.get_by_role('tab', name='All').click()
 
     # Home menu sheet
     go(page, '/')
