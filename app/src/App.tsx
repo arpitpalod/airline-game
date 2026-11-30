@@ -23,7 +23,9 @@ import { Admin } from './screens/Admin';
 import { Extras } from './screens/Extras';
 import { Insights } from './screens/Insights';
 import { Consultant } from './screens/Consultant';
-import { Ops, OpsHedging, OpsMaint, OpsStyle } from './screens/Ops';
+import { Ops } from './screens/Ops';
+import { OpsHedging } from './screens/ops/Hedging';
+import { OpsMaint, OpsStyle } from './screens/ops/Strategies';
 import { Studies } from './screens/Studies';
 import { NewWorld, Worlds } from './screens/Worlds';
 

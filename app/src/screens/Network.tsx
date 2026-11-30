@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { call } from '../lib/api';
 import { useBases, useFleet, useGame, useMarketsFrom, useRouteDaily, useRoutes, useStrategies } from '../lib/data';
-import { HubStudyCard } from '../components/HubStudy';
 import { lfTone, routeStat } from '../lib/derive';
 import { marketTotal, pairKey } from '../lib/game';
 import { currentWeek, homeAirport, inr, money, num, pct, weekOf } from '../lib/format';
@@ -11,7 +10,7 @@ import type { Market, StrategyKey } from '../lib/types';
 import { WorldMap } from '../components/WorldMap';
 import { useAction } from '../components/toast';
 import { Badge, Bar, Button, Empty, Field, Icon, Loading, PageHeader, Seg, Sheet } from '../components/ui';
-import { StudyCard } from '../components/Study';
+import { HubStudyCard, StudyCard } from '../components/Study';
 import { CashButton, ShortNote, useShort } from '../components/Cash';
 
 export function Network() {

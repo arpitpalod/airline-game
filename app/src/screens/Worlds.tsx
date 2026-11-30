@@ -9,6 +9,7 @@ import { currentWeek, inr, num, plural, realTime, weekHours } from '../lib/forma
 import type { FounderStatus, World, WorldOption, WorldSetting } from '../lib/types';
 import { useToast } from '../components/toast';
 import { Badge, Button, Field, Icon, Loading, PageHeader, Sheet, Stepper } from '../components/ui';
+import { Choices } from '../components/Choices';
 
 const SETTING_NAME: Record<WorldSetting, string> = {
   region: 'Home region', pace: 'Pace', turn: 'Turns', places: 'Places', money: 'Starting money', banks: 'Banks',
@@ -192,16 +193,9 @@ export function NewWorld() {
 
   const group = (s: WorldSetting) => (
     <Field key={s} label={SETTING_NAME[s]}>
-      <div className={s === 'region' ? 'grid2' : 'choices'} role="radiogroup" aria-label={SETTING_NAME[s]}>
-        {(bySetting[s] ?? []).map((o) => (
-          <button key={o.option} type="button" role="radio" aria-checked={chosen(s) === o.option} disabled={!o.available}
-            className={`choice${chosen(s) === o.option ? ' on' : ''}`} style={o.available ? undefined : { opacity: 0.5, cursor: 'default' }}
-            onClick={() => o.available && setPick({ ...pick, [s]: o.option })}>
-            <div className="t">{o.label}{!o.available && <span className="tiny muted" style={{ fontWeight: 400 }}> · coming</span>}</div>
-            {(o.available || s !== 'region') && <div className="d">{o.blurb}{moneyNote(s, o)}</div>}
-          </button>
-        ))}
-      </div>
+      <Choices label={SETTING_NAME[s]} className={s === 'region' ? 'grid2' : 'choices'} pick={chosen(s)} onPick={(k) => setPick({ ...pick, [s]: k })}
+        items={(bySetting[s] ?? []).map((o) => ({ key: o.option, name: o.label, disabled: !o.available, tag: o.available ? '' : 'coming',
+          blurb: o.available || s !== 'region' ? <>{o.blurb}{moneyNote(s, o)}</> : undefined }))} />
     </Field>
   );
 
