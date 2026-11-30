@@ -1,20 +1,20 @@
 // Home: what changed last week and the decisions waiting, each with a one-tap fix or a link to the screen that fixes it.
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { call, rows, supabase } from '../lib/api';
-import { useAirlineDaily, useAirlineRow, useAirlineWeeks, useBases, useDemandEvents, useEvents, useFinance, useFleet, useGame, useHubStudies, useMarketsFrom, useNews, usePilots, useRivals, useRouteDaily, useRoutePlans, useRoutes, useStrategies, useStudies } from '../lib/data';
-import { effectText, touches, upcomingEvents } from '../lib/events';
+import { call } from '../lib/api';
+import { useAirlineDaily, useAirlineRow, useAirlineWeeks, useBases, useEvents, useFinance, useFleet, useGame, useMarketsFrom, usePilots, useRivals, useRouteDaily, useRoutes } from '../lib/data';
 import { byWeek, demandWeek, routeStat, seatsDwarf, sumDaily } from '../lib/derive';
-import { clock, pairKey } from '../lib/game';
-import { arrivalWeek, calDate, currentWeek, dateLabel, inr, num, pct, plural, realTime, weekLabel, weekOf, weeks, money } from '../lib/format';
-import type { Route } from '../lib/types';
+import { pairKey } from '../lib/game';
+import { arrivalWeek, currentWeek, inr, num, pct, plural, weekLabel, weekOf, weeks, money } from '../lib/format';
 import { useOpsDecisions } from './Ops';
 import { ProfitBars } from '../components/charts';
-import { WorldClock } from '../components/Shell';
 import { useAction } from '../components/toast';
 import { Feed } from '../components/Feed';
-import { Badge, Button, Icon, Kpi, Loading, Logo, Sheet } from '../components/ui';
+import { Badge, Button, Icon, Kpi, Loading, Logo } from '../components/ui';
+import { MoreMenu } from '../components/home/MoreMenu';
+import { GettingStarted } from '../components/home/GettingStarted';
+import { GetReady, ReadyCard } from '../components/home/Ready';
+import { ComingUp } from '../components/home/ComingUp';
 
 interface Alert { key: string; tone: 'warn' | 'info' | 'bad'; title: string; body: ReactNode; to?: string; action?: { label: string; run: () => void; busy?: boolean } }
 
@@ -222,230 +222,5 @@ export function Home() {
       </div>
       {menu && <MoreMenu onClose={() => setMenu(false)} />}
     </div>
-  );
-}
-
-/** When all are ready (0027): the next week is played as soon as every player has tapped Ready, and at the latest when
- *  the clock runs out. */
-function ReadyCard() {
-  const { airline, world } = useGame();
-  const { run, busy } = useAction();
-  const players = useQuery({
-    queryKey: ['w', world.id, 'ready', world.game_day], refetchInterval: 20_000,
-    queryFn: () => rows<{ id: string; ready_day: number | null }>(supabase.from('airlines').select('id,ready_day')
-      .eq('world_id', world.id).eq('is_ai', false).eq('status', 'active')),
-  });
-  const all = players.data ?? [];
-  const ready = all.filter((a) => (a.ready_day ?? -1) >= world.game_day);
-  const me = ready.some((a) => a.id === airline.id);
-  const c = clock(world);
-  const set = (on: boolean) => run('ready', () => call('set_ready', { p_airline: airline.id, p_ready: on }), on ? 'Ready. The week is played once everyone is.' : 'Not ready: the week waits for you or the clock.');
-  return (
-    <div className={`card ${me ? 'good' : 'info'} stack`}>
-      <div className="row">
-        <div className="grow">
-          <h3>Week {currentWeek(world)} · {ready.length} of {all.length} ready</h3>
-          <p className="small" style={{ marginTop: 4 }}>
-            {me ? 'You are ready. ' : 'Tap Ready when your decisions for the week are made. '}
-            The week is played as soon as everyone is ready{c.nextInSec != null ? `, and at the latest in about ${realTime(c.nextInSec)}` : ''}.
-          </p>
-        </div>
-      </div>
-      <div>{me
-        ? <Button size="sm" kind="secondary" busy={busy === 'ready'} onClick={() => set(false)}>Not ready yet</Button>
-        : <Button size="sm" busy={busy === 'ready'} onClick={() => set(true)}>Ready</Button>}</div>
-    </div>
-  );
-}
-
-/** Before the first flights: what is ready and what still needs doing (the pre-launch checklist). */
-function GetReady({ ffd, weeksLeft }: { ffd: number; weeksLeft: number }) {
-  const { world, ref } = useGame();
-  const net = useRoutes();
-  const fleet = useFleet();
-  const plans = useRoutePlans();
-  const strategies = useStrategies();
-  const pilots = usePilots();
-  const nav = useNavigate();
-  const routes = net.data?.routes ?? [];
-  const rots = net.data?.rotations ?? [];
-  const fl = (fleet.data ?? []).filter((a) => ['active', 'delivering', 'grounded', 'refit'].includes(a.status));
-  const city = (i: string) => ref.airport[i]?.city ?? i;
-  const rname = (r: Route) => `${city(r.origin)}–${city(r.dest)}`;
-  const listOf = (xs: string[]) => (xs.length <= 3 ? xs.join(', ') : `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more`);
-  const fw = weekOf(ffd);
-  const items: { done: boolean; title: string; body: string; to: string }[] = [];
-
-  const withAc = new Set(rots.map((r) => r.route_id));
-  const bare = routes.filter((r) => !withAc.has(r.id));
-  if (!routes.length) items.push({ done: false, title: 'No routes yet', to: '/network', body: 'Open a route from your base. It goes on sale at once, for flights up to 26 weeks ahead.' });
-  else items.push({ done: bare.length === 0, to: '/network', title: `${plural(routes.length, 'route')} on sale`,
-    body: bare.length ? `${listOf(bare.map(rname))} ${bare.length === 1 ? 'has' : 'have'} no aircraft yet, so nothing sells there.`
-      : `${listOf(routes.map(rname))}: tickets sell for flights up to 26 weeks ahead.` });
-  if (routes.length && plans.data && strategies.data) {
-    const n: Record<string, number> = {};
-    for (const r of routes) { const k = plans.data[r.id] ?? 'balanced'; n[k] = (n[k] ?? 0) + 1; }
-    const used = strategies.data.filter((s) => n[s.key]);
-    const mix = used.length === 1 ? `All on ${used[0].name}` : used.map((s) => `${s.name} on ${plural(n[s.key], 'route')}`).join(', ');
-    items.push({ done: true, to: '/network', title: 'How they sell', body: `${mix}. Change it on each route's page.` });
-  }
-  const flying = new Set(rots.map((r) => r.aircraft_id));
-  const issues: string[] = [];
-  for (const a of fl) {
-    if (a.status === 'grounded' && a.available_day > ffd)
-      issues.push(`${a.reg} is grounded until week ${arrivalWeek(a.available_day)}: its flights before then are cancelled unless an idle aircraft of its type at ${a.base_iata} covers them.`);
-    else if (a.available_day > ffd) issues.push(`${a.reg} arrives in week ${arrivalWeek(a.available_day)}, after your first flights.`);
-    if (!flying.has(a.id)) issues.push(`${a.reg} has no route yet.`);
-  }
-  if (fl.length) items.push({ done: issues.length === 0, to: '/fleet', title: plural(fl.length, 'aircraft', 'aircraft'),
-    body: issues.length ? issues.join(' ') : `All ready for week ${fw}, each with a route.` });
-  if (world.pilots && pilots.data) {
-    let sc = 0, sf = 0;
-    for (const fm of pilots.data.families) {
-      const c = pilots.data.crews[fm.id];
-      if (!c || c.need === 0) continue;
-      sc += Math.max(0, c.need - c.captains); sf += Math.max(0, c.need - c.fos);
-    }
-    items.push({ done: sc + sf === 0, to: '/fleet', title: 'Pilots',
-      body: sc + sf === 0 ? 'A crew for every aircraft.' : `${[sc ? plural(sc, 'captain') : '', sf ? plural(sf, 'first officer') : ''].filter(Boolean).join(' and ')} short. They are hired for you at market pay and join in 4 weeks.` });
-  }
-  return (
-    <div className="card info stack">
-      <div>
-        <h2>Pre-launch: {weeks(weeksLeft * 7)} to your first flights</h2>
-        <p className="small" style={{ marginTop: 4 }}>Your first flights are on {dateLabel(ffd, world.start_date, true)}, week {fw}. Until then nothing flies and nothing is
-          charged, but tickets already sell. Aircraft take weeks to arrive.</p>
-      </div>
-      <div className="checklist" aria-label="Get ready">
-        {items.map((it) => (
-          <button key={it.title} type="button" className={`check ${it.done ? 'done' : 'todo'}`} onClick={() => nav(it.to)}>
-            <span className="m" aria-hidden>{it.done ? '✓' : '!'}</span>
-            <span className="grow"><span className="t">{it.title}</span><span className="d">{it.body}</span></span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** Festivals and events in the next 13 weeks, and how many of the player's routes each touches. */
-/** Coming up (refactor, merge B): one list of the demand events ahead as a player can know them: the region's festivals
- *  and events (public calendar), unusual demand found by the airline's own studies, and rumours in the news. The engine
- *  keeps them apart (festivals in demand_events, gems hidden in game.world_gems); only what the airline may see is shown. */
-function ComingUp() {
-  const { world, ref } = useGame();
-  const ev = useDemandEvents();
-  const net = useRoutes();
-  const hubs = useHubStudies(), studies = useStudies(), news = useNews(40);
-  const day = world.game_day + 1, wk = weekOf(day);
-  const routes = net.data?.routes ?? [];
-  const name = (x: string) => ref.airport[x]?.city ?? x;
-  type Row = { key: string; sort: number; date?: { start: number; end: number }; title: string; badge?: string; note?: string; sub?: string };
-  const rows: Row[] = [];
-  // 0037: only the world's region's calendar
-  for (const { e, start, end } of upcomingEvents((ev.data ?? []).filter((x) => (x.region ?? 'india') === money.region), day, 13 * 7)) {
-    const mine = routes.filter((r) => touches(e, r.origin, r.dest, ref.airport)).length;
-    rows.push({ key: `f${e.id}-${start}`, sort: start, date: { start, end }, title: `${e.name}${start <= day ? ' · now' : ''}`, note: e.note,
-      sub: `${dateLabel(start, world.start_date)} to ${dateLabel(end, world.start_date)} · week ${weekOf(start)}${end > start + 6 ? ` to ${weekOf(end)}` : ''} · ${effectText(e)}${mine ? ` · ${mine} of your routes` : ''}` });
-  }
-  // gems a hub study found (each figure as of the study; the study lists the next 26 weeks)
-  const seen = new Set<string>();
-  for (const h of hubs.data ?? []) for (const g of h.result.gems ?? []) {
-    const k = `${g.kind}|${g.at}|${g.from_week}`;
-    if (seen.has(k) || g.to_week < wk || g.from_week > wk + 13) continue;
-    seen.add(k);
-    const start = (g.from_week - 1) * 7 + 1, end = g.to_week * 7;
-    rows.push({ key: `g${k}`, sort: start, date: { start, end }, title: `${g.kind}${g.from_week <= wk ? ' · now' : ''}`, badge: 'From your study',
-      sub: `${g.at} · week ${g.from_week}${g.to_week > g.from_week ? ` to ${g.to_week}` : ''} · hub study of ${name(h.hub)}, week ${weekOf(Math.max(h.game_day, 1))}` });
-  }
-  for (const r of studies.data ?? []) if (r.gem_note && r.game_day > day - 13 * 7)
-    rows.push({ key: `r${r.id}`, sort: 1e9 + (day - r.game_day), title: `${name(r.a)} – ${name(r.b)}`, badge: 'From your study', note: r.gem_note,
-      sub: `route study, week ${weekOf(Math.max(r.game_day, 1))}` });
-  for (const n of news.data ?? []) if (n.kind === 'gem' && n.game_day > day - 13 * 7)
-    rows.push({ key: `n${n.id}`, sort: 2e9 + (day - n.game_day), title: n.body, badge: 'Rumour', sub: `in the news, week ${weekOf(Math.max(n.game_day, 1))}` });
-  if (!rows.length) return null;
-  const list = rows.sort((a, b) => a.sort - b.sort).slice(0, 7);
-  return (
-    <div className="card flush">
-      <div className="card-title" style={{ padding: '14px 16px 0' }}><h2>Coming up</h2><span className="small muted">next 13 weeks</span></div>
-      <div className="list">
-        {list.map((x) => {
-          const c = x.date ? calDate(x.date.start, world.start_date) : null;
-          return (
-            <div key={x.key} className="item" style={{ alignItems: 'flex-start' }}>
-              {c ? <div className="datebox"><span>{c.m}</span><b>{c.d}</b></div> : <div className="datebox"><span>when</span><b>?</b></div>}
-              <div className="grow">
-                <div className="strong small">{x.badge && <><Badge tone={x.badge === 'Rumour' ? 'info' : 'accent'}>{x.badge}</Badge>{' '}</>}{x.title}</div>
-                {x.note && <div className="small" style={{ marginTop: 2 }}>{x.note}</div>}
-                {x.sub && <div className="tiny muted">{x.sub}</div>}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function GettingStarted({ hasRoute, hasRotation }: { hasRoute: boolean; hasRotation: boolean }) {
-  const nav = useNavigate();
-  const steps = [
-    { done: hasRoute, t: 'Open your first route from your base', to: '/network' },
-    { done: hasRotation, t: 'Put your aircraft on it: choose how many round trips a week', to: '/fleet' },
-    { done: false, t: 'Come back after your first week of flying to see how full the flights were, then adjust how the route sells', to: '/network' },
-  ];
-  const next = steps.find((s) => !s.done)!;
-  return (
-    <div className="card accent stack">
-      <div>
-        <h2>Get flying</h2>
-        <p className="small" style={{ marginTop: 4 }}>Three steps to your first passengers. Your wet-leased aircraft is yours from the start.</p>
-      </div>
-      <div className="steps">
-        {steps.map((s, i) => (
-          <div key={i} className={`step ${s.done ? 'done' : ''}`}>
-            <div className="n">{s.done ? '✓' : i + 1}</div>
-            <div className="t small" style={{ paddingTop: 3 }}>{s.t}</div>
-          </div>
-        ))}
-      </div>
-      <div><Button onClick={() => nav(next.to)}>{next === steps[0] ? 'Open a route' : next === steps[1] ? 'Go to fleet' : 'See my routes'}</Button></div>
-    </div>
-  );
-}
-
-function MoreMenu({ onClose }: { onClose: () => void }) {
-  const { profile, myAirlines, airline, switchAirline, world, uid, ref } = useGame();
-  const nav = useNavigate();
-  const runs = profile?.is_admin || (world.founder_id != null && world.founder_id === uid);
-  const go = (to: string) => { onClose(); nav(to); };
-  return (
-    <Sheet title="More" onClose={onClose}>
-      <div className="stack">
-        <WorldClock />
-        <div className="card flush">
-          <div className="list">
-            <div className="item link" onClick={() => go('/market')}><Icon name="market" /><span className="grow">Get aircraft</span><Icon name="right" /></div>
-            <div className="item link" onClick={() => go('/ranks')}><Icon name="trophy" /><span className="grow">Leaderboard and news</span><Icon name="right" /></div>
-            <div className="item link" onClick={() => go('/studies')}><Icon name="bulb" /><span className="grow">Studies</span><Icon name="right" /></div>
-            {(profile?.is_admin || Number(ref.param.consultant_open ?? 0) >= 1) &&
-              <div className="item link" onClick={() => go('/consultant')}><Icon name="bulb" /><span className="grow">Consultant</span><Icon name="right" /></div>}
-            <div className="item link" onClick={() => go('/worlds')}><Icon name="globe" /><span className="grow">Worlds</span><Icon name="right" /></div>
-            {runs && <div className="item link" onClick={() => go('/admin')}><Icon name="shield" /><span className="grow">{profile?.is_admin ? 'Admin' : 'Your world'}</span><Icon name="right" /></div>}
-          </div>
-        </div>
-        {myAirlines.length > 0 && (
-          <div className="field">
-            <label>Airline</label>
-            <select className="input" value={airline.id} onChange={(e) => { onClose(); switchAirline(e.target.value); }}>
-              {myAirlines.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              <option value="new">Join with an invite code…</option>
-            </select>
-          </div>
-        )}
-        <p className="tiny muted">To use this like an app, add it to your home screen: in Safari tap Share, then Add to Home Screen.</p>
-        <Button kind="secondary" block onClick={() => supabase.auth.signOut()}><Icon name="out" />Sign out</Button>
-      </div>
-    </Sheet>
   );
 }

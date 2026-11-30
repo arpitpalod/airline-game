@@ -10,6 +10,7 @@ import { currentWeek, inr, money, num, pct, perDollar, realTime, weekLabel } fro
 import type { MarketMove, PosKey, PosOption, Route, RouteWeek, StrategyKey } from '../lib/types';
 import { useAction } from './toast';
 import { Badge, Button, Loading, Seg } from './ui';
+import { Choices } from './Choices';
 
 const sold = (w: RouteWeek) => w.bk_be + w.bk_l + w.bk_u + w.bk_b;
 const seats = (w: RouteWeek) => w.seats_e + w.seats_b;
@@ -74,14 +75,7 @@ export function StrategyCard({ route }: { route: Route }) {
     <div className="card stack">
       <div className="card-title" style={{ marginBottom: 0 }}><h2>How it sells</h2></div>
       {!strategies.data || !plans.data ? <Loading h={80} /> : (
-        <div className="choices" role="radiogroup" aria-label="How this route sells">
-          {strategies.data.map((s) => (
-            <button key={s.key} type="button" role="radio" aria-label={s.name} aria-checked={chosen === s.key} className={`choice${chosen === s.key ? ' on' : ''}`} onClick={() => setPick(s.key)}>
-              <div className="t">{s.name}{now === s.key && <span className="tiny muted" style={{ fontWeight: 400 }}> · now</span>}</div>
-              <div className="d">{s.blurb}</div>
-            </button>
-          ))}
-        </div>
+        <Choices label="How this route sells" items={strategies.data.map((s) => ({ key: s.key, name: s.name, blurb: s.blurb }))} now={now} pick={chosen ?? undefined} onPick={(k) => setPick(k as StrategyKey)} />
       )}
       {expect && strategies.data && (
         <div className="stack" style={{ gap: 4 }}>
