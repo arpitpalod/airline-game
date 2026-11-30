@@ -1,9 +1,9 @@
 // Home: what changed last week and the decisions waiting, each with a one-tap fix or a link to the screen that fixes it.
 import { useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { call, rows, supabase } from '../lib/api';
-import { useAirlineDaily, useAirlineRow, useAirlineWeeks, useBases, useDemandEvents, useEvents, useFinance, useFleet, useGame, useMarketsFrom, useNews, usePilots, useRivals, useRouteDaily, useRoutePlans, useRoutes, useStrategies } from '../lib/data';
+import { useAirlineDaily, useAirlineRow, useAirlineWeeks, useBases, useDemandEvents, useEvents, useFinance, useFleet, useGame, useHubStudies, useMarketsFrom, useNews, usePilots, useRivals, useRouteDaily, useRoutePlans, useRoutes, useStrategies, useStudies } from '../lib/data';
 import { effectText, touches, upcomingEvents } from '../lib/events';
 import { byWeek, demandWeek, routeStat, seatsDwarf, sumDaily } from '../lib/derive';
 import { clock, pairKey } from '../lib/game';
@@ -13,6 +13,7 @@ import { useOpsDecisions } from './Ops';
 import { ProfitBars } from '../components/charts';
 import { WorldClock } from '../components/Shell';
 import { useAction } from '../components/toast';
+import { Feed } from '../components/Feed';
 import { Badge, Button, Icon, Kpi, Loading, Logo, Sheet } from '../components/ui';
 
 interface Alert { key: string; tone: 'warn' | 'info' | 'bad'; title: string; body: ReactNode; to?: string; action?: { label: string; run: () => void; busy?: boolean } }
@@ -28,7 +29,6 @@ export function Home() {
   const aw = useAirlineWeeks();
   const advance = [...(aw.data ?? [])].sort((a, b) => b.week - a.week)[0]?.advance_inr ?? null;
   const rd = useRouteDaily();
-  const news = useNews(12);
   const pilots = usePilots();
   const routes = net.data?.routes ?? [];
   const rots = net.data?.rotations ?? [];
@@ -217,18 +217,7 @@ export function Home() {
             {daily.isLoading ? <Loading /> : <ProfitBars points={wk.map((w) => ({ day: w.week, v: w.netProfit }))} />}
             {week.days > 0 && <p className="small muted" style={{ marginTop: 8 }}>Last week: {inr(week.revenue)} revenue, {inr(week.netProfit, { sign: true })} profit.</p>}
           </div>
-          <div className="card flush">
-            <div className="card-title" style={{ padding: '14px 16px 0' }}><h2>News</h2><Link to="/ranks" className="small">Leaderboard</Link></div>
-            <div className="list">
-              {(news.data ?? []).slice(0, 8).map((n) => (
-                <div key={n.id} className="item small" style={{ alignItems: 'flex-start' }}>
-                  <span className="faint num" style={{ width: 58, flexShrink: 0 }}>Wk {weekOf(Math.max(n.game_day, 1))}</span>
-                  <span className="grow">{n.kind === 'gem' && <><Badge tone="info">Rumour</Badge>{' '}</>}{n.body}</span>
-                </div>
-              ))}
-              {news.data?.length === 0 && <div className="item small muted">No news yet.</div>}
-            </div>
-          </div>
+          <Feed limit={8} more />
         </div>
       </div>
       {menu && <MoreMenu onClose={() => setMenu(false)} />}
@@ -340,32 +329,55 @@ function GetReady({ ffd, weeksLeft }: { ffd: number; weeksLeft: number }) {
 }
 
 /** Festivals and events in the next 13 weeks, and how many of the player's routes each touches. */
+/** Coming up (refactor, merge B): one list of the demand events ahead as a player can know them: the region's festivals
+ *  and events (public calendar), unusual demand found by the airline's own studies, and rumours in the news. The engine
+ *  keeps them apart (festivals in demand_events, gems hidden in game.world_gems); only what the airline may see is shown. */
 function ComingUp() {
   const { world, ref } = useGame();
   const ev = useDemandEvents();
   const net = useRoutes();
-  if (!ev.data?.length) return null;
-  const day = world.game_day + 1;
-  // 0037: only the world's region's calendar
-  const list = upcomingEvents(ev.data.filter((e) => (e.region ?? 'india') === money.region), day, 13 * 7).slice(0, 5);
-  if (!list.length) return null;
+  const hubs = useHubStudies(), studies = useStudies(), news = useNews(40);
+  const day = world.game_day + 1, wk = weekOf(day);
   const routes = net.data?.routes ?? [];
+  const name = (x: string) => ref.airport[x]?.city ?? x;
+  type Row = { key: string; sort: number; date?: { start: number; end: number }; title: string; badge?: string; note?: string; sub?: string };
+  const rows: Row[] = [];
+  // 0037: only the world's region's calendar
+  for (const { e, start, end } of upcomingEvents((ev.data ?? []).filter((x) => (x.region ?? 'india') === money.region), day, 13 * 7)) {
+    const mine = routes.filter((r) => touches(e, r.origin, r.dest, ref.airport)).length;
+    rows.push({ key: `f${e.id}-${start}`, sort: start, date: { start, end }, title: `${e.name}${start <= day ? ' · now' : ''}`, note: e.note,
+      sub: `${dateLabel(start, world.start_date)} to ${dateLabel(end, world.start_date)} · week ${weekOf(start)}${end > start + 6 ? ` to ${weekOf(end)}` : ''} · ${effectText(e)}${mine ? ` · ${mine} of your routes` : ''}` });
+  }
+  // gems a hub study found (each figure as of the study; the study lists the next 26 weeks)
+  const seen = new Set<string>();
+  for (const h of hubs.data ?? []) for (const g of h.result.gems ?? []) {
+    const k = `${g.kind}|${g.at}|${g.from_week}`;
+    if (seen.has(k) || g.to_week < wk || g.from_week > wk + 13) continue;
+    seen.add(k);
+    const start = (g.from_week - 1) * 7 + 1, end = g.to_week * 7;
+    rows.push({ key: `g${k}`, sort: start, date: { start, end }, title: `${g.kind}${g.from_week <= wk ? ' · now' : ''}`, badge: 'From your study',
+      sub: `${g.at} · week ${g.from_week}${g.to_week > g.from_week ? ` to ${g.to_week}` : ''} · hub study of ${name(h.hub)}, week ${weekOf(Math.max(h.game_day, 1))}` });
+  }
+  for (const r of studies.data ?? []) if (r.gem_note && r.game_day > day - 13 * 7)
+    rows.push({ key: `r${r.id}`, sort: 1e9 + (day - r.game_day), title: `${name(r.a)} – ${name(r.b)}`, badge: 'From your study', note: r.gem_note,
+      sub: `route study, week ${weekOf(Math.max(r.game_day, 1))}` });
+  for (const n of news.data ?? []) if (n.kind === 'gem' && n.game_day > day - 13 * 7)
+    rows.push({ key: `n${n.id}`, sort: 2e9 + (day - n.game_day), title: n.body, badge: 'Rumour', sub: `in the news, week ${weekOf(Math.max(n.game_day, 1))}` });
+  if (!rows.length) return null;
+  const list = rows.sort((a, b) => a.sort - b.sort).slice(0, 7);
   return (
     <div className="card flush">
       <div className="card-title" style={{ padding: '14px 16px 0' }}><h2>Coming up</h2><span className="small muted">next 13 weeks</span></div>
       <div className="list">
-        {list.length === 0 && <div className="item small muted">No festivals or events in the next 13 weeks.</div>}
-        {list.map(({ e, start, end }) => {
-          const c = calDate(start, world.start_date);
-          const mine = routes.filter((r) => touches(e, r.origin, r.dest, ref.airport)).length;
+        {list.map((x) => {
+          const c = x.date ? calDate(x.date.start, world.start_date) : null;
           return (
-            <div key={`${e.id}-${start}`} className="item" style={{ alignItems: 'flex-start' }}>
-              <div className="datebox"><span>{c.m}</span><b>{c.d}</b></div>
+            <div key={x.key} className="item" style={{ alignItems: 'flex-start' }}>
+              {c ? <div className="datebox"><span>{c.m}</span><b>{c.d}</b></div> : <div className="datebox"><span>when</span><b>?</b></div>}
               <div className="grow">
-                <div className="strong small">{e.name}{start <= day ? ' · now' : ''}</div>
-                <div className="tiny muted">{dateLabel(start, world.start_date)} to {dateLabel(end, world.start_date)} · week {weekOf(start)}{end > start + 6 ? ` to ${weekOf(end)}` : ''}</div>
-                <div className="small" style={{ marginTop: 2 }}>{e.note}</div>
-                <div className="tiny muted">{effectText(e)}{mine ? ` · ${mine} of your routes` : ''}</div>
+                <div className="strong small">{x.badge && <><Badge tone={x.badge === 'Rumour' ? 'info' : 'accent'}>{x.badge}</Badge>{' '}</>}{x.title}</div>
+                {x.note && <div className="small" style={{ marginTop: 2 }}>{x.note}</div>}
+                {x.sub && <div className="tiny muted">{x.sub}</div>}
               </div>
             </div>
           );
@@ -415,6 +427,7 @@ function MoreMenu({ onClose }: { onClose: () => void }) {
           <div className="list">
             <div className="item link" onClick={() => go('/market')}><Icon name="market" /><span className="grow">Get aircraft</span><Icon name="right" /></div>
             <div className="item link" onClick={() => go('/ranks')}><Icon name="trophy" /><span className="grow">Leaderboard and news</span><Icon name="right" /></div>
+            <div className="item link" onClick={() => go('/studies')}><Icon name="bulb" /><span className="grow">Studies</span><Icon name="right" /></div>
             {(profile?.is_admin || Number(ref.param.consultant_open ?? 0) >= 1) &&
               <div className="item link" onClick={() => go('/consultant')}><Icon name="bulb" /><span className="grow">Consultant</span><Icon name="right" /></div>}
             <div className="item link" onClick={() => go('/worlds')}><Icon name="globe" /><span className="grow">Worlds</span><Icon name="right" /></div>

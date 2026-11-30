@@ -1,6 +1,6 @@
 // Network: map of bases and routes, the route list, and opening bases and routes.
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { call } from '../lib/api';
 import { useBases, useFleet, useGame, useMarketsFrom, useRouteDaily, useRoutes, useStrategies } from '../lib/data';
 import { HubStudyCard } from '../components/HubStudy';
@@ -21,7 +21,8 @@ export function Network() {
   const rd = useRouteDaily();
   const baseIatas = (bases.data ?? []).map((b) => b.iata);
   const markets = useMarketsFrom(baseIatas);
-  const [sel, setSel] = useState<string | null>(null);
+  const [sp] = useSearchParams();
+  const [sel, setSel] = useState<string | null>(sp.get('airport'));   // ?airport=BOM opens its sheet (from Studies)
   const [opening, setOpening] = useState<{ base?: string; dest?: string } | null>(null);
   const nav = useNavigate();
   const routes = net.data?.routes ?? [];

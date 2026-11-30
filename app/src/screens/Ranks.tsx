@@ -2,22 +2,17 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { rows, supabase } from '../lib/api';
-import { useEvents, useGame, useNews, useQuarterlies, useWorldAirlines } from '../lib/data';
+import { useGame, useQuarterlies, useWorldAirlines } from '../lib/data';
+import { Feed } from '../components/Feed';
 import { inr, num, pct, weekOf } from '../lib/format';
 import type { Profile } from '../lib/types';
 import { Badge, Loading, Logo, PageHeader, Seg } from '../components/ui';
 
-const EVENT_TEXT: Record<string, string> = {
-  fuel_shock: 'Fuel price shock', fx_swing: 'Currency weakens', engine_grounding: 'Engine problem grounds part of a fleet', airport_opening: 'New airport opens', duty_rules: 'Stricter pilot duty-time rules',
-  airport_closed: 'Airport closed', airspace_closed: 'Airspace west of India closed', fare_cap: 'Fares capped',
-};
 
 export function Ranks() {
   const { airline, world, ref } = useGame();
   const airlines = useWorldAirlines();
   const quarters = useQuarterlies();
-  const news = useNews(40);
-  const events = useEvents();
   const [board, setBoard] = useState<'score' | 'lf' | 'otp' | 'margin'>('score');
   const players = (airlines.data ?? []).filter((a) => !a.is_ai);
   const profiles = useQuery({
@@ -75,31 +70,7 @@ export function Ranks() {
           {latestQ > 0 && <p className="tiny muted">Quarter {latestQ}. Computer-run airlines are not ranked.</p>}
         </div>
         <div className="stack-lg">
-          {(events.data ?? []).length > 0 && (
-            <div className="card flush">
-              <div className="card-title" style={{ padding: '14px 16px 0' }}><h2>World events</h2></div>
-              <div className="list">
-                {events.data!.map((e) => (
-                  <div key={e.id} className="item small">
-                    <span className="grow">{EVENT_TEXT[e.kind] ?? e.kind}{e.kind === 'airport_opening' && e.payload?.city ? `: ${e.payload.city as string}` : ''}{(e.kind === 'airport_closed' || e.kind === 'fare_cap') && e.payload?.airport ? `: ${e.payload.airport as string}` : ''}</span>
-                    <span className="tiny muted">week {weekOf(e.starts_day)}{e.ends_day && weekOf(e.ends_day) !== weekOf(e.starts_day) ? `–${weekOf(e.ends_day)}` : ''}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          <div className="card flush">
-            <div className="card-title" style={{ padding: '14px 16px 0' }}><h2>News</h2></div>
-            <div className="list">
-              {(news.data ?? []).map((n) => (
-                <div key={n.id} className="item small" style={{ alignItems: 'flex-start' }}>
-                  <span className="faint num" style={{ width: 58, flexShrink: 0 }}>Wk {weekOf(Math.max(n.game_day, 1))}</span>
-                  <span className="grow">{n.body}</span>
-                </div>
-              ))}
-              {news.data?.length === 0 && <div className="item small muted">No news yet.</div>}
-            </div>
-          </div>
+          <Feed limit={40} title="News and world events" />
         </div>
       </div>
     </div>
