@@ -21,5 +21,5 @@ for (const n of names) {
   if (r.rows.length !== 1) { console.error(`${n}: ${r.rows.length} definitions`); process.exit(1); }
   out[n] = r.rows[0].d;
 }
-process.stdout.write(JSON.stringify(out));
+fs.writeSync(1, JSON.stringify(out));   // synchronous: process.exit would cut a large write short
 process.exit(0);
