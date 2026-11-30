@@ -44,9 +44,11 @@ export async function checks6(t) {
      where al.world_id = $1 and al.code = 'HRN' and r.status = 'open'`, [W]);
   ok('a computer-run airline drops thin starting routes that lose money, down to two routes (and nothing without 21 days of results)', hrn.length > 2 && n === hrn.length - 2 && left.length === 2,
     `Hornbill ${hrn.length} routes, ${n} dropped, kept ${left.map((r) => r.route).join(', ')}`);
-  ok('their aircraft leave the world instead of joining the lessor pool',
+  // since 0024 the airline keeps them for its other routes until the quarter's balance, which hands back spares
+  ok('their aircraft do not join the lessor pool, and no longer fly the dropped routes',
     (await one(`select count(*)::int from public.aircraft where world_id = $1 and status = 'pool'`, [W])) === poolBefore
-    && (await one(`select count(*)::int from public.aircraft where id = any($1::uuid[]) and status = 'returned'`, [ac.map((r) => r.aircraft_id)])) > 0);
+    && (await one(`select count(*)::int from public.rotations ro join public.routes r on r.id = ro.route_id
+                    where r.status = 'closed' and ro.aircraft_id = any($1::uuid[])`, [ac.map((r) => r.aircraft_id)])) === 0);
   ok('and the news says so', (await one(`select count(*)::int from public.news where world_id = $1 and body like 'Hornbill Airways stops flying%'`, [W])) === n);
 
   // a full route that loses money is kept: fares, not flights, need fixing

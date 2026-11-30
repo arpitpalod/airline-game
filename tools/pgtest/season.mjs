@@ -43,6 +43,28 @@ const one = async (s, p) => Object.values((await db.query(s, p)).rows[0] ?? {})[
 const tryq = async (s) => { try { return await q(s); } catch (e) { return null; } };
 
 for (const [k, v] of Object.entries(JSON.parse(arg('--params', '{}')))) await q(`update public.game_params set num = $1 where key = $2`, [v, k]);
+// --rseed 0.42: the database's random numbers start from a fixed seed, so a run can be repeated exactly (the refactor's
+// before/after test); --fingerprint prints one hash of every flight week's bookings and takings and every airline-day's
+// figures, then stops
+const RSEED = arg('--rseed', null);
+if (RSEED !== null) {
+  await q(`select setseed($1)`, [Number(RSEED)]);
+  // new rows' ids come from a counter instead of gen_random_uuid(): some choices go in id order
+  await db.exec(`create sequence if not exists public._fp_ids;
+    create or replace function public._fp_uuid() returns uuid language sql as $$ select lpad(to_hex(nextval('public._fp_ids')), 32, '0')::uuid $$;`);
+  for (const c of await q(`select table_schema s, table_name t, column_name c from information_schema.columns
+      where column_default like 'gen_random_uuid()%' and table_schema in ('public', 'game')`))
+    await db.exec(`alter table ${c.s}.${c.t} alter column ${c.c} set default public._fp_uuid()`);
+  // World 1 again with a fixed id: the engine's swings per market and week hash the world's id
+  await db.exec(`update public.worlds set name = 'World 1 (old)' where name = 'World 1';
+    insert into public.worlds select (jsonb_populate_record(null::public.worlds, to_jsonb(w)
+      || jsonb_build_object('id', '00000000-0000-0000-0000-00000000f001', 'name', 'World 1'))).* from public.worlds w where w.name = 'World 1 (old)';
+    insert into public.world_secrets (world_id, invite_code) select '00000000-0000-0000-0000-00000000f001', 'fp' || invite_code
+      from public.world_secrets x join public.worlds w on w.id = x.world_id where w.name = 'World 1 (old)';
+    insert into public.world_params (world_id, key, num) select '00000000-0000-0000-0000-00000000f001', p.key, p.num
+      from public.world_params p join public.worlds w on w.id = p.world_id where w.name = 'World 1 (old)';
+    delete from public.worlds where name = 'World 1 (old)';`);
+}
 const W = await one(`select id from public.worlds where name = 'World 1'`);
 const code = await one(`select invite_code from public.world_secrets where world_id = $1`, [W]);
 const PLACES = +arg('--places', players.length);
@@ -213,6 +235,22 @@ for (let d = 1; d <= DAYS; d++) {
     const ev = await q(`select starts_day from public.events where world_id = $1 and kind = 'duty_rules'`, [W]);
     if (ev.length) console.log('duty-time rules tightened from day', ev[0].starts_day);
   }
+}
+if (process.argv.includes('--fingerprint')) {
+  const fp = (await q(`with rw as (
+      select al.code || ':' || rt.origin || '-' || rt.dest || ':' || w.week || ':' ||
+             (select string_agg(round(j.value::numeric, 2)::text, ',' order by j.key) from jsonb_each_text(to_jsonb(w) - 'route_id' - 'airline_id' - 'world_id') j
+               where j.value ~ '^-?[0-9]+(\\.[0-9]+)?(e[-+]?[0-9]+)?$') as x
+        from public.route_weeks w join public.routes rt on rt.id = w.route_id join public.airlines al on al.id = w.airline_id where w.world_id = $1),
+    ad as (
+      select al.code || ':' || d.game_day || ':' ||
+             (select string_agg(round(j.value::numeric, 0)::text, ',' order by j.key) from jsonb_each_text(to_jsonb(d) - 'airline_id') j
+               where j.value ~ '^-?[0-9]+(\\.[0-9]+)?(e[-+]?[0-9]+)?$') as x
+        from public.airline_daily d join public.airlines al on al.id = d.airline_id where al.world_id = $1)
+    select (select md5(string_agg(x, '|' order by x)) from rw) as weeks, (select count(*) from rw) as nw,
+           (select md5(string_agg(x, '|' order by x)) from ad) as days, (select count(*) from ad) as nd`, [W]))[0];
+  console.log(`fingerprint weeks ${fp.weeks} (${fp.nw}) days ${fp.days} (${fp.nd})`);
+  process.exit(0);
 }
 console.log('cost per seat-km by component, last 364 days');
 console.table(await q(`select al.name, round(sum(d.ask) / nullif(sum(d.flights), 0) / nullif((select avg(x.seats_econ + x.seats_biz) from public.aircraft x where x.airline_id = al.id), 0)) stage_km,

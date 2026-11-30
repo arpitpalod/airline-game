@@ -1,0 +1,4 @@
+# node season.mjs ../../supabase/migrations --days 200 --rseed 0.42 --fingerprint   (from tools/pgtest, about 4 minutes)
+# A behaviour-preserving change must print these. A change of rules records the new ones here, with the migration.
+# Through migration 0042:
+fingerprint weeks 0fda363c6eb690412bffbbc2c8265df3 (4778) days 1d05f4b0c8691b87b71e5a0a5141faec (4800)

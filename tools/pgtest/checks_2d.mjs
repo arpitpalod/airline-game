@@ -29,7 +29,9 @@ export async function checks2d(t) {
   const bots = (await pairRoutes()).filter((r) => r.is_ai && r.status === 'open');
   const band = bots.length ? await q(`select fare_lo::float lo, fare_hi::float hi from public.bot_airlines ba join public.airlines a on a.code = ba.code where a.id = $1`, [bots[0].airline_id]) : [];
   const want = band.length ? Math.round(Math.max(band[0].lo * ref, Math.min(band[0].hi * ref, ref * 0.95))) : -1;
-  ok('at the quarter one computer-run airline starts flying it', bots.length === 1 && bots[0].n === 1, bots.map((b) => b.name).join(', '));
+  // its aircraft come from the computer-run airline's plan (game.bot_plan, since 0024)
+  ok('at the quarter one computer-run airline starts flying it', bots.length === 1
+    && Number(await one(`select count(*) from game.bot_plan where route_id = $1`, [bots[0]?.id])) === 1, bots.map((b) => `${b.name} (${b.n} aircraft)`).join(', '));
   ok('priced at 95% of the player fare, inside its band', bots[0]?.fare === want, `Rs ${bots[0]?.fare} against Rs ${ref}`);
   ok('and the world is told', (await one(`select count(*)::int from public.news where world_id = $1 and kind = 'route' and not private and body like '%starts flying Delhi to Patna%'`, [W])) === 1);
   ok('a route open for under 28 days is left alone',
@@ -41,7 +43,8 @@ export async function checks2d(t) {
   await run(1);   // day 182
   const after = (await pairRoutes()).find((r) => r.id === bots[0].id);
   ok('a contested route that stays empty is given up at the next quarter', after.status === 'closed' && after.n === 0);
-  ok('and its aircraft goes back to the lessor pool', (await one(`select count(*)::int from public.aircraft where world_id = $1 and status = 'pool'`, [W])) > before);
+  // since 0024 its aircraft goes to the airline's other routes or leaves the world, not to the lessor pool
+  ok('and the world is told it stops', (await one(`select count(*)::int from public.news where world_id = $1 and kind = 'route' and body like '%stops flying Delhi to Patna%'`, [W])) === 1, `pool ${before}`);
   ok('with a news item', (await one(`select count(*)::int from public.news where world_id = $1 and body like '%stops flying Delhi to Patna%'`, [W])) === 1);
   ok('and no computer-run airline goes straight back in', (await pairRoutes()).filter((r) => r.is_ai && r.status === 'open').length === 0);
   ok('starting-network routes are never given up this way',
