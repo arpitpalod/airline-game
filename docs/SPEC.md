@@ -1096,6 +1096,46 @@ Left out of Part 2, with reasons: one record of game values for both (selling co
 
 **Part 4, the app (no change players see).** Reads split by area (`app/src/lib/data/`: core, worlds, airline, market, studies, ops, selling; `lib/data` exports them all as before). One choice list (`components/Choices.tsx`) for every one-setting choice: Ops' hedging, maintenance and operating style, a route's strategy, and a world's options when founding; with it the Expect card. One study card shell for route and hub studies (`components/Study.tsx`; `HubStudy.tsx` is gone). Large screens broken up with each declaration moved unchanged: Ops' sub-pages into `screens/ops/` (Hedging, Strategies), Admin's cards into `screens/admin/` (Clock, Disruptions, Bots), Home's cards into `components/home/` (Ready, Coming up, Getting started, More menu).
 
+### 14.35 Tuning pass (1 Dec 2026)
+
+Measured overnight at the owner's request: do connections (14.31, 14.32) and gems (14.33) give any strategy, or the computer-run airlines, too big an edge? Nothing was changed: the options below are for the owner to decide.
+
+**How.** `season.mjs` with 18 simulated players (9 strategies, two each), 18 places, pilots on, **three game years** per run (two full seasons at once ran out of memory; one at a time, three years take 25 to 50 minutes). Paired seeds, so a difference between a pair comes from the setting, not luck: gems on and off at seed 0.42 and again at 0.17, and network selling off (`--net off`) at 0.42. The runs carry the fix below; without it both first runs stopped near day 455. Connecting travellers' share of revenue isn't printed by `season.mjs`, so it wasn't measured.
+
+**A bug it found (fix prepared, not merged).** At a quarter end a computer-run airline about Rs 77 crore in the red tried to enter a player's market; the Rs 25 lakh launch fee was refused, the error ran up through `bot_quarter` into `run_day`, and the day failed. Live, `game.tick` would log the error and retry the same day every minute: the world stops. No running world is at risk today (every computer-run airline in Test World has cash), but a full World 1 could reach it in its second year. Fix: migration 0044 on branch `fix-bot-enter-cash` (an airline below `bot_enter_min_cash`, Rs 20 crore (G), opens no new market). With it all five runs reached day 1092; its own local check is still being finished. Waiting for the owner.
+
+**Operating margin in year 3, by strategy** (revenue-weighted, %):
+
+| Strategy | Gems on, seed 1 | Gems off, seed 1 | Gems on, seed 2 | Gems off, seed 2 | Network off, seed 1 |
+|---|---|---|---|---|---|
+| Full service (Top fares, network) | 4.8 | −2.1 | 2.7 | −0.4 | 0.9 |
+| Low-cost trunk (network) | 11.9 | 2.2 | −4.6 | −0.9 | 8.4 |
+| Ordering with a loan | 3.6 | 1.0 | −1.2 | −11.4 | 10.0 |
+| Ordering with cash | −8.4 | −16.2 | −10.9 | −11.1 | 2.3 |
+| Long haul (network) | −12.4 | −13.4 | −3.6 | −0.5 | −7.9 |
+| Niche | −13.4 | −23.5 | −17.6 | −12.4 | −11.8 |
+| Regional turboprops | −21.2 | −30.4 | −23.6 | −17.3 | −17.4 |
+| Gulf (network) | −26.9 | −20.6 | −30.5 | −27.9 | −28.5 |
+| Wet leases only | −135.7 | −117.7 | −127.9 | −127.0 | −109.3 |
+| **All players** | −4.8 | −11.5 | −8.3 | −7.3 | −5.2 |
+| Players in profit | 5 of 18 | 3 of 18 | 5 of 18 | 3 of 18 | 6 of 18 |
+| Sarus Airways | 10.4 | 5.9 | 9.0 | 9.8 | 9.9 |
+
+**What it shows.**
+- No strategy runs away. The leader is ahead of the second by 7, 1, 4 and 0 points in the four gem runs, under the 10-point mark every time, and the leader changes between seeds.
+- Gems help players a little by year 3 (5 of 18 in profit with gems, 3 without, in both seeds), but year 1 is worse with gems in both seeds (all players −29.4% against −24.7%, and −27.3% against −19.2%); why is not known. Only full service gains in both seeds (+6.9 and +3.1 points, rank up both times) and only the Gulf strategy loses in both (−6.3 and −2.6). Neither is large.
+- Network selling (one seed only): the two trunk strategies gain about 4 points with it, long haul loses 4.5, and the players who don't sell connections do better when nobody does (ordering with cash +10.7, with a loan +6.4). Players overall are about the same (−4.8% and −5.2%).
+- The bigger imbalance is the computer-run airlines, gems or not. Sarus Airways earns 6 to 10% in every run, grows from 38 to 41–52 aircraft, and takes about half as much revenue as all 18 players together. Koel Air shrinks to 5–10 aircraft, Bulbul to 2–4 and Flamingo to 0–1, all losing money (open item 24, worse than 14.24 recorded).
+- Wet leases only lose over 100% every run, and the Gulf strategy loses 20 to 31% every run: neither ever pays in three years. Every player loses money in year 1 (−19 to −29% overall).
+
+**Options (not applied; for the owner).**
+1. Merge 0044 before World 1 starts. Small, no rule change for an airline with cash.
+2. Sarus: make it less dominant in a full world, for example a smaller starting fleet or less growth once players take its markets (`bot_airlines` values). More room for players on trunks; weaker rivals in small worlds.
+3. The small computer-run airlines: an incumbent's advantage (loyal travellers, cheaper old aircraft) or a smaller stable core they keep (open item 24).
+4. Gulf: check why Gulf routes never pay (seat limits at Real, fares against costs on 2–4 hour international flights) before tuning.
+5. Gems: keep as they are. Look into why year 1 is worse with them.
+6. Re-run full seasons (all 6.5 years) one at a time when there is a free night, to see years 4 to 6.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
