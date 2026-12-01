@@ -1146,6 +1146,16 @@ The owner's playtest findings of 30 Nov 2026 (kept in the project's playtest fin
 - **9. Hub study.** Only for airports in the world's home region, where a base can open; refused for an airport abroad before any money is taken (the Network sheet offers the route study instead).
 - **10. Route list.** Grouped into Flying now, Starting soon (with the week of the first flights) and No aircraft.
 
+### 14.37 Seats between countries for computer-run airlines too (1 Dec 2026)
+
+Migration 0046 (owner: "We need good competition but no cheating allowed"). A player is refused flights beyond the free seats between India and a country with a limit (14.23). The computer-run airlines were meant to meet the same limit since 0033 (`bot_equal_rules`), but only when they set one rotation through `set_rotation`, and not at day 0. Their whole schedule is laid by `game.bot_pack`, at the start and at every rebalance, and it never checked the limit: in a world with a tenth of the Real limits they flew 19,050 seats a week to the UAE against 6,750, and 19,980 after two quarters.
+
+- `game.bot_pack` trims each route with one end in a country with a limit to the free seats as it packs (seats used by everyone else and by the routes it has packed so far). A trimmed route keeps its place in the plan with fewer round trips; trimming is not counted as a shortage of aircraft.
+- `set_rotation` trims a computer-run airline from day 0 too.
+- Both only with `bot_equal_rules` at 1 (live).
+- At Real limits the computer-run airlines stay well inside them (World 1 at 10 places: about a quarter of the UAE limit, a sixth of Singapore's), so the 200-day fingerprint is unchanged. With Tight limits, or as they grow, they now stop where players stop.
+- `checks_32`: a world at a tenth of the Real limits starts and stays within them after two quarter ends; without 0046 all three checks fail.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.

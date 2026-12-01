@@ -35,6 +35,7 @@ import { checks28 } from './checks_28.mjs';
 import { checks29 } from './checks_29.mjs';
 import { checks30 } from './checks_30.mjs';
 import { checks31 } from './checks_31.mjs';
+import { checks32 } from './checks_32.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
@@ -170,5 +171,6 @@ await checks27(t);
 await checks28(t);
 await checks29(t);
 await checks31(t);
+await checks32(t);
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
