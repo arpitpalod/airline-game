@@ -1,5 +1,6 @@
 // The fleet-wide strategy pages of Ops (0023): maintenance strategy and operating style.
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { call } from '../../lib/api';
 import { useGame, useMaintPlans, useOpStyles, useOpsPreview } from '../../lib/data';
 import { inr, money, num, pct, perKg, plural, weekOf } from '../../lib/format';
@@ -75,7 +76,7 @@ export function OpsStyle() {
   const sel = p.styles.find((x) => x.key === key)!;
   const std = p.styles.find((x) => x.key === 'standard')!;
   const meta = styles.data.find((x) => x.key === key)!;
-  const caveat = sel.over > 0 ? `${plural(sel.over, 'aircraft', 'aircraft')} would no longer fit their schedules: they fly late until you trim their round trips.`
+  const caveat = sel.over > 0 ? `${plural(sel.over, 'aircraft', 'aircraft')} would no longer fit their schedules: they fly late until you trim their round trips (below).`
     : key === 'quick' ? 'The extra round trips earn nothing until you add them to routes.'
     : key === 'saver' ? 'Flights land later, so on-time slips; business travellers notice most.' : key === 'punctual' ? 'Better punctuality lifts the brand, which brings travellers back.' : 'Nothing changes.';
   return (
@@ -91,12 +92,23 @@ export function OpsStyle() {
               { label: 'Fuel a week', v: inr(sel.fuel_week), note: key === 'standard' ? `at ${perKg(p.fuel_price)} a kg` : `${signed(sel.fuel_week - std.fuel_week)} against Standard`, tone: sel.fuel_week < std.fuel_week ? 'good' : sel.fuel_week > std.fuel_week ? 'bad' : undefined },
               { label: 'Round trips that fit', v: num(sel.trips_fit), note: `you fly ${num(sel.trips_week)} a week${sel.trips_fit !== std.trips_fit ? ` · ${sel.trips_fit > std.trips_fit ? '+' : '−'}${num(Math.abs(sel.trips_fit - std.trips_fit))} against Standard` : ''}` },
               { label: 'Other costs a week', v: sel.other_week ? signed(sel.other_week) : `±${money.symbol}0`, note: key === 'quick' ? 'crew allowance per quick turn' : key === 'saver' ? 'flying pay and maintenance by the hour' : 'nothing extra', tone: sel.other_week > 0 ? 'bad' : undefined },
-              { label: 'On time', v: pct(sel.otp), note: sel.brand_delta ? `brand ${sel.brand_delta > 0 ? 'rises' : 'dips'}` : 'your punctuality' },
+              { label: 'On time, once settled', v: pct(sel.otp), note: `from your schedules${sel.brand_delta ? ` · brand ${sel.brand_delta > 0 ? 'rises' : 'dips'}` : ''}`,
+                tone: sel.otp > std.otp + 0.004 ? 'good' : sel.otp < std.otp - 0.004 ? 'bad' : undefined },
             ]} />
+          {/* 0045 (finding 1): the aircraft this style pushes past their flying window, before you switch */}
+          {(sel.over_list ?? []).length > 0 && (
+            <div className="card warn stack" style={{ gap: 6 }}>
+              <div className="small"><strong>Past their flying window with {meta.name}</strong>: trim their round trips, or they run late.</div>
+              <div className="kv small">
+                {sel.over_list.map((x) => <Fragment key={x.aircraft_id}><Link to={`/aircraft/${x.aircraft_id}`}>{x.reg}</Link>
+                  <span>{num(x.hours, 1)} of {num(x.window)} hours · on time {pct(x.otp)}</span></Fragment>)}
+              </div>
+            </div>
+          )}
           <Button block disabled={key === p.style} busy={busy === 'style'}
             onClick={() => run('style', () => call<{ over: number }>('set_op_style', { p_airline: airline.id, p_style: key }),
               (r) => `${meta.name} from the next day flown.${r.over ? ` ${plural(r.over, 'aircraft', 'aircraft')} no longer fit their schedules.` : ''}`).then(() => setPick(null))}>
-            {key === p.style ? 'Your style now' : 'Fly this way'}</Button>
+            {key === p.style ? 'Your style now' : sel.over > 0 ? 'Fly this way anyway' : 'Fly this way'}</Button>
           <p className="tiny muted" style={{ textAlign: 'center' }}>Pilot and cabin crew salaries are not affected.</p>
         </div>
       </div>

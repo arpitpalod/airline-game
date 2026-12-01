@@ -1,5 +1,5 @@
 // Network: map of bases and routes, the route list, and opening bases and routes.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { call } from '../lib/api';
 import { useBases, useFleet, useGame, useMarketsFrom, useRouteDaily, useRoutes, useStrategies } from '../lib/data';
@@ -22,12 +22,20 @@ export function Network() {
   const markets = useMarketsFrom(baseIatas);
   const [sp] = useSearchParams();
   const [sel, setSel] = useState<string | null>(sp.get('airport'));   // ?airport=BOM opens its sheet (from Studies)
+  useEffect(() => { const x = sp.get('airport'); if (x) setSel(x); }, [sp]);   // also when already on this screen
   const [opening, setOpening] = useState<{ base?: string; dest?: string } | null>(null);
   const nav = useNavigate();
   const routes = net.data?.routes ?? [];
   const rots = net.data?.rotations ?? [];
   const from7 = world.game_day - 6;
 
+  const weeklyOf = (id: string) => rots.filter((x) => x.route_id === id).reduce((a, x) => a + x.weekly_trips, 0);
+  const startOf = (r: (typeof routes)[number]) => Math.max(r.first_flight_day, airline.first_flight_day ?? 0);
+  const groups = [
+    { key: 'flying', label: 'Flying now', items: routes.filter((r) => weeklyOf(r.id) > 0 && startOf(r) <= world.game_day + 1) },
+    { key: 'soon', label: 'Starting soon', items: routes.filter((r) => weeklyOf(r.id) > 0 && startOf(r) > world.game_day + 1) },
+    { key: 'none', label: 'No aircraft', items: routes.filter((r) => weeklyOf(r.id) === 0) },
+  ];
   const stats = useMemo(() => Object.fromEntries(routes.map((r) => [r.id, routeStat(rd.data ?? [], r.id, from7)])), [routes, rd.data, from7]);
   const mapRoutes = routes.map((r) => ({ key: r.id, a: r.origin, b: r.dest, tone: lfTone(stats[r.id]?.lf ?? null) }));
   const region = world.rules?.region ?? 'india';   // a world shows only the airports seen in its region (0035)
@@ -52,7 +60,9 @@ export function Network() {
               </Empty>
             ) : (
               <div className="list">
-                {routes.map((r) => {
+                {groups.map((g) => g.items.length > 0 && [
+                  <div key={`h-${g.key}`} className="item tiny muted" style={{ paddingTop: 10, paddingBottom: 4, fontWeight: 600 }}>{g.label} · {g.items.length}</div>,
+                  ...g.items.map((r) => {
                   const s = stats[r.id];
                   const m = markets.data?.[pairKey(r.origin, r.dest)];
                   const weekly = rots.filter((x) => x.route_id === r.id).reduce((a, x) => a + x.weekly_trips, 0);
@@ -61,18 +71,18 @@ export function Network() {
                       <div className="grow">
                         <div className="row between">
                           <span className="strong">{ref.airport[r.origin]?.city} – {ref.airport[r.dest]?.city}</span>
-                          <span className="num strong">{s?.lf != null ? pct(s.lf) : '–'}</span>
+                          {g.key === 'flying' && <span className="num strong">{s?.lf != null ? pct(s.lf) : '–'}</span>}
                         </div>
                         <div className="row between tiny muted" style={{ margin: '2px 0 6px' }}>
-                          <span>{r.origin}–{r.dest} · {weekly ? `${weekly} round trips a week` : 'no aircraft yet'}</span>
+                          <span>{r.origin}–{r.dest} · {weekly ? `${weekly} round trips a week` : 'no aircraft yet'}{g.key === 'soon' ? ` · first flights week ${weekOf(startOf(r))}` : ''}</span>
                           <span>{inr(r.fare_econ)}{m ? ` · ${(r.fare_econ / m.ref_fare).toFixed(2)}× ref` : ''}</span>
                         </div>
-                        <Bar value={s?.lf ?? 0} warn={(s?.lf ?? 1) < 0.7} />
+                        {g.key === 'flying' && <Bar value={s?.lf ?? 0} warn={(s?.lf ?? 1) < 0.7} />}
                       </div>
                       <Icon name="right" />
                     </div>
                   );
-                })}
+                })])}
               </div>
             )}
           </div>
@@ -149,7 +159,9 @@ function AirportSheet({ iata, onClose, bases, markets, flying, onRoute }: {
         {a.home !== money.region && fromBases.length === 0 && !bases.some((b) => flying.has(pairKey(b, iata))) && (
           <p className="small muted">No market links this airport with your bases. Airports outside {money.regionName} can only be reached from a base in it.</p>
         )}
-        <HubStudyCard iata={iata} flat />
+        {/* 0045 (finding 9): a hub is where a base can open, so the hub study only for airports in the world's home region */}
+        {a.home === money.region ? <HubStudyCard iata={iata} flat />
+          : <p className="tiny muted">A hub study is for airports in {money.regionName}, where you can open a base. To size this market, open a route here and use its route study.</p>}
       </div>
     </Sheet>
   );

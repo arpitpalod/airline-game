@@ -2,11 +2,13 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { call } from '../lib/api';
-import { seatCapOf, useAircraftDaily, useBases, useFleet, useGame, useMarketsFrom, useQuote, useRoutes, useSeatRoom, useTurnDelta } from '../lib/data';
+import { seatCapOf, useAircraftDaily, useBases, useFleet, useGame, useLastFlown, useMarketsFrom, useQuote, useRoutes, useSeatRoom, useTurnDelta } from '../lib/data';
 import { aircraftStats, demandWeek, hoursByAircraft } from '../lib/derive';
-import { ageYears, cabinRange, cannotFly, holdingLabel, maxWeekly, pairKey, STATUS_LABEL, weekHours } from '../lib/game';
+import { ageYears, cabinRange, cannotFly, holdingLabel, maxWeekly, minTurn, pairKey, STATUS_LABEL, tripHours, weekHours } from '../lib/game';
 import { arrivalWeek, Cap, homeLoan, inr, num, pct, plural, usd, weekOf } from '../lib/format';
+import type { Route } from '../lib/types';
 import { useAction } from '../components/toast';
+import { CutNote, cuts, useCut } from '../components/CutCheck';
 import { Badge, Bar, Button, Empty, Field, Loading, PageHeader, Sheet, Stepper } from '../components/ui';
 
 export function AircraftDetail() {
@@ -32,6 +34,16 @@ export function AircraftDetail() {
   const rots = (net.data?.rotations ?? []).filter((r) => r.aircraft_id === ac.id);
   const routes = net.data?.routes ?? [];
   const seats = ac.seats_econ + ac.seats_biz;
+  // 0045 (finding 4): round trips on routes whose first flights are still to come count in the plan, not in what flies now
+  const today = world.game_day + 1;
+  const later = rots.map((ro) => {
+    const r = routes.find((x) => x.id === ro.route_id);
+    const from = r ? Math.max(r.first_flight_day, airline.first_flight_day ?? 0, ac.available_day ?? 0) : 0;
+    const m = r ? markets.data?.[pairKey(r.origin, r.dest)] : undefined;
+    return { id: ro.route_id, trips: ro.weekly_trips, from, name: r ? `${ref.airport[r.origin]?.city}–${ref.airport[r.dest]?.city}` : '',
+      h: m ? ro.weekly_trips * tripHours(t, m.km, minTurn(t, seats, turnDelta)) : 0 };
+  }).filter((x) => x.from > today);
+  const laterH = later.reduce((a, x) => a + x.h, 0);
   const returnLabel = terms?.holding === 'owned' ? 'Sell this aircraft' : terms?.holding === 'wet' ? 'End the wet lease' : 'Return to the lessor';
 
   return (
@@ -48,6 +60,11 @@ export function AircraftDetail() {
           <div className="card stack">
             <div className="card-title" style={{ marginBottom: 0 }}><h2>How busy</h2><span className="small muted">{num(used, 1)} of {num(weekHours(t))} hours a week</span></div>
             <Bar value={used / weekHours(t)} warn={used / weekHours(t) > 0.85} />
+            {later.length > 0 && (
+              <p className="small">Flying now: <strong>{num(used - laterH, 1)} hours</strong>. {later.map((x, i) => (
+                <span key={x.id}>{i ? '; ' : ''}{x.trips} {x.name} round {x.trips === 1 ? 'trip starts' : 'trips start'} in week {weekOf(x.from)}</span>))}
+                {' '}({num(laterH, 1)} hours): it pays for them before they fly.</p>
+            )}
             <p className="small muted">{used === 0 ? 'Idle aircraft still cost rent, crew and overheads every week.' : used / weekHours(t) > 0.85 ? 'Flying this much leaves little slack, so delays build up and punctuality suffers.' : `${pct(used / weekHours(t))} of its flying day is planned.`}</p>
           </div>
           <AircraftMoney id={ac.id} holding={terms?.holding} />
@@ -60,7 +77,10 @@ export function AircraftDetail() {
                   return r ? (
                     <Link key={ro.route_id} to={`/route/${r.id}`} className="item link" style={{ color: 'inherit' }}>
                       <div className="grow"><div className="strong">{ref.airport[r.origin]?.city} – {ref.airport[r.dest]?.city}</div><div className="tiny muted">{r.origin}–{r.dest}</div></div>
-                      <span className="num">{ro.weekly_trips} a week</span>
+                      <div style={{ textAlign: 'right' }}>
+                        <div className="num">{ro.weekly_trips} a week</div>
+                        <RouteLoad route={r} />
+                      </div>
                     </Link>
                   ) : null;
                 })}
@@ -124,6 +144,7 @@ export function AircraftDetail() {
               {terms?.holding === 'owned' && `It sells at ${pct(ref.param.sale_discount)} of its book value${terms.loan_usd || terms.loan_inr ? ', and the rest of its loan is repaid from the proceeds' : ''}. It goes to the lessor pool.`}
               {' '}Its routes lose this aircraft at once.
             </p>
+            <ReturnCut acId={ac.id} verb={returnLabel.split(' ')[0] === 'Sell' ? 'Selling it' : 'Giving it back'} />
             <Button kind="danger-solid" block busy={busy === 'ret'} onClick={() => run('ret', () => call<{ cash_inr: number; pnl_inr: number }>('return_aircraft', { p_airline: airline.id, p_aircraft: ac.id }),
               (r) => terms?.holding === 'wet' ? `${ac.reg}'s wet lease has ended.` : `${ac.reg} is gone. Cash ${inr(r.cash_inr, { sign: true })}, profit effect ${inr(r.pnl_inr, { sign: true })}.`).then((r) => { if (r) nav('/fleet'); })}>
               {returnLabel}{terms?.holding === 'lease' || terms?.holding === 'wet' ? <ReturnPrice acId={ac.id} /> : null}
@@ -275,6 +296,7 @@ function AircraftMoney({ id, holding }: { id: string; holding?: string }) {
       {!s ? <p className="small muted">Figures appear after its first week in service.</p> : (
         <>
           <div className="kv">
+            {s.seats > 0 && <><span>Passengers</span><span>{num(per(s.pax))} of {num(per(s.seats))} seats · {pct(s.pax / s.seats)} full</span></>}
             <span>Revenue (fares and extras)</span><span>{inr(per(s.revenue))}</span>
             <span>Flying costs</span><span>−{inr(per(s.flying))}</span>
             <span>{holdLabel}{holding === 'wet' ? '' : ', cabin crew base pay'}</span><span>−{inr(per(s.holding))}</span>
@@ -283,6 +305,28 @@ function AircraftMoney({ id, holding }: { id: string; holding?: string }) {
           <p className="tiny muted">Flying costs are fuel, flying pay, maintenance, airport charges, slots, and its share of sales and service. Pilot salaries, head office and marketing are not split by aircraft.</p>
         </>
       )}
+    </div>
+  );
+}
+
+/** 0045 (finding 6): the flights already sold that leave with the aircraft */
+function ReturnCut({ acId, verb }: { acId: string; verb: string }) {
+  const q = useCut({ kind: 'remove', aircraft: acId });
+  return q.data && cuts(q.data) ? <div className="card warn"><CutNote c={q.data} verb={verb} /></div> : null;
+}
+
+/** 0045 (finding 5): how full the route was in its last flown week (all your flights on it), or when it starts */
+function RouteLoad({ route }: { route: Route }) {
+  const { world, airline } = useGame();
+  const lf = useLastFlown([route.id]);
+  const from = Math.max(route.first_flight_day, airline.first_flight_day ?? 0);
+  if (from > world.game_day + 1) return <div className="tiny muted">starts week {weekOf(from)}</div>;
+  const w = lf.data?.[route.id];
+  if (!w) return null;
+  const seats = Number(w.seats_e) + Number(w.seats_b), flown = Number(w.flown_e ?? 0) + Number(w.flown_b ?? 0);
+  return (
+    <div className={`tiny ${seats && flown / seats < 0.6 ? 'bad-ink' : 'muted'}`}>
+      {seats ? `${pct(flown / seats)} full` : 'no seats'} in week {w.week}{Number(w.seats_b) > 0 ? ` · business ${num(Number(w.flown_b ?? 0))} of ${num(Number(w.seats_b))}` : ''}
     </div>
   );
 }

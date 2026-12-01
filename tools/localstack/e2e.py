@@ -145,6 +145,7 @@ with sync_playwright() as p:
     page.get_by_role('radio', name='High utilisation').click()
     expect(page.locator('.card', has_text='Expect for your fleet')).to_contain_text('Round trips that fit')
     shot(page, 'p05e-style')
+    expect(page.locator('.card', has_text='Expect for your fleet')).to_contain_text('On time, once settled')   # 0045: from the schedules
     page.get_by_role('button', name='Fly this way').click()
     toast_ok(page, 'High utilisation from')
     print('ops: hedge a quarter of each week\'s dollars')
@@ -318,6 +319,12 @@ with sync_playwright() as p:
     toast_ok(page, 'Study done')
     expect(page.get_by_text('Top connecting markets through Mumbai')).to_be_visible()
     shot(page, 'p11d-hub-study')
+    print('0045: no hub study abroad; the route list in groups')
+    go(page, '/network?airport=DXB'); page.wait_for_timeout(500)
+    expect(page.locator('.sheet')).to_contain_text('A hub study is for airports in')
+    expect(page.locator('.sheet').get_by_role('button', name=re.compile('Study this hub'))).to_have_count(0)
+    go(page, '/network'); page.wait_for_timeout(500)
+    expect(page.locator('.card', has_text='Your routes')).to_contain_text(re.compile('Flying now|Starting soon'))
     print('studies (refactor, merge A): the hub study is listed with the prices')
     go(page, '/studies')
     expect(page.locator('.card', has_text='Prices')).to_contain_text('Hub and route study')
@@ -345,6 +352,7 @@ with sync_playwright() as p:
     toast_ok(page, 'Moved to')
     page.get_by_role('button', name='Change cabin').click()
     page.get_by_role('button', name='Less economy pitch').click()
+    expect(page.get_by_text(re.compile('No flights already sold are cut|This refit cancels'))).to_be_visible()   # 0045
     page.get_by_role('button', name='Refit for').click()
     toast_ok(page, 'Refit booked')
     shot(page, 'p12-aircraft')
@@ -391,6 +399,10 @@ with sync_playwright() as p:
             if b_less.is_disabled(): break
             b_less.click()
         page.locator('.list .item', has_text='VT-AAA').get_by_role('button', name='Save').click()
+        cut = page.locator('.sheet', has_text='Take VT-AAA off this route?')   # 0045: sold flights, shown before they go
+        expect(cut).to_contain_text('flights already on sale')
+        shot(page, 'p14-cut-check')
+        cut.get_by_role('button', name='Go ahead and cancel them').click()
         toast_ok(page, 'taken off this route')
         go(page, '/fleet')
         page.locator('.card.link', has_text='VT-AAA').click()
