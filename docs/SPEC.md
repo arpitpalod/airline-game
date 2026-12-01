@@ -1160,6 +1160,8 @@ Migration 0046 (owner: "We need good competition but no cheating allowed"). A pl
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
 
+**Airline measures (1 Dec 2026, app only).** The app uses the industry's words for what the engine counts in `airline_daily` (`ask`, `rpk`): ASK (available seat-km), RPK (revenue passenger-km), load factor (RPK ÷ ASK, was "Seats sold"), RASK, CASK, CASK ex-fuel and yield (ticket revenue ÷ RPK), written as airlines report them (`big` in `lib/format.ts`: 57.3 mn, 1.24 bn). Home shows the load factor with the week's ASK; Money shows all eight under the profit and loss; the route page shows ASK a week and each airline's share of the market's ASK; Ranks' load board reads Load factor. Not yet (owner to choose): ASK and RPK in `quarterly_reports` and on Ranks (a migration), CASK on the Ops cost card, the consultant's wording, stage-length-adjusted CASK, EBITDAR, lease-adjusted debt.
+
 ## 16. Build stages
 
 | Stage | Output | Done when |

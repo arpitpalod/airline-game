@@ -5,7 +5,7 @@ import { call } from '../lib/api';
 import { useBases, useEvents, useFleet, useGame, useMarketsFrom, useQuote, useRivals, useRouteDaily, useRoutes, useSeatCap, useSeatRoom, useTurnDelta, type FleetItem } from '../lib/data';
 import { cancelRule, demandWeek, hoursByAircraft, routeStat, unitEcon } from '../lib/derive';
 import { cannotFly, maxWeekly, minTurn, pairKey, STATUS_LABEL, tripHours, weekHours } from '../lib/game';
-import { inr, num, pct, plural, unit, weekOf } from '../lib/format';
+import { big, inr, num, pct, plural, unit, weekOf } from '../lib/format';
 import { LoadChart } from '../components/charts';
 import { StudyCard } from '../components/Study';
 import { LastFlights, MarketMoves, RouteAudit, SeatsOnSale, StrategyCard } from '../components/Selling';
@@ -60,7 +60,7 @@ export function RouteDetail() {
       <PageHeader back="/network" title={`${A.city} – ${B.city}`}
         sub={`${route.origin}–${route.dest} · ${m ? `${num(m.km)} km` : ''}${m?.intl ? ' · international' : ''} · opened week ${weekOf(route.opened_day)}`} />
       <div className="grid4-d">
-        <Kpi label="Seats sold, last week" value={s7.lf != null ? pct(s7.lf) : '–'} note={s7.lf == null ? 'No flights yet' : s7.lf >= 0.95 ? (world.selling ? 'Full: try Top fares' : 'Full: room to raise the fare') : s7.lf < 0.6 ? 'Many empty seats' : 'Healthy is 80 to 88%'} />
+        <Kpi label="Load factor, last week" value={s7.lf != null ? pct(s7.lf) : '–'} note={s7.lf == null ? 'No flights yet' : s7.lf >= 0.95 ? (world.selling ? 'Full: try Top fares' : 'Full: room to raise the fare') : s7.lf < 0.6 ? 'Many empty seats' : 'Healthy is 80 to 88%'} />
         <Kpi label="Passengers a week" value={num(perWeek(s7.pax))} note={`${num(perWeek(s7.spill))} turned away`} />
         <Kpi label="Revenue a week" value={inr(perWeek(s7.revenue))} />
         <Kpi label="Flight profit a week" value={inr(perWeek(s7.revenue - s7.varCost), { sign: true })} tone={s7.revenue - s7.varCost >= 0 ? 'good' : 'bad'}
@@ -72,6 +72,7 @@ export function RouteDetail() {
         const be = u.beLf;
         return (
           <div className="grid4-d">
+            <Kpi label="ASK a week" value={big(perWeek(s7.seats * m.km))} note={`Seats flown × ${num(m.km)} km. RPK ${big(perWeek(s7.pax * m.km))}.`} />
             <Kpi label="RASK" value={unit(u.rask, 2)} note="Revenue per seat-km, fares and extras" />
             <Kpi label="CASK" value={unit(u.cask, 2)} tone={u.cask <= u.rask ? 'good' : 'bad'} note="Flying costs and aircraft rent per seat-km" />
             <Kpi label="Break-even load" value={be != null ? pct(be) : '–'} tone={be != null && s7.lf! >= be ? 'good' : 'bad'}
@@ -93,7 +94,7 @@ export function RouteDetail() {
             {world.selling && <MarketMoves route={route} airlines={comp.filter((x) => x.weekly > 0).length} />}
             <div className="scroll-x">
               <table className="table">
-                <thead><tr><th>Airline</th><th className="r">Economy</th><th className="r">Trips a week</th><th className="r">Seat share</th></tr></thead>
+                <thead><tr><th>Airline</th><th className="r">Economy</th><th className="r">Trips a week</th><th className="r">Share of ASK</th></tr></thead>
                 <tbody>
                   {comp.sort((a, b) => a.route.fare_econ - b.route.fare_econ).map((x) => (
                     <tr key={x.route.id} className={x.route.airline_id === airline.id ? 'me' : ''}>
@@ -107,6 +108,7 @@ export function RouteDetail() {
                 </tbody>
               </table>
             </div>
+            {m && totalSeats > 0 && <p className="tiny muted" style={{ margin: '0 16px' }}>All airlines here fly {big(totalSeats * m.km)} ASK a week. Everyone flies the same {num(m.km)} km, so the share of seats is the share of ASK.</p>}
             {comp.filter((x) => x.route.airline_id !== airline.id).length === 0 && rivals.data &&
               <p className="small muted" style={{ padding: '0 16px 14px' }}>Nobody else flies this route yet.</p>}
           </div>

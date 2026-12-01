@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { call } from '../lib/api';
 import { useAirlineDaily, useAirlineRow, useAirlineWeeks, useFinance, useFleet, useGame, useQuarterlies, useTxns } from '../lib/data';
 import { byWeek, COST_LINES, sumDaily } from '../lib/derive';
-import { inr, num, pct, typedUnit, unit, weekOf, weeks } from '../lib/format';
+import { big, inr, num, pct, typedUnit, unit, weekOf, weeks } from '../lib/format';
 import type { AirlineDaily, AirlineWeek, Txn } from '../lib/types';
 import { ProfitBars } from '../components/charts';
 import { useAction } from '../components/toast';
@@ -42,7 +42,7 @@ export function Money() {
         <Kpi label="Cash" value={f ? inr(f.cash_inr) : '…'} tone={f && f.cash_inr < 0 ? 'bad' : undefined} note={ref.param.cash_interest_year ? `earns ${pct(ref.param.cash_interest_year)} a year` : undefined} />
         <Kpi label="Borrowed" value={f ? inr(f.debt_inr) : '…'} note={`at ${pct(ref.param.interest_year)} a year`} />
         <Kpi label="Credit left" value={f ? inr(f.credit_limit_inr - f.debt_inr) : '…'} note={f ? `of ${inr(f.credit_limit_inr)}` : ''} />
-        <Kpi label="Seats sold" value={s.ask ? pct(s.rpk / s.ask) : '–'} note={period === '7' ? 'last week' : `last ${weeks(Number(period))}`} />
+        <Kpi label="Load factor" value={s.ask ? pct(s.rpk / s.ask) : '–'} note={`RPK ÷ ASK, ${period === '7' ? 'last week' : `last ${weeks(Number(period))}`}`} />
       </div>
 
       {world.selling && <Seg value={tab} onChange={setTab} block options={[{ value: 'profit', label: 'Profit' }, { value: 'cash', label: 'Cash flow' }, { value: 'balance', label: 'Balance sheet' }]} />}
@@ -71,13 +71,7 @@ export function Money() {
                 </tbody>
               </table>
             )}
-            {s.ask > 0 && (
-              <div className="grid3">
-                <div><div className="tiny muted">Revenue per seat-km</div><div className="num strong">{unit(s.revenue / s.ask, 2)}</div></div>
-                <div><div className="tiny muted">Cost per seat-km</div><div className="num strong">{unit(s.opCost / s.ask, 2)}</div></div>
-                <div><div className="tiny muted">Passengers</div><div className="num strong">{num(s.pax)}</div></div>
-              </div>
-            )}
+            {s.ask > 0 && <AirlineMetrics s={s} fuel={line('c_fuel')} tickets={line('rev_ticket')} />}
           </div>
           <div className="card">
             <div className="card-title"><h2>Profit by week</h2><span className="small muted">after interest and tax</span></div>
@@ -226,6 +220,28 @@ function BalanceSheet() {
         </tbody>
       </table>
       <p className="tiny muted" style={{ padding: '0 16px 14px' }}>Net worth is what the quarterly ranking counts, with five times the last four quarters' profit.</p>
+    </div>
+  );
+}
+
+/** The figures airlines report (IndiGo, Ryanair, Lufthansa): capacity, traffic and money per seat-km, for the period chosen. */
+function AirlineMetrics({ s, fuel, tickets }: { s: ReturnType<typeof sumDaily>; fuel: number; tickets: number }) {
+  const cell = (label: string, value: string, note: string) => (
+    <div><div className="tiny muted">{label}</div><div className="num strong">{value}</div><div className="tiny muted">{note}</div></div>
+  );
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="grid4-d">
+        {cell('ASK', big(s.ask), 'seat-km flown')}
+        {cell('RPK', big(s.rpk), 'passenger-km flown')}
+        {cell('Load factor', pct(s.rpk / s.ask), 'RPK ÷ ASK')}
+        {cell('Passengers', num(s.pax), `${s.pax ? num(s.rpk / s.pax) : '–'} km each on average`)}
+        {cell('RASK', unit(s.revenue / s.ask, 2), 'revenue ÷ ASK')}
+        {cell('CASK', unit(s.opCost / s.ask, 2), 'operating cost ÷ ASK')}
+        {cell('CASK ex-fuel', unit((s.opCost - fuel) / s.ask, 2), 'without fuel')}
+        {cell('Yield', s.rpk ? unit(tickets / s.rpk, 2) : '–', 'ticket revenue ÷ RPK')}
+      </div>
+      <p className="tiny muted" style={{ margin: 0 }}>ASK: available seat-kilometres, every seat flown times the km it flew; the measure of an airline's size. RPK: revenue passenger-kilometres, the same for passengers. You make money when RASK is above CASK.</p>
     </div>
   );
 }
