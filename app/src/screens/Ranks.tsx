@@ -49,7 +49,7 @@ export function Ranks() {
               </>
             ) : (
               <table className="table">
-                <thead><tr><th>#</th><th>Airline</th><th className="r">{board === 'score' ? 'Score' : board === 'margin' ? 'Margin' : board === 'lf' ? 'Seats sold' : 'On time'}</th><th className="r desk-only">Profit</th><th className="r desk-only">Passengers</th></tr></thead>
+                <thead><tr><th>#</th><th>Airline</th><th className="r">{board === 'score' ? 'Score' : board === 'margin' ? 'Margin' : board === 'lf' ? 'Load factor' : 'On time'}</th><th className="r desk-only">Profit</th><th className="r desk-only">Passengers</th></tr></thead>
                 <tbody>
                   {sorted.map((x, i) => {
                     const a = players.find((p) => p.id === x.airline_id)!;

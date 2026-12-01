@@ -5,7 +5,7 @@ import { call } from '../lib/api';
 import { useAirlineDaily, useAirlineRow, useAirlineWeeks, useBases, useEvents, useFinance, useFleet, useGame, useMarketsFrom, usePilots, useRivals, useRouteDaily, useRoutes } from '../lib/data';
 import { byWeek, demandWeek, routeStat, seatsDwarf, sumDaily } from '../lib/derive';
 import { pairKey } from '../lib/game';
-import { arrivalWeek, currentWeek, inr, num, pct, plural, weekLabel, weekOf, weeks, money } from '../lib/format';
+import { arrivalWeek, big, currentWeek, inr, num, pct, plural, weekLabel, weekOf, weeks, money } from '../lib/format';
 import { useOpsDecisions } from './Ops';
 import { ProfitBars } from '../components/charts';
 import { useAction } from '../components/toast';
@@ -178,7 +178,8 @@ export function Home() {
         <Kpi label="Last week's profit" value={week.days ? inr(week.netProfit, { sign: true }) : '–'} tone={week.days ? (week.netProfit >= 0 ? 'good' : 'bad') : undefined}
           note={week.days ? (trend != null && Math.abs(trend) >= 5e5
             ? `${trend > 0 ? 'Up' : 'Down'} ${inr(Math.abs(trend))} on the 4 weeks before` : `${num(week.pax)} passengers`) : flyingIn > 0 ? `First flights in ${weeks(Math.ceil(flyingIn / 7) * 7)}` : 'No flights yet'} />
-        <Kpi label="Seats sold, last week" value={week.ask > 0 ? pct(week.rpk / week.ask) : '–'} note="Healthy is 80 to 88%" />
+        <Kpi label="Load factor, last week" value={week.ask > 0 ? pct(week.rpk / week.ask) : '–'}
+          note={week.ask > 0 ? `RPK ÷ ASK · ${big(week.ask)} ASK flown · healthy 80 to 88%` : 'Seats sold ÷ seats flown · healthy 80 to 88%'} />
         <Kpi label="On time · Brand" value={`${pct(row.otp)} · ${num(row.brand)}`} note="Brand drives demand" />
       </div>
 

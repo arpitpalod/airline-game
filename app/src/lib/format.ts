@@ -52,6 +52,15 @@ export function num(x: number | null | undefined, digits = 0) {
   return new Intl.NumberFormat('en-IN', { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(x);
 }
 
+/** Seat-km and passenger-km as airlines report them: 57.3 mn, 1.24 bn. */
+export function big(x: number | null | undefined) {
+  if (x == null || !isFinite(x)) return '–';
+  const a = Math.abs(x);
+  if (a >= 1e9) return `${(x / 1e9).toFixed(2)} bn`;
+  if (a >= 1e5) return `${(x / 1e6).toFixed(a >= 1e7 ? 1 : 2)} mn`;
+  return num(x);
+}
+
 /** ₹12.3 cr, ₹4.2 lakh, ₹12,345. Signed when asked. */
 export function inr(x: number | null | undefined, opts: { sign?: boolean; digits?: number } = {}) {
   if (x == null || !isFinite(x)) return '–';
