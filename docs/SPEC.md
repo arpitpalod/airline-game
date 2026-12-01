@@ -1156,6 +1156,38 @@ Migration 0046 (owner: "We need good competition but no cheating allowed"). A pl
 - At Real limits the computer-run airlines stay well inside them (World 1 at 10 places: about a quarter of the UAE limit, a sixth of Singapore's), so the 200-day fingerprint is unchanged. With Tight limits, or as they grow, they now stop where players stop.
 - `checks_32`: a world at a tenth of the Real limits starts and stays within them after two quarter ends; without 0046 all three checks fail.
 
+### 14.38 Brand recovery, delay costs and missed connections (migration 0047, 1 Dec 2026)
+
+Owner's decisions (1 Dec 2026): playtest findings 2 (brand recovers too fast, as fast as it falls) and 3 (delays cost nothing directly), with missed connections; every region's rules checked; "keep the penalty rules consistent inside regions". The same rules for players and computer-run airlines. Every number is (G).
+
+**How late.** Nothing picks a flight. Each route's late flights are its flights times (1 - the on-time of the aircraft flying it), the same on-time the brand uses (92% up to 85% of the flying window, falling to 72% at 100%, plus the maintenance plan and the operating style). A late flight (more than 15 minutes) is still late after t hours with chance exp(-(t - 0.25) / tail), the tail 0.9 hours at 85% on-time and half as long again for each 15 points below (`delay_tail_h`, `delay_tail_k`). At 85% on-time, about 14% of late flights run past 2 hours and 5% past 3 hours (0.7% of all flights). Expected numbers, not dice: two airlines that fly the same way pay the same.
+
+**What a late hour costs** (by the world's region): meals from the region's hour mark (by block time where the rules do), a night for 30% of passengers past the region's hotel hours (`delay_night_share`), a refund for a quarter of passengers past the region's refund hours (`delay_refund_take`), the region's cash compensation by tier (a fixed amount, the region's cancellation band for the distance, or a share of the fare), and crew overtime at 1.5 times their hourly cost for each delay hour (`delay_crew_mult`; none on wet-leased aircraft, whose lessor pays).
+
+**Missed connections.** Half a route's connecting travellers are on their first flight; those on a late one miss when it runs later than the connection's spare time (`conn_buffer_h` 1.25 h). They wait for the next flight on their other route: `conn_day_h` (18) / flights a day each way, or a day and more below two a day, recorded when the seats are sold (`route_weeks.cx_wh`). That wait is their delay at the destination, priced by the region's rules (a night for all after a wait of 12 hours or more). More flights on a route shorten the wait: a twice-daily onward flight strands people for 9 hours, an hourly one for about 1.
+
+**Brand.** It falls at 4% of the gap to its target a day (half in about 2.5 weeks) and rebuilds at 0.8% (half in about 12 weeks) (`brand_drift_down`, `brand_drift_up`; `brand_drift` 0.02 is no longer used). The target (now kept, `airlines.brand_target`) also loses 300 points per unit share of flights more than 3 hours late and of passengers who missed a connection (`brand_long_k`, `brand_miss_k`).
+
+**The regions.** Consistent with each region's cancellation and denied-boarding rules of 0033 and 0038 (same law, same bands). Rupees at the game's reference rates ($1 = Rs 90, EUR 1 = Rs 100, CAD 1 = Rs 65, 1 SDR = Rs 123, CNY 1 = Rs 12.5, THB 1 = Rs 2.6); meal and hotel amounts are judgement.
+
+| Region | Meals from | Night past | Refund past | Cash compensation | Missed connection | Source |
+|---|---|---|---|---|---|---|
+| India | 2 / 3 / 4 h by block time (2.5 and 5 h); Rs 300 | 6 h; Rs 3,000 | 6 h | none | the denied-boarding Rs 10,000 once 3 h late at the destination | DGCA CAR Section 3 Series M Part IV: 3.4 (delays), 3.2.3 (connections), 3.2.2 |
+| Europe | 2 / 3 / 4 h; EUR 15 | 5 h; EUR 100 | 5 h | the cancellation band (EUR 250 / 400 / 600 by 1,500 and 3,500 km) from 3 h | the same, as a delay at the destination | Regulation (EC) 261/2004 and the Sturgeon ruling; the EUR 300 for 3 to 4 h over 3,500 km left out |
+| USA | 3 h; $15 | 6 h; $150 | 3 h (international 6 h) | none | as a delay | DOT refund rule 2024 (significant delays); meals and hotels as the large airlines' commitments; the 2023 compensation proposal was withdrawn in 2025 |
+| Canada | 2 h; CAD 15 | 6 h; CAD 150 | 3 h | CAD 400 / 700 / 1,000 from 3 / 6 / 9 h | as a delay | Air Passenger Protection Regulations, large carriers, within the carrier's control |
+| Middle East | 3 h; Rs 1,000 | 6 h; Rs 9,000 | 2 h | 50 SDR from 3 h, 150 SDR from 6 h | as a delay | Saudi GACA Passenger Rights Protection Regulations (2023) |
+| China | 2 h; CNY 40 | 6 h; Rs 4,000 | 4 h | CNY 200 from 4 h, CNY 400 from 8 h | as a delay | No set amount in the CAAC rules; the common airline standard for delays they cause |
+| Africa | 2 h; Rs 500 | 6 h; Rs 6,000 | 3 h | 25% of the fare from 6 h | as a delay | Nigeria Civil Aviation Regulations 2023, Part 19 (domestic; 30% international left out) |
+| South America | 2 h; Rs 700 | 4 h; Rs 5,000 | 4 h | none | as a delay | Brazil ANAC Resolution 400 (assistance at 2 and 4 h; reroute or refund past 4 h) |
+| Southeast Asia | 2 h; Rs 600 | 5 h; Rs 4,000 | 3 h (international 5 h) | Rs 3,000 from 5 h | as a delay | Thailand CAB Notification 101 (domestic THB 1,200; the 10-hour band left out) |
+
+All delays in the game come from the airline's own scheduling and strategies, so all are within its control; airport and airspace closures cancel flights (no compensation, as in 0033) and do not delay them.
+
+**Where it shows.** Money: Delays and missed connections, a cost line of its own (inside Other in the totals, `airline_daily.c_delay`, and out of cash the same day as a transaction). Route page: Delays, last 4 weeks (late flights, over 3 hours late, missed connections, the cost; `route_daily.delay_inr` inside the route's costs). Ops, Operating style: Delays a week for each style, scaled from the last 4 weeks by each style's on-time (`ops_preview.styles[].delay_week`, `game.delay_scale`). Home: where brand is heading and about how long it takes. The consultant gets the same figures.
+
+**Tested.** `checks_33`: every region carries every rule; the chance and the wait functions; the wait recorded when sold (24 hours at 7 a week); late flights, missed connections and the India and Europe bills to the rupee against the formula; the airline's line, transaction and cash; the styles' delay cost (most punctual least); brand falling at 4% and rising at 0.8%; the target's long-delay and missed-connection terms; delays off. The older checks run without delays and with one brand speed (`run.mjs`).
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.

@@ -94,6 +94,11 @@ export function OpsStyle() {
               { label: 'Other costs a week', v: sel.other_week ? signed(sel.other_week) : `±${money.symbol}0`, note: key === 'quick' ? 'crew allowance per quick turn' : key === 'saver' ? 'flying pay and maintenance by the hour' : 'nothing extra', tone: sel.other_week > 0 ? 'bad' : undefined },
               { label: 'On time, once settled', v: pct(sel.otp), note: `from your schedules${sel.brand_delta ? ` · brand ${sel.brand_delta > 0 ? 'rises' : 'dips'}` : ''}`,
                 tone: sel.otp > std.otp + 0.004 ? 'good' : sel.otp < std.otp - 0.004 ? 'bad' : undefined },
+              // 0047: what running late costs at this style's on-time, from your last 4 weeks of delays
+              { label: 'Delays a week', v: inr(sel.delay_week ?? 0),
+                note: !std.delay_week ? 'from your last 4 weeks: no delay costs yet' : key === 'standard' ? 'meals, refunds, compensation, overtime, missed connections'
+                  : `${signed((sel.delay_week ?? 0) - std.delay_week)} against Standard`,
+                tone: (sel.delay_week ?? 0) < (std.delay_week ?? 0) - 1 ? 'good' : (sel.delay_week ?? 0) > (std.delay_week ?? 0) + 1 ? 'bad' : undefined },
             ]} />
           {/* 0045 (finding 1): the aircraft this style pushes past their flying window, before you switch */}
           {(sel.over_list ?? []).length > 0 && (
