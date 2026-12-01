@@ -1136,6 +1136,16 @@ Measured overnight at the owner's request: do connections (14.31, 14.32) and gem
 5. Gems: keep as they are. Look into why year 1 is worse with them.
 6. Re-run full seasons (all 6.5 years) one at a time when there is a free night, to see years 4 to 6.
 
+### 14.36 First playtest fixes (1 Dec 2026)
+
+The owner's playtest findings of 30 Nov 2026 (kept in the project's playtest findings list), decided on 1 Dec: build 1, 4, 5, 6, 7, 9 and 10 now; 2 and 3 (brand that rebuilds slowly, delays that cost) next; 8 (Sarus Airways' strength) left as it is: good competition, but no airline gets a rule others don't. The weekend clock for World 1 is on hold. Migration 0045 and the app; no rule changes, and the 200-day fingerprint is unchanged.
+
+- **1. Operating style.** `ops_preview` works out each style's on-time from the schedules it would give, hour by hour against each aircraft's window as the day engine counts it (before, it added the style's points to the airline's on-time, so Punctual looked +6 even when it pushed aircraft past their window), and names those aircraft (`over_list`: registration, hours, window, on-time). The Operating style page lists them before you switch ("Fly this way anyway").
+- **4, 5. Aircraft page.** How busy splits what flies now from round trips on routes whose first flights are still to come ("7 Delhi–Dubai round trips start in week 231"). The money card shows passengers against seats, and each route shows how full it was in its last flown week (all your flights on it) and its business seats sold, or the week it starts.
+- **6, 7. Cancelling flights already sold.** `public.cut_quote(airline, aircraft, kind, ...)` (read-only): for fewer round trips on a route, a refit (time on the ground, then the new cabin) or an aircraft leaving the fleet, the flights it cancels, the booked passengers who lose their seats (all refunded), those within the region's notice (also compensated, as `game.sell_fly` pays) and the money. The app asks before cutting round trips that have passengers, and shows it on the refit and the return. Checked against the engine: the compensation quoted and paid matched to the rupee (`checks_31`). Moving aircraft stays allowed, as real airlines swap aircraft; the cost is now in front of the player first.
+- **9. Hub study.** Only for airports in the world's home region, where a base can open; refused for an airport abroad before any money is taken (the Network sheet offers the route study instead).
+- **10. Route list.** Grouped into Flying now, Starting soon (with the week of the first flights) and No aircraft.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.

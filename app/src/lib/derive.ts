@@ -110,13 +110,13 @@ export function unitEcon(s: RouteStat, km: number) {
 }
 
 // An aircraft's days: revenue, flying costs and what holding it costs, summed.
-export interface AircraftStat { days: number; revenue: number; flying: number; holding: number; result: number; pax: number; flights: number }
+export interface AircraftStat { days: number; revenue: number; flying: number; holding: number; result: number; pax: number; seats: number; flights: number }
 export function aircraftStats(ad: AircraftDaily[], fromDay: number) {
   const out: Record<string, AircraftStat> = {};
   for (const d of ad) {
     if (d.game_day < fromDay) continue;
-    const s = (out[d.aircraft_id] ??= { days: 0, revenue: 0, flying: 0, holding: 0, result: 0, pax: 0, flights: 0 });
-    s.days++; s.revenue += d.revenue_inr; s.flying += d.flying_cost_inr; s.holding += d.aircraft_cost_inr; s.pax += d.pax; s.flights += d.flights;
+    const s = (out[d.aircraft_id] ??= { days: 0, revenue: 0, flying: 0, holding: 0, result: 0, pax: 0, seats: 0, flights: 0 });
+    s.days++; s.revenue += d.revenue_inr; s.flying += d.flying_cost_inr; s.holding += d.aircraft_cost_inr; s.pax += d.pax; s.seats += d.seats; s.flights += d.flights;
     s.result += d.revenue_inr - d.flying_cost_inr - d.aircraft_cost_inr;
   }
   return out;

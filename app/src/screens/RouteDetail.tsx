@@ -10,6 +10,7 @@ import { LoadChart } from '../components/charts';
 import { StudyCard } from '../components/Study';
 import { LastFlights, MarketMoves, RouteAudit, SeatsOnSale, StrategyCard } from '../components/Selling';
 import { useAction } from '../components/toast';
+import { useCutGuard } from '../components/CutCheck';
 import { Badge, Button, Empty, Kpi, Loading, PageHeader, Sheet, Stepper } from '../components/ui';
 
 export function RouteDetail() {
@@ -207,6 +208,7 @@ function RotationRow({ ac, trips, km, used, routeId, ends }: { ac: FleetItem; tr
   const [v, setV] = useState(trips);
   const { run, busy } = useAction();
   const nav = useNavigate();
+  const cut = useCutGuard();
   return (
     <div className="item" style={{ flexWrap: 'wrap' }}>
       <div className="grow" style={{ minWidth: 150, cursor: 'pointer' }} onClick={() => nav(`/aircraft/${ac.id}`)}>
@@ -215,10 +217,16 @@ function RotationRow({ ac, trips, km, used, routeId, ends }: { ac: FleetItem; tr
       </div>
       <div className="row">
         <div style={{ width: 150 }}><Stepper label="round trips a week" value={v} min={0} max={max} onChange={setV} format={(x) => `${x}/wk`} /></div>
-        <Button size="sm" disabled={v === trips} busy={busy === 'rot'} onClick={() => run('rot', () => call('set_rotation', {
-          p_airline: airline.id, p_aircraft: ac.id, p_route: routeId, p_weekly_trips: v,
-        }), v === 0 ? `${ac.reg} taken off this route` : `${ac.reg} now flies ${v} round trips a week`)}>Save</Button>
+        <Button size="sm" disabled={v === trips} busy={busy === 'rot' || cut.checking} onClick={() => {
+          const save = () => run('rot', () => call('set_rotation', {
+            p_airline: airline.id, p_aircraft: ac.id, p_route: routeId, p_weekly_trips: v,
+          }), v === 0 ? `${ac.reg} taken off this route` : `${ac.reg} now flies ${v} round trips a week`);
+          if (v < trips) cut.guard({ kind: 'rotation', aircraft: ac.id, route: routeId, trips: v }, save,
+            v === 0 ? `Take ${ac.reg} off this route?` : `Cut ${ac.reg} to ${v} round trips?`);
+          else save();
+        }}>Save</Button>
       </div>
+      {cut.sheet}
     </div>
   );
 }

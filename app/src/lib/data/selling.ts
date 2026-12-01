@@ -53,3 +53,19 @@ export function useRouteWeeks(routeId: string | undefined) {
     queryFn: () => rows<RouteWeek>(supabase.from('route_weeks').select('*').eq('route_id', routeId!).order('week')),
   });
 }
+
+/** 0045 (finding 5): each route's last flown week, for the aircraft page */
+export function useLastFlown(routeIds: string[]) {
+  const { airline, world } = useGame();
+  const wk = Math.floor(world.game_day / 7) + 1;   // the week now selling; flown weeks are before it
+  return useQuery({
+    queryKey: ['a', airline.id, 'last_flown', routeIds.join(','), world.game_day], enabled: routeIds.length > 0,
+    queryFn: async () => {
+      const r = await rows<RouteWeek>(supabase.from('route_weeks').select('*').in('route_id', routeIds).lt('week', wk + 1)
+        .order('week', { ascending: false }).limit(routeIds.length * 3));
+      const out: Record<string, RouteWeek> = {};
+      for (const x of r) if (x.flown_e != null && !out[x.route_id]) out[x.route_id] = x;
+      return out;
+    },
+  });
+}

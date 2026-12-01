@@ -193,11 +193,19 @@ export interface OpsPreview {
   plans: { key: MaintPlan['key']; cost_week: number; fixed_week: number; groundings_qtr: number; days_qtr: number; otp_delta: number;
            lock_weeks: number; setup_inr: number; setup_weeks: number }[];
   styles: { key: OpStyle['key']; fuel_kg_week: number; fuel_week: number; other_week: number; trips_week: number; trips_fit: number;
-            over: number; otp: number; brand_delta: number }[];
+            over: number; otp: number; brand_delta: number;
+            over_list: { aircraft_id: string; reg: string; hours: number; window: number; otp: number }[] }[];   // 0045
 }
 
 /** 0037: a home region's currency and the levels the app needs to show money */
 export interface Region {
   key: string; name: string; currency: string; symbol: string; unit_inr: number; style: string;
   price_level: number; fx_vol_mult: number; fx_event_mult: number;
+}
+
+/** 0045: what a schedule change would cut from flights already sold (public.cut_quote) */
+export interface CutQuote {
+  weeks: number; first_week: number | null; last_week: number | null; flights: number; flights_notice: number;
+  pax: number; pax_notice: number; refund_inr: number; comp_inr: number; notice_days: number;
+  routes: { route_id: string; origin: string; dest: string; weeks: number; flights: number; pax: number; comp_inr: number }[];
 }

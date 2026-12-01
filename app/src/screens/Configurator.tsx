@@ -7,6 +7,7 @@ import { crewFor, layoutRows } from '../lib/game';
 import { an, arrivalLabel, arrivalWeek, homeLoan, inr, money, num, pct, usd, weeks } from '../lib/format';
 import { SeatMap } from '../components/SeatMap';
 import { useAction } from '../components/toast';
+import { CutNote, cuts, useCut } from '../components/CutCheck';
 import { Empty, Field, Loading, PageHeader, Seg, Stepper } from '../components/ui';
 import { CashButton } from '../components/Cash';
 
@@ -96,6 +97,7 @@ export function Configurator() {
                 <span>Cost</span><span>{inr(refitCost)}</span>
                 <span>Time on the ground</span><span>{weeks(Math.max(7, Math.ceil(ref.param.refit_days / 7) * 7))}, back in week {arrivalWeek(world.game_day + 1 + ref.param.refit_days)}</span>
               </div>
+              {!same && L?.valid && <RefitCut acId={ac.id} econ={L.seats_econ} biz={L.seats_biz} />}
               <CashButton cost={same ? 0 : refitCost} block disabled={!!same || !L?.valid} busy={busy === 'refit'} onClick={() => run('refit', () => call<{ cost_inr: number; back_day: number }>('refit_aircraft', {
                 p_airline: airline.id, p_aircraft: ac.id, p_biz_rows: br, p_biz_pitch: br ? bp : null, p_econ_pitch: ep,
               }), (r) => `Refit booked for ${inr(r.cost_inr)}. Back in week ${arrivalWeek(r.back_day)}.`).then((r) => r && nav(`/aircraft/${ac.id}`))}>
@@ -168,4 +170,10 @@ function OrderBox({ typeId, br, bp, ep, valid }: { typeId: string; br: number; b
       <p className="tiny muted">Every order joins one queue for this type, so a rush of orders lengthens everyone's wait.</p>
     </div>
   );
+}
+
+/** 0045 (finding 7): the flights already sold that the refit cancels, while it is on the ground and from the new cabin */
+function RefitCut({ acId, econ, biz }: { acId: string; econ: number; biz: number }) {
+  const q = useCut({ kind: 'refit', aircraft: acId, econ, biz });
+  return q.data ? <div className={cuts(q.data) ? 'card warn' : ''}><CutNote c={q.data} verb="This refit" /></div> : null;
 }
