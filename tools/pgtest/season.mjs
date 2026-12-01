@@ -232,6 +232,15 @@ for (let d = 1; d <= DAYS; d++) {
         (select sum(ap.expats) from public.airline_pilots ap join public.airlines al on al.id = ap.airline_id where al.world_id = $1 and ap.family = pm.family) expats,
         (select string_agg(kind || ':' || n, ' ') from (select mv.kind, sum(mv.n) n from public.pilot_moves mv where mv.world_id = $1 and mv.family = pm.family and mv.start_day > $2 - 182 group by 1) k) moves_182d
       from public.pilot_market pm where pm.world_id = $1 order by pm.family`, [W, d]));
+    try {   // 0047: what running late cost, players against computer-run airlines, over the year
+      console.table(await q(`select case when al.is_ai then 'computer-run' else 'players' end who,
+          round(100 * sum(d.c_delay) / nullif(sum(d.rev_ticket + d.rev_anc), 0), 2) delay_pct_rev,
+          round(100 * sum(d.late_flights) / nullif(sum(d.flights), 0), 1) late_pct, round(100 * sum(d.long_delays) / nullif(sum(d.flights), 0), 2) over3h_pct,
+          round(100 * sum(d.missed_cx) / nullif(sum(d.pax), 0), 2) missed_pct_pax, round(sum(d.c_delay) / 1e7) delay_cr, round(avg(al.otp), 3) otp, round(avg(al.brand)) brand, round(avg(al.brand_target)) target,
+          round(100 * sum(d.cancelled) / nullif(sum(d.flights + d.cancelled), 0), 2) cxl_pct
+        from public.airlines al join public.airline_daily d on d.airline_id = al.id and d.game_day > $2 - 364
+       where al.world_id = $1 group by 1 order by 1`, [W, d]));
+    } catch (e) { /* before 0047 */ }
     const ev = await q(`select starts_day from public.events where world_id = $1 and kind = 'duty_rules'`, [W]);
     if (ev.length) console.log('duty-time rules tightened from day', ev[0].starts_day);
   }

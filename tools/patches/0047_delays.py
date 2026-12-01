@@ -10,7 +10,10 @@ HEAD = r"""-- Migration 0047: brand that falls fast and rebuilds slowly, delay c
 -- onward flight (its frequency, recorded when the seats were sold): rebooked, fed, put up, refunded or compensated by
 -- the region's rules. A missed connection in India pays the denied-boarding compensation once 3 hours late (DGCA CAR
 -- Section 3 Series M Part IV, 3.2.3). Brand: falls at brand_drift_down, rebuilds at brand_drift_up; long delays and
--- missed connections lower its target. The cost is one line, Delays and missed connections (Other in the totals).
+-- missed connections lower its target. Brand moves toward a smoothed target (about a 10-day average): with a target that
+-- jumps on a day with a cancellation, a fast fall and slow rise would otherwise ratchet brand down for good (the first
+-- season run showed players' brand at 40 instead of 54). The cost is one line, Delays and missed connections (Other in
+-- the totals).
 
 -- ---------- game values (G) ----------
 insert into public.game_params (key, num, note) values
@@ -22,8 +25,9 @@ insert into public.game_params (key, num, note) values
 ('delay_crew_mult', 1.5, 'crews are paid this multiple of their hourly cost for each hour of delay'),
 ('conn_buffer_h', 1.25, 'a connection is missed when the first flight runs later than this'),
 ('conn_day_h', 18, 'hours a day an onward route''s flights are spread over (the wait for the next one)'),
-('brand_drift_up', 0.008, 'share of the gap to its target that brand closes each day when rising (half in about 12 weeks)'),
+('brand_drift_up', 0.015, 'share of the gap to its target that brand closes each day when rising (half in about 6.5 weeks)'),
 ('brand_drift_down', 0.04, 'share of the gap to its target that brand closes each day when falling (half in about 2.5 weeks)'),
+('brand_target_smooth', 0.1, 'weight of today in the brand target (about a 10-day average), so one bad day does not ratchet brand down'),
 ('brand_long_k', 300, 'brand points lost per unit share of flights more than 3 hours late'),
 ('brand_miss_k', 300, 'brand points lost per unit share of passengers who miss a connection'),
 -- the region values below, India's as the default
@@ -80,7 +84,8 @@ alter table public.route_daily add column if not exists delay_inr numeric not nu
   add column if not exists long_delays numeric not null default 0,
   add column if not exists missed_cx numeric not null default 0;
 alter table public.route_weeks add column if not exists cx_wh numeric not null default 0;   -- connecting travellers x hours to their next onward flight
-alter table public.airlines add column if not exists brand_target numeric;
+alter table public.airlines add column if not exists brand_target numeric,   -- where brand is heading: the day's target, smoothed
+  add column if not exists brand_day numeric;                                    -- today's target
 
 -- ---------- helpers ----------
 -- the chance a late flight is still late t hours after its time (late means more than 15 minutes)
@@ -189,6 +194,7 @@ begin
   v_crew_mult numeric := game.param('delay_crew_mult'); v_buf numeric := game.param('conn_buffer_h');
   v_up numeric := game.param('brand_drift_up'); v_down numeric := game.param('brand_drift_down');
   v_long_k numeric := game.param('brand_long_k'); v_miss_k numeric := game.param('brand_miss_k');
+  v_tsm numeric := game.param('brand_target_smooth');
   v_mh1 numeric; v_mh2 numeric; v_mh3 numeric; v_meal numeric; v_hh numeric; v_hotel numeric; v_rh numeric; v_rhi numeric;
   v_h1 numeric; v_h2 numeric; v_h3 numeric; v_ci1 numeric; v_ci2 numeric; v_ci3 numeric; v_cb1 numeric; v_cb2 numeric; v_cb3 numeric;
   v_cf1 numeric; v_cf2 numeric; v_cf3 numeric; v_km1 numeric; v_km2 numeric; v_cc1 numeric; v_cc2 numeric; v_cc3 numeric;
@@ -239,7 +245,7 @@ begin
    where al.world_id = p_world and al.status = 'active' and al.first_flight_day <= p_day;"""),
         ("""     set brand = round(least(100, greatest(0, al.brand + g.brand_drift * (
 """,
-         """     set brand_target = (   -- 0047: kept; brand moves toward it below, faster down than up
+         """     set brand_day = (   -- 0047: today's target; brand moves toward its smoothed value below, faster down than up
 """),
         ("""              + g.brand_mkt_max * (1 - exp(-al.marketing_inr_day / (g.brand_mkt_inr_pax * greatest(d.pax, g.brand_mkt_min_pax))))
            - al.brand))), 2)
@@ -250,6 +256,10 @@ begin
 """),
         ("""   where d.airline_id = al.id and d.game_day = p_day and al.world_id = p_world and al.status = 'active';""",
          """   where d.airline_id = al.id and d.game_day = p_day and al.world_id = p_world and al.status = 'active';
+  update public.airlines al
+     set brand_target = coalesce(al.brand_target, al.brand_day) + v_tsm * (al.brand_day - coalesce(al.brand_target, al.brand_day))
+    from public.airline_daily d
+   where d.airline_id = al.id and d.game_day = p_day and al.world_id = p_world and al.status = 'active';
   update public.airlines al
      set brand = round(least(100, greatest(0, al.brand
                    + case when al.brand_target < al.brand then v_down else v_up end * (al.brand_target - al.brand))), 2)

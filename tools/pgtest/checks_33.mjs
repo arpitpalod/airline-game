@@ -105,6 +105,7 @@ export async function checks33(t) {
 
   // brand: falls at brand_drift_down, rebuilds at brand_drift_up, toward a target lowered by long delays and missed connections
   const up = await P('brand_drift_up'), down = await P('brand_drift_down');
+  const tsm = await P('brand_target_smooth');
   const brandDay = async (b) => {
     await q(`update public.airlines set brand = $2 where id = $1`, [A, b]);
     const d0 = await step();
@@ -114,8 +115,18 @@ export async function checks33(t) {
   const hi = await brandDay(95), lo = await brandDay(5);
   ok('brand falls at 4% of the gap a day', hi.brand_target < 95 && Math.abs(hi.brand - Math.round((95 + down * (hi.brand_target - 95)) * 100) / 100) < 0.006,
     `95 -> ${hi.brand} (target ${hi.brand_target.toFixed(2)})`);
-  ok('and rebuilds at 0.8%', lo.brand_target > 5 && Math.abs(lo.brand - Math.round((5 + up * (lo.brand_target - 5)) * 100) / 100) < 0.006,
+  ok('and rebuilds at 1.5%', lo.brand_target > 5 && Math.abs(lo.brand - Math.round((5 + up * (lo.brand_target - 5)) * 100) / 100) < 0.006,
     `5 -> ${lo.brand} (target ${lo.brand_target.toFixed(2)})`);
+  // one bad day: the day's target drops, the smoothed target by a tenth of it
+  const t0 = Number(await one(`select brand_target from public.airlines where id = $1`, [A]));
+  await q('begin');
+  await setP('brand_otp_ref', 1.2);   // a bad day: today's target about 28 points lower
+  await brandDay(50);
+  const day0 = (await q(`select brand_day::float, brand_target::float from public.airlines where id = $1`, [A]))[0];
+  await q('rollback');
+  ok('one bad day moves the target a tenth of the way: brand does not ratchet down on noise',
+    day0.brand_day < t0 - 1 && Math.abs(day0.brand_target - (t0 + tsm * (day0.brand_day - t0))) < 1e-6,
+    `day's target ${day0.brand_day.toFixed(1)}, smoothed ${t0.toFixed(1)} -> ${day0.brand_target.toFixed(1)}`);
   await q('begin');
   await setP('brand_long_k', 0); await setP('brand_miss_k', 0);
   const plain = await brandDay(50);
@@ -123,8 +134,8 @@ export async function checks33(t) {
   const full = await brandDay(50);
   const dd = (await q(`select long_delays::float / nullif(flights, 0)::float as lr, missed_cx::float / nullif(pax, 0)::float as mr
     from public.airline_daily where airline_id = $1 and game_day = $2`, [A, full.d0]))[0];
-  ok('long delays and missed connections lower the target, 300 points a unit each',
-    Math.abs((plain.brand_target - full.brand_target) - 300 * (dd.lr + dd.mr)) < 0.01 && dd.mr > 0,
+  ok('long delays and missed connections lower the day\'s target, 300 points a unit each (a tenth of it reaches the smoothed target)',
+    Math.abs((plain.brand_target - full.brand_target) - tsm * 300 * (dd.lr + dd.mr)) < 0.01 && dd.mr > 0,
     `${(plain.brand_target - full.brand_target).toFixed(3)} points (${(dd.lr * 100).toFixed(2)}% long, ${(dd.mr * 100).toFixed(3)}% missed)`);
 
   // delays off: nothing is charged

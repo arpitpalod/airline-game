@@ -128,7 +128,7 @@ export function brandHeading(brand: number, target: number | null | undefined, p
   if (target == null || !isFinite(target)) return null;
   const t = Math.max(0, Math.min(100, target)), gap = Math.abs(t - brand);
   if (gap < 1) return { target: t, weeks: 0, up: t > brand };
-  const rate = t > brand ? param.brand_drift_up ?? 0.008 : param.brand_drift_down ?? 0.04;
+  const rate = t > brand ? param.brand_drift_up ?? 0.015 : param.brand_drift_down ?? 0.04;
   const days = Math.log(gap) / -Math.log(1 - rate);
   return { target: t, weeks: Math.max(1, Math.round(days / 7)), up: t > brand };
 }

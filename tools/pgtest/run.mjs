@@ -127,7 +127,7 @@ await db.query(`delete from public.world_params where key = any($1)`, [Object.ke
 
 // 0047: the checks written before it run without delay costs and missed connections, and with one brand speed (the
 // old brand_drift); checks_33 puts the 0047 values back.
-const W11 = { delays_on: 0, brand_drift_up: 0.02, brand_drift_down: 0.02, brand_long_k: 0, brand_miss_k: 0 };
+const W11 = { delays_on: 0, brand_drift_up: 0.02, brand_drift_down: 0.02, brand_long_k: 0, brand_miss_k: 0, brand_target_smooth: 1 };
 const w11Params = (await db.query(`select key, num::float from public.game_params where key = any($1)`, [Object.keys(W11)])).rows;
 for (const [k, v] of Object.entries(W11)) await db.query(`update public.game_params set num = $1 where key = $2`, [v, k]);
 

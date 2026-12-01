@@ -1166,7 +1166,7 @@ Owner's decisions (1 Dec 2026): playtest findings 2 (brand recovers too fast, as
 
 **Missed connections.** Half a route's connecting travellers are on their first flight; those on a late one miss when it runs later than the connection's spare time (`conn_buffer_h` 1.25 h). They wait for the next flight on their other route: `conn_day_h` (18) / flights a day each way, or a day and more below two a day, recorded when the seats are sold (`route_weeks.cx_wh`). That wait is their delay at the destination, priced by the region's rules (a night for all after a wait of 12 hours or more). More flights on a route shorten the wait: a twice-daily onward flight strands people for 9 hours, an hourly one for about 1.
 
-**Brand.** It falls at 4% of the gap to its target a day (half in about 2.5 weeks) and rebuilds at 0.8% (half in about 12 weeks) (`brand_drift_down`, `brand_drift_up`; `brand_drift` 0.02 is no longer used). The target (now kept, `airlines.brand_target`) also loses 300 points per unit share of flights more than 3 hours late and of passengers who missed a connection (`brand_long_k`, `brand_miss_k`).
+**Brand.** It falls at 4% of the gap to its target a day (half in about 2.5 weeks) and rebuilds at 1.5% (half in about 6.5 weeks) (`brand_drift_down`, `brand_drift_up`; `brand_drift` 0.02 is no longer used). The day's target (`airlines.brand_day`) also loses 300 points per unit share of flights more than 3 hours late and of passengers who missed a connection (`brand_long_k`, `brand_miss_k`). Brand moves toward the target smoothed over about 10 days (`airlines.brand_target`, `brand_target_smooth` 0.1): the day's target jumps on a day with a cancellation, and a fast fall with a slow rise toward it would ratchet brand down for good (the first season run with an unsmoothed target left players' brand at about 40 in every year, against 54 before).
 
 **The regions.** Consistent with each region's cancellation and denied-boarding rules of 0033 and 0038 (same law, same bands). Rupees at the game's reference rates ($1 = Rs 90, EUR 1 = Rs 100, CAD 1 = Rs 65, 1 SDR = Rs 123, CNY 1 = Rs 12.5, THB 1 = Rs 2.6); meal and hotel amounts are judgement.
 
@@ -1186,7 +1186,18 @@ All delays in the game come from the airline's own scheduling and strategies, so
 
 **Where it shows.** Money: Delays and missed connections, a cost line of its own (inside Other in the totals, `airline_daily.c_delay`, and out of cash the same day as a transaction). Route page: Delays, last 4 weeks (late flights, over 3 hours late, missed connections, the cost; `route_daily.delay_inr` inside the route's costs). Ops, Operating style: Delays a week for each style, scaled from the last 4 weeks by each style's on-time (`ops_preview.styles[].delay_week`, `game.delay_scale`). Home: where brand is heading and about how long it takes. The consultant gets the same figures.
 
-**Tested.** `checks_33`: every region carries every rule; the chance and the wait functions; the wait recorded when sold (24 hours at 7 a week); late flights, missed connections and the India and Europe bills to the rupee against the formula; the airline's line, transaction and cash; the styles' delay cost (most punctual least); brand falling at 4% and rising at 0.8%; the target's long-delay and missed-connection terms; delays off. The older checks run without delays and with one brand speed (`run.mjs`).
+**Season runs** (seed 0.42, 18 simulated players, India; year 1 unless said). Delays cost about 0.3% of revenue at about 91% on-time (9% of flights late, 0.44% over 3 hours, 0.07% of passengers miss a connection): India pays no cash for a delay, so the bill is meals, the occasional refund, crew overtime and the Rs 10,000 for missed connections. On their own they leave margins where they were (players -24.2% against -24.9% before 0047). The brand speeds decide the rest:
+
+| Rules | Players' brand | Players' margin | Computer-run margin |
+|---|---|---|---|
+| Before 0047 | 54.3 | -24.9% | 2.9% |
+| 0047, one speed (2% a day) | 51.3 | -24.2% | 3.1% |
+| 0047, falls 4%, rebuilds 1.5% (chosen) | 53.7 | -28.3% | 1.9% |
+| 0047, falls 4%, rebuilds 0.8% (first try) | 42.2 (39.3 with no smoothing) | -33.6% | 1.6% |
+
+At 0.8% a small airline's groundings (half its flights for days, no spare aircraft) knocked brand down faster than it could climb back, and players' brand stayed about 12 points low in all three years of the first run; computer-run airlines, which keep a spare, held about 50. At 1.5% brand still falls nearly three times faster than it rebuilds. One seed: read the direction.
+
+**Tested.** `checks_33`: every region carries every rule; the chance and the wait functions; the wait recorded when sold (24 hours at 7 a week); late flights, missed connections and the India and Europe bills to the rupee against the formula; the airline's line, transaction and cash; the styles' delay cost (most punctual least); brand falling at 4% and rising at 1.5%; one bad day moving the smoothed target a tenth of the way; the target's long-delay and missed-connection terms; delays off. The older checks run without delays and with one brand speed (`run.mjs`).
 
 ## 15. Screens
 
