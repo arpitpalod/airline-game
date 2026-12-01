@@ -33,6 +33,7 @@ import { checks26 } from './checks_26.mjs';
 import { checks27 } from './checks_27.mjs';
 import { checks28 } from './checks_28.mjs';
 import { checks29 } from './checks_29.mjs';
+import { checks30 } from './checks_30.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
@@ -139,6 +140,7 @@ await checks2a(t);
 await checks2b(t, process.argv.includes('--perf'));
 await checks2c(t);
 await checks2d(t);
+await checks30(t);   // 0044, in the same quiet setting as checks_2d (no pre-launch, no selling ahead)
 await checks3(t);
 await checks4(t);
 await checks5(t);
