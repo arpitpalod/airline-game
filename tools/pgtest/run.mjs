@@ -140,6 +140,7 @@ await checks2a(t);
 await checks2b(t, process.argv.includes('--perf'));
 await checks2c(t);
 await checks2d(t);
+await checks30(t);   // 0044, in the same quiet setting as checks_2d (no pre-launch, no selling ahead)
 await checks3(t);
 await checks4(t);
 await checks5(t);
@@ -167,6 +168,5 @@ await checks26(t);
 await checks27(t);
 await checks28(t);
 await checks29(t);
-await checks30(t);
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

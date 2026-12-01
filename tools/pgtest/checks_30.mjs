@@ -2,9 +2,12 @@
 // Found by the season simulation on 1 Dec 2026: the launch fee was refused to an airline in the red and stopped run_day.
 // Two worlds alike: in one every computer-run airline is in the red at the quarter, the other is the control.
 export async function checks30(t) {
-  const { q, one, ok, as } = t;
+  const { q, one, ok, fails, as } = t;
   await as(null);
   console.log('A computer-run airline short of cash stays out of new markets (0044)');
+  // the checks around this one run with the old prices (no launch fee: run.mjs); the stop needs the fee of 0033
+  const fee0 = await one(`select num from public.game_params where key = 'route_launch_inr'`);
+  await q(`update public.game_params set num = 2500000 where key = 'route_launch_inr'`);
   const setup = async (name, code) => {
     const W = await one(`with w as (insert into public.worlds (name, demand_scale) values ($1, 0.5) returning id)
       insert into public.world_secrets (world_id, invite_code) select id, $2 from w returning world_id`, [name, code]);
@@ -27,7 +30,7 @@ export async function checks30(t) {
   const A = await setup('Test 30 red', 'test30aa'), B = await setup('Test 30 control', 'test30bb');
   for (const x of [A, B]) {
     const d = await day(x.W); const eve = 91 * Math.ceil((d + 1) / 91) - 1;
-    await run(x.W, eve - d + ((eve < 120) ? 91 : 0));   // the quarter after the first one that flies
+    await run(x.W, eve - d);   // to the eve of the first quarter (these checks run without a pre-launch)
     await looksFull(x);
   }
   await q(`update public.airline_finance f set cash_inr = -765000000 from public.airlines a
@@ -37,5 +40,8 @@ export async function checks30(t) {
   await run(B.W, 1);
   ok('a quarter with every computer-run airline in the red still runs', err === null, err ?? `day ${await day(A.W)}`);
   ok('and none of them enters the player market', (await botsOnPair(A.W)) === 0);
+  await fails('the launch fee it used to try is refused to an airline in the red (the old cause of the stop)',
+    `select public.open_route((select id from public.airlines where world_id = '${A.W}' and code = 'KOL'), 'DEL', 'PAT', ${A.ref})`, /Not enough cash/);
   ok('in the same world with cash, one enters that quarter', (await botsOnPair(B.W)) === 1, `day ${await day(B.W)}`);
+  await q(`update public.game_params set num = $1 where key = 'route_launch_inr'`, [fee0]);
 }
