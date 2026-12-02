@@ -28,9 +28,9 @@ insert into public.game_params (key, num, note) values
 ('rm_flexi_premium', 0.25, 'Flexi sells at the Saver fare plus this share of the reference fare'),
 ('rm_pax_cost', 0.15, 'cost of carrying one more traveller (fees, catering, distribution), as a share of the reference fare: the lowest a bid-price fare goes'),
 ('rm_ob_off', 0, 'overbooking Off: share of expected no-shows sold beyond the seats'),
-('rm_ob_careful', 0.5, 'overbooking Careful'),
-('rm_ob_standard', 1, 'overbooking Standard'),
-('rm_ob_aggressive', 1.5, 'overbooking Aggressive'),
+('rm_ob_careful', 0.4, 'overbooking Careful (about 1 in 10,000 travellers bumped)'),
+('rm_ob_standard', 0.7, 'overbooking Standard (about 1 in 1,000 bumped)'),
+('rm_ob_aggressive', 1, 'overbooking Aggressive (about 6 in 1,000 bumped, almost no seat flown empty for no-shows)'),
 ('brand_denied_k', 200, 'brand points lost for each traveller in a hundred who could not board on an overbooked flight (0052)')
 on conflict (key) do nothing;
 update public.game_params set num = 52, note = 'flights go on sale this many weeks before the week they fly (52 from 0052)' where key = 'sale_weeks';
@@ -470,7 +470,7 @@ end $$;
 -- from a one-band estimate and two Newton steps. Each product's fare = cost + policy x bid price + policy x the current
 -- band's markup, within the policy's bounds and the week's floor and ceiling; Flexi = Saver + rm_flexi_premium of the
 -- reference fare. Follow the market takes the lowest rival economy fare that week, never below cost plus the bid price.
-create or replace function game.rm_price(p_t int, p_all boolean) returns void
+create or replace function game.rm_price(p_t int, p_all boolean, p_wide boolean default null) returns void
 language plpgsql set search_path = '' set jit = 'off' as $$
 declare
   g record;
@@ -571,8 +571,8 @@ begin
   create temp table _g1 on commit drop as
   select e.route_id, e.week, e.m, z.m as mz
     from (select distinct on (route_id, week) b0.route_id, b0.week, k.m
-            from pg_temp._g0 b0 cross join lateral (select case when p_all then 0.25 + 0.1 * i else b0.p0 / b0.rp * (0.75 + 0.05 * i) end::float8 as m
-                                                     from generate_series(0, case when p_all then 30 else 10 end) i) k
+            from pg_temp._g0 b0 cross join lateral (select case when coalesce(p_wide, p_all) then 0.25 + 0.1 * i else b0.p0 / b0.rp * (0.75 + 0.05 * i) end::float8 as m
+                                                     from generate_series(0, case when coalesce(p_wide, p_all) then 30 else 10 end) i) k
             cross join lateral (select b0.xb * exp(greatest(-300, least(300, -g.seg_biz_price * (k.m * b0.rp - b0.p0) / (g.nest_lambda * b0.ref)))) as b,
                                  b0.xl * exp(greatest(-300, least(300, -g.seg_lei_price * (k.m * b0.rp - b0.p0) / (g.nest_lambda * b0.ref)))) as l,
                                  b0.xu * exp(greatest(-300, least(300, -g.seg_bud_price * (k.m * b0.rp - b0.p0) / (g.nest_lambda * b0.ref)))) as u) x1
@@ -584,8 +584,8 @@ begin
            where b0.xb + b0.xl + b0.xu > 0
            order by b0.route_id, b0.week, (k.m * b0.rp - b0.c0) * t.d desc) e
     full join (select distinct on (route_id, week) b0.route_id, b0.week, k.m
-            from pg_temp._g0 b0 cross join lateral (select case when p_all then 0.25 + 0.1 * i else b0.q0 / (b0.rp * g.biz_fare_mult) * (0.75 + 0.05 * i) end::float8 as m
-                                                     from generate_series(0, case when p_all then 30 else 10 end) i) k
+            from pg_temp._g0 b0 cross join lateral (select case when coalesce(p_wide, p_all) then 0.25 + 0.1 * i else b0.q0 / (b0.rp * g.biz_fare_mult) * (0.75 + 0.05 * i) end::float8 as m
+                                                     from generate_series(0, case when coalesce(p_wide, p_all) then 30 else 10 end) i) k
             cross join lateral (select b0.xz * exp(greatest(-300, least(300, -g.seg_biz_price * (k.m * b0.rp * g.biz_fare_mult - b0.q0)
                                                                      / (g.nest_lambda * b0.ref * g.biz_fare_mult)))) as z) x1
       cross join lateral (select greatest(1e-12, b0.sbt - b0.xz + x1.z) as z) i1
@@ -1137,7 +1137,7 @@ begin
       for d in 0..v_k - 1 loop
         update pg_temp._r2 set sopen = (week - 1) * 7 + 1 - ((v_w - 1) * 7 + 1 + d * 7 / v_k) >= saver_days;
         perform game.rm_attract();
-        perform game.rm_price(d * 7 / v_k, true);
+        perform game.rm_price(d * 7 / v_k, true, d = 0);   -- the wide fare search on a week's first slice, as the engine
         perform game.rm_attract();
         perform game.rm_book();
       end loop;
@@ -1334,5 +1334,5 @@ begin
 end $function$;
 
 revoke all on function game.rm_iv(float8, float8, boolean, float8), game.rm_fshare(float8, float8, boolean, float8),
-  game.rm_setup(uuid, int), game.rm_arrivals(boolean), game.rm_bands(), game.rm_sell(uuid, int), game.rm_attract(), game.rm_price(int, boolean), game.rm_connect(), game.rm_book(), game.rm_finish(uuid, int)
+  game.rm_setup(uuid, int), game.rm_arrivals(boolean), game.rm_bands(), game.rm_sell(uuid, int), game.rm_attract(), game.rm_price(int, boolean, boolean), game.rm_connect(), game.rm_book(), game.rm_finish(uuid, int)
   from public, anon, authenticated;

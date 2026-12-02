@@ -103,8 +103,8 @@ export async function checks38(t) {
   const [cur, off, agg] = pv.options;
   ok('the preview sells the next 8 flight weeks forward under each choice, and changes nothing', pv.options.length === 3 && before === after
     && pv.weeks[1] - pv.weeks[0] === 7 && cur.revenue > 0 && cur.seats > 0, `${ms} ms, ${JSON.stringify(cur)}`);
-  ok('overbooking off from now: fewer bumped; aggressive: more sold, fewer seats flown empty, more bumped',
-    off.bumped <= cur.bumped + 0.01 && agg.bumped > off.bumped && agg.sold >= off.sold && agg.spoil <= off.spoil + 0.5,
+  ok('overbooking off from now: no more bumped than now; aggressive: more sold, fewer seats flown empty, at least as many bumped',
+    off.bumped <= cur.bumped + 0.01 && agg.bumped >= off.bumped - 0.01 && agg.sold > off.sold && agg.spoil < off.spoil,
     `off ${off.sold}/${off.spoil}/${off.bumped}, aggressive ${agg.sold}/${agg.spoil}/${agg.bumped} (${agg.compensation})`);
   const dm = await one(`select public.rm_preview($1, $2, $3, $4)`, [A, R, now + 6, JSON.stringify([{ demand_pct: -50 }, { demand_pct: 100 }])]);
   ok('expecting more demand prices a flight week higher', dm.options[1].avg_fare > dm.options[0].avg_fare,
@@ -113,6 +113,10 @@ export async function checks38(t) {
   ok('Fill every seat sells more seats at a lower fare than Top fares', pol.options[0].sold >= pol.options[1].sold
     && pol.options[0].avg_fare <= pol.options[1].avg_fare, JSON.stringify(pol.options.map((o) => [o.sold, o.avg_fare, o.revenue])));
   await fails('one to five choices', `select public.rm_preview('${A}', '${R}', null, '[]')`, /one to five/);
+
+  // a fare ceiling far below the market: that week sells out early (for the alerts below)
+  const cheap = now + 8;
+  await q(`select public.set_rm_weeks($1, $2, $3, $3, $4)`, [A, R, cheap, JSON.stringify({ fare_max: Math.round(ref * 0.3) })]);
 
   // ---------- the week's levers in force at the next selling ----------
   await as(null);
@@ -133,7 +137,8 @@ export async function checks38(t) {
   await as(P1);
   const al = await one(`select public.rm_alerts($1, null)`, [A]);
   const so = al.filter((x) => x.kind === 'sold_out_early');
-  ok('alerts: flight weeks sold out two or more weeks before departure', so.length > 0 && so.every((x) => x.weeks_out >= 2 && x.route_id === R && x.sold >= x.seats),
+  ok('alerts: a flight week sold out two or more weeks before departure (its fare held far below the market)',
+    so.some((x) => x.week === cheap) && so.every((x) => x.weeks_out >= 2 && x.route_id === R && x.sold >= x.seats),
     al.slice(0, 3).map((x) => `wk ${x.week} ${x.kind} ${x.sold}/${x.seats}`).join(', '));
   ok('alerts for one route only', (await one(`select jsonb_array_length(public.rm_alerts($1, $2))`, [A, R])) === al.length);
   await as(P2);

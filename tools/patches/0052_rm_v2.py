@@ -30,9 +30,9 @@ insert into public.game_params (key, num, note) values
 ('rm_flexi_premium', 0.25, 'Flexi sells at the Saver fare plus this share of the reference fare'),
 ('rm_pax_cost', 0.15, 'cost of carrying one more traveller (fees, catering, distribution), as a share of the reference fare: the lowest a bid-price fare goes'),
 ('rm_ob_off', 0, 'overbooking Off: share of expected no-shows sold beyond the seats'),
-('rm_ob_careful', 0.5, 'overbooking Careful'),
-('rm_ob_standard', 1, 'overbooking Standard'),
-('rm_ob_aggressive', 1.5, 'overbooking Aggressive'),
+('rm_ob_careful', 0.4, 'overbooking Careful (about 1 in 10,000 travellers bumped)'),
+('rm_ob_standard', 0.7, 'overbooking Standard (about 1 in 1,000 bumped)'),
+('rm_ob_aggressive', 1, 'overbooking Aggressive (about 6 in 1,000 bumped, almost no seat flown empty for no-shows)'),
 ('brand_denied_k', 200, 'brand points lost for each traveller in a hundred who could not board on an overbooked flight (0052)')
 on conflict (key) do nothing;
 update public.game_params set num = 52, note = 'flights go on sale this many weeks before the week they fly (52 from 0052)' where key = 'sale_weeks';
@@ -126,6 +126,6 @@ PATCHES = [
 ]
 TAIL = """
 revoke all on function game.rm_iv(float8, float8, boolean, float8), game.rm_fshare(float8, float8, boolean, float8),
-  game.rm_setup(uuid, int), game.rm_arrivals(boolean), game.rm_bands(), game.rm_sell(uuid, int), game.rm_attract(), game.rm_price(int, boolean), game.rm_connect(), game.rm_book(), game.rm_finish(uuid, int)
+  game.rm_setup(uuid, int), game.rm_arrivals(boolean), game.rm_bands(), game.rm_sell(uuid, int), game.rm_attract(), game.rm_price(int, boolean, boolean), game.rm_connect(), game.rm_book(), game.rm_finish(uuid, int)
   from public, anon, authenticated;
 """

@@ -353,7 +353,7 @@ end $$;
 -- from a one-band estimate and two Newton steps. Each product's fare = cost + policy x bid price + policy x the current
 -- band's markup, within the policy's bounds and the week's floor and ceiling; Flexi = Saver + rm_flexi_premium of the
 -- reference fare. Follow the market takes the lowest rival economy fare that week, never below cost plus the bid price.
-create or replace function game.rm_price(p_t int, p_all boolean) returns void
+create or replace function game.rm_price(p_t int, p_all boolean, p_wide boolean default null) returns void
 language plpgsql set search_path = '' set jit = 'off' as $$
 declare
   g record;
@@ -454,8 +454,8 @@ begin
   create temp table _g1 on commit drop as
   select e.route_id, e.week, e.m, z.m as mz
     from (select distinct on (route_id, week) b0.route_id, b0.week, k.m
-            from pg_temp._g0 b0 cross join lateral (select case when p_all then 0.25 + 0.1 * i else b0.p0 / b0.rp * (0.75 + 0.05 * i) end::float8 as m
-                                                     from generate_series(0, case when p_all then 30 else 10 end) i) k
+            from pg_temp._g0 b0 cross join lateral (select case when coalesce(p_wide, p_all) then 0.25 + 0.1 * i else b0.p0 / b0.rp * (0.75 + 0.05 * i) end::float8 as m
+                                                     from generate_series(0, case when coalesce(p_wide, p_all) then 30 else 10 end) i) k
             cross join lateral (select b0.xb * exp(greatest(-300, least(300, -g.seg_biz_price * (k.m * b0.rp - b0.p0) / (g.nest_lambda * b0.ref)))) as b,
                                  b0.xl * exp(greatest(-300, least(300, -g.seg_lei_price * (k.m * b0.rp - b0.p0) / (g.nest_lambda * b0.ref)))) as l,
                                  b0.xu * exp(greatest(-300, least(300, -g.seg_bud_price * (k.m * b0.rp - b0.p0) / (g.nest_lambda * b0.ref)))) as u) x1
@@ -467,8 +467,8 @@ begin
            where b0.xb + b0.xl + b0.xu > 0
            order by b0.route_id, b0.week, (k.m * b0.rp - b0.c0) * t.d desc) e
     full join (select distinct on (route_id, week) b0.route_id, b0.week, k.m
-            from pg_temp._g0 b0 cross join lateral (select case when p_all then 0.25 + 0.1 * i else b0.q0 / (b0.rp * g.biz_fare_mult) * (0.75 + 0.05 * i) end::float8 as m
-                                                     from generate_series(0, case when p_all then 30 else 10 end) i) k
+            from pg_temp._g0 b0 cross join lateral (select case when coalesce(p_wide, p_all) then 0.25 + 0.1 * i else b0.q0 / (b0.rp * g.biz_fare_mult) * (0.75 + 0.05 * i) end::float8 as m
+                                                     from generate_series(0, case when coalesce(p_wide, p_all) then 30 else 10 end) i) k
             cross join lateral (select b0.xz * exp(greatest(-300, least(300, -g.seg_biz_price * (k.m * b0.rp * g.biz_fare_mult - b0.q0)
                                                                      / (g.nest_lambda * b0.ref * g.biz_fare_mult)))) as z) x1
       cross join lateral (select greatest(1e-12, b0.sbt - b0.xz + x1.z) as z) i1

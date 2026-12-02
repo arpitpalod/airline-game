@@ -358,7 +358,7 @@ begin
       for d in 0..v_k - 1 loop
         update pg_temp._r2 set sopen = (week - 1) * 7 + 1 - ((v_w - 1) * 7 + 1 + d * 7 / v_k) >= saver_days;
         perform game.rm_attract();
-        perform game.rm_price(d * 7 / v_k, true);
+        perform game.rm_price(d * 7 / v_k, true, d = 0);   -- the wide fare search on a week's first slice, as the engine
         perform game.rm_attract();
         perform game.rm_book();
       end loop;

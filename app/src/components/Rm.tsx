@@ -13,9 +13,9 @@ import { Badge, Button, Loading, Seg, Sheet, Stepper } from './ui';
 export const OB_NAME: Record<Overbook, string> = { off: 'Off', careful: 'Careful', standard: 'Standard', aggressive: 'Aggressive' };
 export const OB_BLURB: Record<Overbook, string> = {
   off: 'Sells only the seats in the cabin. Nobody is bumped, but every no-show flies as an empty seat.',
-  careful: 'Sells half the expected no-shows beyond the cabin. Few bumped, some seats still fly empty.',
-  standard: 'Sells as many seats beyond the cabin as travellers are expected not to turn up.',
-  aggressive: 'Sells half as many again. Almost no seat flies empty, but on a week when everyone turns up, more are bumped and paid.',
+  careful: 'Sells a few seats beyond the cabin, well inside the no-shows expected. About 1 traveller in 10,000 bumped; some seats still fly empty.',
+  standard: 'Sells most of the expected no-shows beyond the cabin. About 1 traveller in 1,000 bumped.',
+  aggressive: 'Sells every expected no-show. Almost no seat flies empty for no-shows, but in a week when more turn up than usual, about 6 in 1,000 are bumped and paid.',
 };
 const OBS: Overbook[] = ['off', 'careful', 'standard', 'aggressive'];
 const SAVER_DAYS = [21, 14, 7, 3];
