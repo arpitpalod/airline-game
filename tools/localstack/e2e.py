@@ -390,6 +390,17 @@ with sync_playwright() as p:
     assert len(stub) == 2 and all(r['headers']['key'] for r in stub)
     assert all(r['body']['system'][0].get('cache_control') for r in stub), 'the playbook is not cached'
     assert not any('Tarang' in json.dumps(r['body']['messages']) for r in stub), 'a player-written name reached Claude'
+    # the whole conversation is kept for admins (migration 0050): both turns, the look-ups as sent, the raw report
+    tr = json.loads(sql("select trace::text from consultant_traces"))
+    t1, t2 = tr['turns']
+    assert tr['fn_version'] == 3 and tr['end']['ok'] and tr['opening'].startswith("Write this week's report"), tr.get('end')
+    assert [b['type'] for b in t1['content']] == ['text', 'tool_use', 'tool_use', 'tool_use'] and t1['stop_reason'] == 'tool_use'
+    assert [r['name'] for r in t1['results']] == ['overview', 'routes', 'fleet'] and all(r['content'] and r['chars'] > 0 for r in t1['results'])
+    assert t1['attempts'][0]['status'] == 200 and t1['usage']['cache_creation_input_tokens'] == 2600
+    raw = t2['content'][0]['input']
+    assert t2['forced'] is False and len(raw['actions']) == 3, 'the raw report keeps the action the check dropped'
+    assert sql("select (chars > 0) || ' ' || (select count(*) from consultant_reports) from consultant_traces") == 'true 1'
+    assert 'Tarang' not in json.dumps(tr) and 'x-api-key' not in json.dumps(tr).lower()
 
     if not os.environ.get('SKIP_TEARDOWN'):   # keeps a flying airline for screenshots
         print('take VT-AAA off its route, end its wet lease, close the route')
