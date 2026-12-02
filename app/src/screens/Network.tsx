@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { call } from '../lib/api';
-import { useBases, useFleet, useGame, useMarketsFrom, useRouteDaily, useRoutes, useStrategies } from '../lib/data';
+import { useAirlineRm, useBases, useFleet, useGame, useMarketsFrom, useRouteDaily, useRoutes, useStrategies } from '../lib/data';
 import { lfTone, routeStat } from '../lib/derive';
 import { marketTotal, pairKey } from '../lib/game';
 import { currentWeek, homeAirport, inr, money, num, pct, weekOf } from '../lib/format';
@@ -174,7 +174,11 @@ function OpenRouteSheet({ initial, bases, markets, onClose, flying, airlineId }:
 }) {
   const { ref, world, airline } = useGame();
   const strategies = useStrategies();
-  const [strat, setStrat] = useState<StrategyKey>('balanced');
+  const netRm = useAirlineRm();
+  const v2 = world.rm === 'v2';
+  const [pick, setStrat] = useState<StrategyKey | null>(null);
+  // second engine: every route sells by the network's stance (no per-route choice)
+  const strat: StrategyKey = v2 ? (netRm.data?.policy ?? 'balanced') : (pick ?? 'balanced');
   // selling worlds: on sale at once, first flight two weeks on (and not before the airline's first flights)
   const firstWeek = Math.max(currentWeek(world) + Math.round((ref.param.route_lead_days ?? 14) / 7), weekOf(airline.first_flight_day));
   const [base, setBase] = useState(initial.base ?? bases[0]);
@@ -220,7 +224,9 @@ function OpenRouteSheet({ initial, bases, markets, onClose, flying, airlineId }:
           {turboOnly && <div className="card warn small">{turboOnly.city} takes turboprops only: only an ATR 72 can fly this route.{canLand ? '' : ' You have none yet: lease, order or wet-lease one before its first flight, or the launch is paid for a route nothing flies.'}</div>}
           {flying.has(pairKey(base, dest)) && <div className="card warn small">You already fly this route.</div>}
           <StudyCard a={base} b={dest} />
-          {world.selling ? (
+          {world.selling && v2 ? (
+            <p className="small muted" style={{ margin: 0 }}>It goes on sale now; the first flight is in week {firstWeek}. The engine prices it with your network stance, {(strategies.data ?? []).find((x) => x.key === strat)?.name ?? 'Balanced'}.</p>
+          ) : world.selling ? (
             <Field label="How it sells" hint={`It goes on sale now, 26 weeks ahead; the first flight is in week ${firstWeek}. You can change this any time.`}>
               <div className="choices">
                 {(strategies.data ?? []).map((x) => (

@@ -11,7 +11,7 @@ import type { MarketMove, PosKey, PosOption, Route, RouteWeek, StrategyKey } fro
 import { useAction } from './toast';
 import { Badge, Button, Loading, Seg } from './ui';
 import { Choices } from './Choices';
-import { RouteRm } from './Rm';
+import { useNavigate } from 'react-router-dom';
 
 const sold = (w: RouteWeek) => w.bk_be + w.bk_l + w.bk_u + w.bk_b;
 const seats = (w: RouteWeek) => w.seats_e + w.seats_b;
@@ -30,6 +30,7 @@ export function StrategyCard({ route }: { route: Route }) {
   const strategies = useStrategies();
   const weeks = useRouteWeeks(route.id);
   const { run, busy } = useAction();
+  const nav = useNavigate();
   const [pick, setPick] = useState<StrategyKey | null>(null);
   const now = plans.data?.[route.id] ?? 'balanced';
   const chosen = pick ?? now;
@@ -77,7 +78,12 @@ export function StrategyCard({ route }: { route: Route }) {
   return (
     <div className="card stack">
       <div className="card-title" style={{ marginBottom: 0 }}><h2>How it sells</h2></div>
-      {!strategies.data || !plans.data ? <Loading h={80} /> : (
+      {world.rm === 'v2' ? (
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          <p className="small" style={{ margin: 0, flex: 1 }}>The engine prices this route with your network stance, <b>{strategies.data?.find((s) => s.key === now)?.name ?? 'Balanced'}</b>.</p>
+          <Button size="sm" kind="secondary" onClick={() => nav('/network')}>Change</Button>
+        </div>
+      ) : !strategies.data || !plans.data ? <Loading h={80} /> : (
         <Choices label="How this route sells" items={strategies.data.map((s) => ({ key: s.key, name: s.name, blurb: s.blurb }))} now={now} pick={chosen ?? undefined} onPick={(k) => setPick(k as StrategyKey)} />
       )}
       {world.rm !== 'v2' && expect && strategies.data && (
@@ -99,10 +105,10 @@ export function StrategyCard({ route }: { route: Route }) {
           <p className="tiny muted">A practice run against today's rivals and demand: economy only, no no-shows, no festivals. A guide, not a promise.</p>
         </div>
       )}
-      <Button block disabled={chosen === now} busy={busy === 'plan'} onClick={() => run('plan', () => call('set_strategy', {
+      {world.rm !== 'v2' && <Button block disabled={chosen === now} busy={busy === 'plan'} onClick={() => run('plan', () => call('set_strategy', {
         p_airline: airline.id, p_route: route.id, p_strategy: chosen,
-      }), `Saved. Fares switch to ${chosenName} when next week's selling starts${soon}.`).then(() => setPick(null))}>Sell this way</Button>
-      {others.length > 0 && (
+      }), `Saved. Fares switch to ${chosenName} when next week's selling starts${soon}.`).then(() => setPick(null))}>Sell this way</Button>}
+      {world.rm !== 'v2' && others.length > 0 && (
         <Button block kind="secondary" busy={busy === 'plan-all'} onClick={() => run('plan-all', async () => {
           for (const r of [...others, route]) await call('set_strategy', { p_airline: airline.id, p_route: r.id, p_strategy: chosen });
         }, `Saved. All your routes switch to ${chosenName} when next week's selling starts${soon}.`).then(() => setPick(null))}>Use {chosenName} on all my routes</Button>
@@ -142,7 +148,6 @@ export function StrategyCard({ route }: { route: Route }) {
       ) : (
         <p className="tiny muted">A change of strategy applies when the next week's selling starts: from then every flight still on sale is priced the new way. Tickets already sold keep their price. Fares move every week with how the flights sell and how close they are, and seats are sold a little beyond the cabin to cover passengers who do not turn up.</p>
       )}
-      {world.rm === 'v2' && <RouteRm route={route} />}
       {booked > 0 && (
         <p className="tiny muted">On this route lately: {pct(noShows / booked, 1)} of bookings did not turn up{bumped >= 0.5 ? `; ${num(Math.round(2 * bumped))} could not board an overbooked flight and were compensated` : ''}{cut >= 0.5 ? `; ${num(Math.round(2 * cut))} were on flights you cut and were refunded` : ''}.</p>
       )}
