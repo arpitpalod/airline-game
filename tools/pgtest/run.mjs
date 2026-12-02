@@ -41,6 +41,7 @@ import { checks34 } from './checks_34.mjs';
 import { checks35 } from './checks_35.mjs';
 import { checks36 } from './checks_36.mjs';
 import { checks37 } from './checks_37.mjs';
+import { checks38 } from './checks_38.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
@@ -135,6 +136,11 @@ const W11 = { delays_on: 0, brand_drift_up: 0.02, brand_drift_down: 0.02, brand_
 const w11Params = (await db.query(`select key, num::float from public.game_params where key = any($1)`, [Object.keys(W11)])).rows;
 for (const [k, v] of Object.entries(W11)) await db.query(`update public.game_params set num = $1 where key = $2`, [v, k]);
 
+// 0052: the checks written before it run the first RM engine (one fare a flight week, moved weekly) and sell 26 weeks
+// ahead; checks_38 runs the second engine in worlds of its own.
+await db.exec(`update public.worlds set rm = 'v1'; alter table public.worlds alter column rm set default 'v1';
+  update public.game_params set num = 26 where key = 'sale_weeks';`);
+
 let failed = 0;
 const t = {
   db, freshTestWorld, weekParams, y1Params, z5Params, w8Params, w9Params, w10Params, w11Params,
@@ -149,6 +155,13 @@ const t = {
     [uid ? JSON.stringify({ sub: uid, role: 'authenticated' }) : '']),
 };
 
+// --only 38[,37]: only those check files (after the setup above), for a quick loop while building
+const only = process.argv.indexOf('--only');
+if (only > 0) {
+  for (const n of process.argv[only + 1].split(',')) await Object.values(await import(`./checks_${n}.mjs`))[0](t);
+  console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
+  process.exit(failed ? 1 : 0);
+}
 await checks2a(t);
 await checks2b(t, process.argv.includes('--perf'));
 await checks2c(t);
@@ -188,5 +201,6 @@ await checks34(t);
 await checks35(t);
 await checks36(t);
 await checks37(t);
+await checks38(t);
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

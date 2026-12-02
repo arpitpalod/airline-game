@@ -9,6 +9,7 @@ import { big, inr, num, pct, plural, unit, weekOf } from '../lib/format';
 import { LoadChart } from '../components/charts';
 import { StudyCard } from '../components/Study';
 import { LastFlights, MarketMoves, RouteAudit, SeatsOnSale, StrategyCard } from '../components/Selling';
+import { RmWeeks } from '../components/Rm';
 import { useAction } from '../components/toast';
 import { useCutGuard } from '../components/CutCheck';
 import { Badge, Button, Empty, Kpi, Loading, PageHeader, Sheet, Stepper } from '../components/ui';
@@ -84,7 +85,7 @@ export function RouteDetail() {
 
       <div className="split">
         <div className="stack-lg">
-          {world.selling && <SeatsOnSale route={route} />}
+          {world.selling && (world.rm === 'v2' ? <RmWeeks route={route} /> : <SeatsOnSale route={route} />)}
           {world.selling && <LastFlights route={route} />}
           <div className="card">
             <div className="card-title"><h2>How full, last 4 weeks</h2></div>

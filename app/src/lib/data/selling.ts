@@ -1,7 +1,7 @@
 // Selling ahead (migration 0019): strategies, each route's plan, network selling, where it sells, its flight weeks.
 import { useQuery } from '@tanstack/react-query';
-import { rows, supabase } from '../api';
-import type { NetPlan, PosKey, PosOption, RoutePlan, RouteWeek, Strategy } from '../types';
+import { call, rows, supabase } from '../api';
+import type { AirlineRm, NetPlan, Overbook, PosKey, PosOption, RmAlert, RmWeek, RoutePlan, RouteWeek, Strategy, WeekPlan } from '../types';
 import { useGame } from './core';
 
 export function useStrategies() {
@@ -45,12 +45,14 @@ export function useSellWhere() {
   });
 }
 
-/** A route's flight weeks: the last 13 flown and the 26 on sale. */
+/** A route's flight weeks: the last 14 flown and those on sale (26 weeks ahead, 52 under the second RM engine). */
 export function useRouteWeeks(routeId: string | undefined) {
   const { airline, world } = useGame();
   return useQuery({
     queryKey: ['a', airline.id, 'route_weeks', routeId, world.game_day], enabled: !!routeId,
-    queryFn: () => rows<RouteWeek>(supabase.from('route_weeks').select('*').eq('route_id', routeId!).order('week')),
+    // the last 14 flown weeks and everything on sale (a season's flown weeks, each with its booking curve, are not needed)
+    queryFn: () => rows<RouteWeek>(supabase.from('route_weeks').select('*').eq('route_id', routeId!)
+      .gte('week', Math.max(1, Math.floor(world.game_day / 7) - 13)).order('week')),
   });
 }
 
@@ -67,5 +69,51 @@ export function useLastFlown(routeIds: string[]) {
       for (const x of r) if (x.flown_e != null && !out[x.route_id]) out[x.route_id] = x;
       return out;
     },
+  });
+}
+
+/** 0052: the network's RM levers (null until set: Balanced, Standard overbooking, Saver closes 7 days before). */
+export function useAirlineRm() {
+  const { airline } = useGame();
+  return useQuery({
+    queryKey: ['a', airline.id, 'airline_rm'],
+    queryFn: async () => (await rows<AirlineRm>(supabase.from('airline_rm').select('*').eq('airline_id', airline.id)))[0] ?? null,
+  });
+}
+
+/** 0052: each route's own overbooking and Saver closing (null: the network's). */
+export function useRouteRm() {
+  const { airline } = useGame();
+  return useQuery({
+    queryKey: ['a', airline.id, 'route_plans', 'rm'],
+    queryFn: async () => Object.fromEntries((await rows<{ route_id: string; overbook: Overbook | null; saver_days: number | null }>(supabase.from('route_plans')
+      .select('route_id,overbook,saver_days').eq('airline_id', airline.id))).map((p) => [p.route_id, p])) as Record<string, { overbook: Overbook | null; saver_days: number | null }>,
+  });
+}
+
+/** 0052: a route's flight weeks with levers of their own. */
+export function useWeekPlans(routeId: string | undefined) {
+  const { airline } = useGame();
+  return useQuery({
+    queryKey: ['a', airline.id, 'route_week_plans', routeId], enabled: !!routeId,
+    queryFn: () => rows<WeekPlan>(supabase.from('route_week_plans').select('*').eq('route_id', routeId!).order('week')),
+  });
+}
+
+/** 0052: everything about one flight week, from the server. */
+export function useRmWeek(routeId: string, week: number | null) {
+  const { airline, world } = useGame();
+  return useQuery({
+    queryKey: ['a', airline.id, 'rm_week', routeId, week, world.game_day], enabled: week != null,
+    queryFn: () => call<RmWeek>('rm_week', { p_airline: airline.id, p_route: routeId, p_week: week }),
+  });
+}
+
+/** 0052: flight weeks worth a look: sold out early, well ahead of or behind the route's usual curve. */
+export function useRmAlerts(routeId?: string) {
+  const { airline, world } = useGame();
+  return useQuery({
+    queryKey: ['a', airline.id, 'rm_alerts', routeId ?? null, world.game_day], enabled: world.rm === 'v2' && world.selling,
+    queryFn: () => call<RmAlert[]>('rm_alerts', { p_airline: airline.id, p_route: routeId ?? null }),
   });
 }
