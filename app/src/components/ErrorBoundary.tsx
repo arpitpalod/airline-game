@@ -1,9 +1,13 @@
-import { Component, type ReactNode } from 'react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { logEvent } from '../lib/api';
 
 // A screen that throws shows a way out instead of a blank page.
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error, info: ErrorInfo) {   // reported to the server's log (migration 0051)
+    logEvent('crash', null, null, error.message, { stack: error.stack?.slice(0, 3000), component: info.componentStack?.slice(0, 2000) });
+  }
   render() {
     if (!this.state.error) return this.props.children;
     return (

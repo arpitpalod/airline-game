@@ -8,17 +8,44 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'airline-game-auth' },
 });
 
+// Everything that goes wrong in the app is reported to the server's log (public.log_event, migration 0051; admins read
+// it), so a player's problem can be traced later. Never throws and never waits: a lost report must not get in the way.
+type EventKind = 'refused' | 'failed' | 'crash';
+export function logEvent(kind: EventKind, fn: string | null, args: Record<string, unknown> | null, message: string,
+                         detail: Record<string, unknown> = {}) {
+  try {
+    supabase.rpc('log_event', {
+      p_kind: kind, p_fn: fn, p_args: args, p_message: String(message).slice(0, 1000),
+      p_detail: { page: location.hash.slice(0, 200), build: __BUILD__, ...detail },
+    }).then(() => undefined, () => undefined);
+  } catch { /* the report is lost, never the player's work */ }
+}
+
+type DbError = { message: string; code?: string; details?: string | null; hint?: string | null };
+
 // Reads: throw on error so React Query shows it.
-export async function rows<T>(q: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
+export async function rows<T>(q: PromiseLike<{ data: unknown; error: DbError | null }>): Promise<T[]> {
+  const t0 = Date.now();
   const { data, error } = await q;
-  if (error) throw new Error(error.message);
+  if (error) {
+    const url = (q as unknown as { url?: URL }).url;
+    logEvent('failed', `read ${url?.pathname.split('/').pop() ?? ''}`.trim(), null, error.message,
+             { code: error.code, details: error.details, query: url?.search.slice(0, 500), ms: Date.now() - t0 });
+    throw new Error(error.message);
+  }
   return (data ?? []) as T[];
 }
 
-// Player actions are server functions; their error text is written for players.
+// Player actions are server functions; their error text is written for players. A refusal (the server's own message,
+// SQL state P0001) and any other failure are both reported, with the arguments.
 export async function call<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const t0 = Date.now();
   const { data, error } = await supabase.rpc(fn, args);
-  if (error) throw new Error(cleanError(error.message));
+  if (error) {
+    logEvent(error.code === 'P0001' ? 'refused' : 'failed', fn, args, error.message,
+             { code: error.code, details: error.details, hint: error.hint, ms: Date.now() - t0 });
+    throw new Error(cleanError(error.message));
+  }
   return data as T;
 }
 
@@ -57,10 +84,15 @@ export async function askConsultant(airline: string): Promise<string> {
       headers: { 'content-type': 'application/json', apikey: SUPABASE_KEY, authorization: `Bearer ${data.session.access_token}` },
       body: JSON.stringify({ airline_id: airline }),
     });
-  } catch {
+  } catch (e) {
+    logEvent('failed', 'consultant', { p_airline: airline }, String((e as Error).message));
     throw new Error('Could not reach the game server. Check your connection.');
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(cleanError(body.error || body.message || body.msg || 'The consultant could not start'));
+  if (!res.ok) {
+    const m = body.error || body.message || body.msg || 'The consultant could not start';
+    logEvent(res.status === 400 ? 'refused' : 'failed', 'consultant', { p_airline: airline }, m, { status: res.status });
+    throw new Error(cleanError(m));
+  }
   return body.report_id as string;
 }

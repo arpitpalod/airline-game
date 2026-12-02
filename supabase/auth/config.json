@@ -13,5 +13,6 @@
   "smtp_admin_email": "airlinesleaderapp@gmail.com",
   "smtp_sender_name": "Airlines Leader",
   "mailer_subjects_confirmation": "Your sign-up code",
-  "mailer_subjects_recovery": "Your password reset code"
+  "mailer_subjects_recovery": "Your password reset code",
+  "audit_log_disable_postgres": false
 }

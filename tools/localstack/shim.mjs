@@ -203,6 +203,9 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req);
       const ok = (await pool.query('select 1 from public.world_secrets s join public.worlds w on w.id = s.world_id where s.invite_code = lower(trim($1)) and w.status <> $2',
                                    [String(b.invite || ''), 'ended'])).rowCount;
+      const w = ok ? (await pool.query('select world_id from public.world_secrets where invite_code = lower(trim($1))', [String(b.invite || '')])).rows[0]?.world_id : null;
+      await rpc('log_event', { p_kind: 'join', p_fn: 'join', p_args: { p_world: w ?? null }, p_message: ok ? 'ok' : 'not valid',
+                               p_detail: { chars: String(b.invite || '').trim().length } }, { role: 'service_role' }).catch(() => null);
       if (!ok) return send(400, { error: 'That invite code is not valid' });
       return send(200, { ok: true });
     }

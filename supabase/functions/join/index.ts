@@ -2,6 +2,8 @@
 // Supabase Auth's sign-up, which emails a 6-digit code to confirm the address; founding the airline is a separate
 // step in the app (public.found_airline), which checks the invite code again. Until 14.21 this function created a
 // confirmed account itself, so joining never depended on email.
+// Every attempt is recorded in app_events (kind join, migration 0051): the answer given and whether a world was found,
+// never the code itself. Version 5 from 2 Dec 2026.
 // Deployed with verify_jwt off: callers have no account yet. SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are
 // provided by the platform and never leave the function.
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -27,7 +29,13 @@ Deno.serve(async (req) => {
   });
   const { data: w, error: we } = await admin.from('world_secrets').select('world_id, worlds!inner(status)')
     .eq('invite_code', invite).neq('worlds.status', 'ended').maybeSingle();
-  if (we) return reply(500, { error: 'Could not check the invite code. Try again.' });
-  if (!w) return reply(400, { error: 'That invite code is not valid' });
+  // the log never stops a join, and never holds the code
+  const log = (message: string, detail: Record<string, unknown>) =>
+    admin.rpc('log_event', { p_kind: 'join', p_fn: 'join', p_args: { p_world: w?.world_id ?? null }, p_message: message,
+                             p_detail: { ...detail, chars: invite.length, agent: (req.headers.get('user-agent') ?? '').slice(0, 200) } })
+      .then(() => undefined, () => undefined);
+  if (we) { await log('error', { error: we.message.slice(0, 300) }); return reply(500, { error: 'Could not check the invite code. Try again.' }); }
+  if (!w) { await log('not valid', {}); return reply(400, { error: 'That invite code is not valid' }); }
+  await log('ok', {});
   return reply(200, { ok: true });
 });

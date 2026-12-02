@@ -402,6 +402,18 @@ with sync_playwright() as p:
     assert sql("select (chars > 0) || ' ' || (select count(*) from consultant_reports) from consultant_traces") == 'true 1'
     assert 'Tarang' not in json.dumps(tr) and 'x-api-key' not in json.dumps(tr).lower()
 
+    print('the logs (migration 0051): the player\'s decisions, join attempts, a crash the app reports')
+    uid = sql(f"select id from auth.users where email = '{EMAIL}'")
+    assert int(sql(f"select count(*) from activity_log where user_id = '{uid}' and api_role = 'authenticated' and action = 'public.found_airline'")) >= 1
+    assert int(sql(f"select count(*) from activity_log where user_id = '{uid}' and action = 'public.set_strategy' and changes->'strategy'->>1 = 'fill'")) >= 1
+    assert int(sql("select count(*) from app_events where kind = 'join' and message = 'ok'")) >= 1
+    assert sql(f"select count(*) from app_events where args::text like '%{CODE}%' or detail::text like '%{CODE}%' or message like '%{CODE}%'") == '0'
+    mark = len(errors)
+    page.evaluate("setTimeout(() => { throw new Error('e2e crash check') })")
+    page.wait_for_timeout(1500)
+    errors[mark:] = [e for e in errors[mark:] if 'e2e crash check' not in e]
+    assert sql(f"select count(*) from app_events where kind = 'crash' and message like '%e2e crash check%' and user_id = '{uid}' and detail->>'build' <> ''") == '1'
+
     if not os.environ.get('SKIP_TEARDOWN'):   # keeps a flying airline for screenshots
         print('take VT-AAA off its route, end its wet lease, close the route')
         go(page, '/network'); page.locator('.list .item.link').first.click()

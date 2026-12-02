@@ -37,6 +37,6 @@ echo "Applied. Live settings now:"
 curl -sS "https://api.supabase.com/v1/projects/$REF/config/auth" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
   | jq '{site_url, disable_signup, external_email_enabled, mailer_autoconfirm, mailer_otp_length, mailer_otp_exp,
          password_min_length, rate_limit_email_sent, smtp_host, smtp_port, smtp_user, smtp_admin_email, smtp_sender_name,
-         mailer_subjects_confirmation, mailer_subjects_recovery,
+         mailer_subjects_confirmation, mailer_subjects_recovery, audit_log_disable_postgres,
          confirmation_has_code: (.mailer_templates_confirmation_content | tostring | contains(".Token")),
          recovery_has_code: (.mailer_templates_recovery_content | tostring | contains(".Token"))}'
