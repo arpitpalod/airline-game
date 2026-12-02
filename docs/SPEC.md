@@ -1186,6 +1186,8 @@ All delays in the game come from the airline's own scheduling and strategies, so
 
 **Where it shows.** Money: Delays and missed connections, a cost line of its own (inside Other in the totals, `airline_daily.c_delay`, and out of cash the same day as a transaction). Route page: Delays, last 4 weeks (late flights, over 3 hours late, missed connections, the cost; `route_daily.delay_inr` inside the route's costs). Ops, Operating style: Delays a week for each style, scaled from the last 4 weeks by each style's on-time (`ops_preview.styles[].delay_week`, `game.delay_scale`). Home: where brand is heading and about how long it takes. The consultant gets the same figures.
 
+**Migration 0048** (2 Dec 2026): the smoothed target starts at the airline's brand, not at its first day's target. A rolled-back live day in Test World showed why: on a day with a grounding a small airline's day target can be far below zero, and starting the smoothed target there made brand fall at 4% a day for about two weeks for no lasting reason. Every airline's target was set back to its brand once.
+
 **Season runs** (seed 0.42, 18 simulated players, India; year 1 unless said). Delays cost about 0.3% of revenue at about 91% on-time (9% of flights late, 0.44% over 3 hours, 0.07% of passengers miss a connection): India pays no cash for a delay, so the bill is meals, the occasional refund, crew overtime and the Rs 10,000 for missed connections. On their own they leave margins where they were (players -24.2% against -24.9% before 0047). The brand speeds decide the rest:
 
 | Rules | Players' brand | Players' margin | Computer-run margin |
