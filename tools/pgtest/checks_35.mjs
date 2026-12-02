@@ -23,6 +23,16 @@ export async function checks35(t) {
   const rts = await one(`select public.consultant_data($1, 'routes')`, [rep]);
   ok('the routes look-up gives each route its load (passengers over seats), not 0', rts.length > 0 && rts.every((r) => r.seats_28d > 0
     && Math.abs(r.load_factor_28d - r.passengers_28d / r.seats_28d) < 0.0006 && r.load_factor_28d > 0), rts.map((r) => r.load_factor_28d).join(' '));
+  const vs = ov.cost_per_seat_km_vs_industry ?? {};
+  // a wet-leased aircraft's crew and maintenance are in its rent (the lessor pays them), so those lines can be 0
+  ok('costs against the industry carry the airline\'s own figure beside the median', Object.keys(vs).length === 7
+    && Object.values(vs).every((x) => x.yours != null && x.yours >= 0 && x.industry_median > 0) && vs.fuel.yours > 0
+    && Math.abs(Object.values(vs).reduce((s, x) => s + x.yours, 0) - m.cask) < 0.3 * m.cask,
+    Object.entries(vs).map(([k, x]) => `${k} ${x.yours}/${x.industry_median}`).join(', '));
+  ok('a lasting change shows no end week', (ov.shocks_now ?? []).every((x) => x.until_week === null || x.until_week >= 2), JSON.stringify(ov.shocks_now ?? []).slice(0, 120));
+  ok('flights come as whole numbers', Number.isInteger(m.flights));
+  const rw = await one(`select public.consultant_data($1, 'route_weeks', jsonb_build_object('route_id', $2::text))`, [rep, rts[0].route_id]);
+  ok('route weeks count the overbooked apart from travellers on cut flights', Array.isArray(rw) && rw.every((x) => 'on_cancelled_flights' in x && 'denied_boarding' in x));
   ok('and ASK and RPK by quarter', (ov.quarters ?? []).some((x) => x.quarter === 2 && x.ask > 0 && x.rpk > 0));
   const pb = (await q(`select version, body from public.consultant_playbook where active order by version desc limit 1`))[0];
   ok('playbook version 3 names the measures and the delay rules', pb.version === 3 && pb.body.includes('## 8. The airline measures') && pb.body.includes('## 9. Delays and brand'),

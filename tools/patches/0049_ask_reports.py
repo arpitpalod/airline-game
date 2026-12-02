@@ -5,7 +5,10 @@ HEAD = r"""-- Migration 0049: ASK and RPK in the quarterly reports, and the cons
 -- game.day_quarter and filled in for every quarter already reported from airline_daily. The consultant's look-up adds
 -- RPK, RASK, CASK, CASK ex-fuel and yield for the last 28 days and ASK and RPK by quarter; playbook version 3 names the
 -- measures and explains 0047's delay costs, missed connections and brand speeds. Fixed: the routes look-up gave every route
--- a load factor of 0 (whole numbers divided; the consultant's report of 30 Nov 2026 noticed and worked around it).
+-- a load factor of 0 (whole numbers divided; the consultant's report of 30 Nov 2026 noticed and worked around it). Also fixed:
+-- the cost per seat-km against the industry gave only the industry's figure (the airline's own is now beside it); the route's
+-- weeks called every traveller who did not fly 'denied boarding' (now the overbooked only, with those on cut flights apart);
+-- a lasting change (new duty rules, an airport opening) showed until week 1.
 
 alter table public.quarterly_reports add column if not exists ask numeric,   -- seats x km flown in the quarter
   add column if not exists rpk numeric;                                       -- passengers x km flown in the quarter
@@ -46,6 +49,27 @@ PATCHES = [
          s.ask, s.rpk   -- 0049"""),
     ]),
     ('public.consultant_data', [
+        ("""      'cost_per_seat_km_vs_industry', (select jsonb_object_agg(b.line, jsonb_build_object('industry_median', round(b.median_inr_ask, 3)))
+        from public.cost_benchmarks b where b.world_id = w.id and b.week = (select max(week) from public.cost_benchmarks where world_id = w.id)),""",
+         """      -- 0049: the airline's own figure beside the industry's (it had only the industry's), over the benchmark's days
+      'cost_per_seat_km_vs_industry', (select jsonb_object_agg(b.line, jsonb_build_object('industry_median', round(b.median_inr_ask, 3), 'yours', round(y.v, 3)))
+        from public.cost_benchmarks b
+        left join (select x.line, x.v / nullif(p.ask, 0) as v
+                     from (select sum(ask) as ask, sum(c_fuel) as fuel, sum(c_rent + c_depr + c_insurance) as aircraft, sum(c_maint) as maint,
+                                  sum(c_crew) as crew, sum(c_airport + c_slots) as airports, sum(c_dist + c_marketing) as sales, sum(c_overhead) as office
+                             from public.airline_daily where airline_id = v_a and game_day > v_d - game.param('benchmark_days')) p
+                    cross join lateral (values ('fuel', p.fuel), ('aircraft', p.aircraft), ('maintenance', p.maint), ('crew', p.crew),
+                                               ('airports', p.airports), ('sales', p.sales), ('office', p.office)) x(line, v)) y on y.line = b.line
+       where b.world_id = w.id and b.week = (select max(week) from public.cost_benchmarks where world_id = w.id)),"""),
+        ("""      'flights', sum(flights), 'cancelled', sum(cancelled), 'groundings', sum(groundings),""",
+         """      'flights', round(sum(flights)), 'cancelled', round(sum(cancelled), 1), 'groundings', sum(groundings),   -- 0049: rounded"""),
+        ("""      'denied_boarding', denied, 'way_of_selling', strategy) order by week)""",
+         """      -- 0049: denied boarding is the overbooked travellers (compensated); travellers on flights cut are counted apart
+                                        'denied_boarding', comp, 'on_cancelled_flights', round(greatest(0, coalesce(denied, 0) - coalesce(comp, 0))),
+                                        'way_of_selling', strategy) order by week)"""),
+        ("""      'shocks_now', (select jsonb_agg(jsonb_build_object('kind', e.kind, 'until_week', game.week_of(e.ends_day), 'details', e.payload))""",
+         """      'shocks_now', (select jsonb_agg(jsonb_build_object('kind', e.kind, 'until_week', case when e.ends_day is not null then game.week_of(e.ends_day) end,   -- 0049: none for a lasting change
+                                                         'details', e.payload))"""),
         ("""          'passengers', sum(pax), 'load_factor', round(sum(rpk) / nullif(sum(ask), 0), 3),""",
          """          'passengers', sum(pax), 'load_factor', round(sum(rpk) / nullif(sum(ask), 0), 3),
           -- 0049: the airline measures, per seat-km and passenger-km

@@ -4,7 +4,10 @@
 -- game.day_quarter and filled in for every quarter already reported from airline_daily. The consultant's look-up adds
 -- RPK, RASK, CASK, CASK ex-fuel and yield for the last 28 days and ASK and RPK by quarter; playbook version 3 names the
 -- measures and explains 0047's delay costs, missed connections and brand speeds. Fixed: the routes look-up gave every route
--- a load factor of 0 (whole numbers divided; the consultant's report of 30 Nov 2026 noticed and worked around it).
+-- a load factor of 0 (whole numbers divided; the consultant's report of 30 Nov 2026 noticed and worked around it). Also fixed:
+-- the cost per seat-km against the industry gave only the industry's figure (the airline's own is now beside it); the route's
+-- weeks called every traveller who did not fly 'denied boarding' (now the overbooked only, with those on cut flights apart);
+-- a lasting change (new duty rules, an airport opening) showed until week 1.
 
 alter table public.quarterly_reports add column if not exists ask numeric,   -- seats x km flown in the quarter
   add column if not exists rpk numeric;                                       -- passengers x km flown in the quarter
@@ -175,11 +178,19 @@ begin
           'cask_ex_fuel', round(sum(c_crew + c_maint + c_airport + c_rent + c_slots + c_dist + c_marketing + c_overhead + c_other
                                     + c_depr + c_insurance) / nullif(sum(ask), 0), 3),
           'yield', round(sum(rev_ticket) / nullif(sum(rpk), 0), 3),
-          'flights', sum(flights), 'cancelled', sum(cancelled), 'groundings', sum(groundings),
+          'flights', round(sum(flights)), 'cancelled', round(sum(cancelled), 1), 'groundings', sum(groundings),   -- 0049: rounded
           'currency_effect_inr', round(sum(fx_effect_inr)), 'fuel_hedge_saved_inr', round(sum(hedge_inr)))
         from public.airline_daily where airline_id = v_a and game_day > v_d - 28),
-      'cost_per_seat_km_vs_industry', (select jsonb_object_agg(b.line, jsonb_build_object('industry_median', round(b.median_inr_ask, 3)))
-        from public.cost_benchmarks b where b.world_id = w.id and b.week = (select max(week) from public.cost_benchmarks where world_id = w.id)),
+      -- 0049: the airline's own figure beside the industry's (it had only the industry's), over the benchmark's days
+      'cost_per_seat_km_vs_industry', (select jsonb_object_agg(b.line, jsonb_build_object('industry_median', round(b.median_inr_ask, 3), 'yours', round(y.v, 3)))
+        from public.cost_benchmarks b
+        left join (select x.line, x.v / nullif(p.ask, 0) as v
+                     from (select sum(ask) as ask, sum(c_fuel) as fuel, sum(c_rent + c_depr + c_insurance) as aircraft, sum(c_maint) as maint,
+                                  sum(c_crew) as crew, sum(c_airport + c_slots) as airports, sum(c_dist + c_marketing) as sales, sum(c_overhead) as office
+                             from public.airline_daily where airline_id = v_a and game_day > v_d - game.param('benchmark_days')) p
+                    cross join lateral (values ('fuel', p.fuel), ('aircraft', p.aircraft), ('maintenance', p.maint), ('crew', p.crew),
+                                               ('airports', p.airports), ('sales', p.sales), ('office', p.office)) x(line, v)) y on y.line = b.line
+       where b.world_id = w.id and b.week = (select max(week) from public.cost_benchmarks where world_id = w.id)),
       'ask_last_28_days', (select sum(ask) from public.airline_daily where airline_id = v_a and game_day > v_d - 28),
       'quarters', (select jsonb_agg(jsonb_build_object('quarter', q.quarter, 'revenue', round(q.revenue), 'operating_profit', round(q.op_profit),
                                                        'tax', round(q.tax_inr), 'load_factor', q.load_factor, 'rank', q.rank,
@@ -189,7 +200,8 @@ begin
                                                'maintenance', o.maint_plan, 'operating_style', o.op_style)
         from public.airline_ops o where o.airline_id = v_a),
       'fleet', (select jsonb_object_agg(s, n) from (select status s, count(*) n from public.aircraft where airline_id = v_a group by 1) x),
-      'shocks_now', (select jsonb_agg(jsonb_build_object('kind', e.kind, 'until_week', game.week_of(e.ends_day), 'details', e.payload))
+      'shocks_now', (select jsonb_agg(jsonb_build_object('kind', e.kind, 'until_week', case when e.ends_day is not null then game.week_of(e.ends_day) end,   -- 0049: none for a lasting change
+                                                         'details', e.payload))
         from public.events e where e.world_id = w.id and e.starts_day <= v_d + 1 and coalesce(e.ends_day, v_d + 1) >= v_d + 1),
       'rupee_per_dollar', round(w.fx_inr_usd, 2), 'fuel_inr_kg', round(w.fuel_inr_kg, 1),
       'market_hints', game.gem_hints(w.id, v_a, game.week_of(v_d + 1)))   -- 0041: rumours of gems
@@ -234,7 +246,9 @@ begin
                                         'seats_economy', seats_e, 'seats_business', seats_b, 'sold_economy', bk_be + bk_l + bk_u,
                                         'sold_business', bk_b, 'economy_fare_now', price_e, 'business_fare_now', price_b,
                                         'flown_economy', flown_e, 'flown_business', flown_b, 'turned_away', spill,
-                                        'denied_boarding', denied, 'way_of_selling', strategy) order by week)
+                                        -- 0049: denied boarding is the overbooked travellers (compensated); travellers on flights cut are counted apart
+                                        'denied_boarding', comp, 'on_cancelled_flights', round(greatest(0, coalesce(denied, 0) - coalesce(comp, 0))),
+                                        'way_of_selling', strategy) order by week)
       into v_out from public.route_weeks
      where route_id = v_route and week between game.week_of(v_d + 1) - 6 and game.week_of(v_d + 1) + 8;
 
