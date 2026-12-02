@@ -1213,7 +1213,7 @@ Owner's decision: log everything that helps trace a problem later, and the compu
 
 **The scheduler's runs (`engine_runs`).** One row per world each time `game.tick` plays days: from and to day, each day's milliseconds, and on an error the message, SQL state and call stack where it happened (until now only the message).
 
-**Sign-ins.** The auth settings turn on Supabase's own sign-in log in the database (`audit_log_disable_postgres` false, `auth.audit_log_entries`: sign-ups, sign-ins, password resets, token refreshes).
+**Sign-ins.** The auth settings turn on Supabase's own sign-in log in the database (`audit_log_disable_postgres` false, `auth.audit_log_entries`: sign-ups, sign-ins, password resets, token refreshes). Live result (2 Dec 2026): the Management API accepted the setting but kept it on true, so sign-ins are still only in Supabase's 1-day logs; it can be switched in the dashboard (Authentication, Audit Logs).
 
 **Kept.** 90 days (`log_keep_days`, G) for the three logs, 30 days (`log_cron_keep_days`) for the scheduler's minutes; `game.prune_logs` runs from `game.tick` once an hour. Admins read the logs; players read none, and nobody writes them directly. Consultant traces (0050) go with their reports.
 
