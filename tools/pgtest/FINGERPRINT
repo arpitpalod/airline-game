@@ -2,5 +2,7 @@
 # A behaviour-preserving change must print these. A change of rules records the new ones here, with the migration.
 # Through migration 0046 (0043 to 0046 kept it):
 # fingerprint weeks 0fda363c6eb690412bffbbc2c8265df3 (4778) days 1d05f4b0c8691b87b71e5a0a5141faec (4800)
-# From migration 0047 (delays, missed connections, brand speeds):
-fingerprint weeks 2325fc89a2a04a595b3e570e75f5f868 (4691) days c0bf978bcd4d35459c971b8f48c09dec (4800)
+# Migration 0047 (delays, missed connections, brand speeds):
+# fingerprint weeks 2325fc89a2a04a595b3e570e75f5f868 (4691) days c0bf978bcd4d35459c971b8f48c09dec (4800)
+# From migration 0048 (the brand target starts at the brand):
+fingerprint weeks 7730cf19da86a40838167795ed5d89d9 (4720) days b263823d4b47d4515ecacc998ca92016 (4800)
