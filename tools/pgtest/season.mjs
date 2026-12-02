@@ -46,6 +46,12 @@ for (const [k, v] of Object.entries(JSON.parse(arg('--params', '{}')))) await q(
 // --rseed 0.42: the database's random numbers start from a fixed seed, so a run can be repeated exactly (the refactor's
 // before/after test); --fingerprint prints one hash of every flight week's bookings and takings and every airline-day's
 // figures, then stops
+// --rm v1 runs the first RM engine (0052 kept it for the older checks): one fare per flight week, 26 weeks on sale
+if (arg('--rm', 'v2') === 'v1') {
+  await q(`update public.worlds set rm = 'v1'`);
+  await q(`alter table public.worlds alter column rm set default 'v1'`);
+  await q(`update public.game_params set num = 26 where key = 'sale_weeks'`);
+}
 const RSEED = arg('--rseed', null);
 if (RSEED !== null) {
   await q(`select setseed($1)`, [Number(RSEED)]);
@@ -241,6 +247,17 @@ for (let d = 1; d <= DAYS; d++) {
         from public.airlines al join public.airline_daily d on d.airline_id = al.id and d.game_day > $2 - 364
        where al.world_id = $1 group by 1 order by 1`, [W, d]));
     } catch (e) { /* before 0047 */ }
+    // 0052: revenue management, flown weeks of the year: load, fare against the reference, spill, spoil, bumped, Flexi
+    console.table(await q(`select case when al.is_ai then 'computer-run' else 'players' end who, count(*)::int weeks,
+        round(100 * sum(x.flown_e + x.flown_b) / nullif(sum(x.seats_e + x.seats_b), 0), 1) lf,
+        round(sum(x.rev_flown_e) / nullif(sum(x.flown_e), 0) / nullif(sum(m.ref_fare * x.flown_e) / nullif(sum(x.flown_e), 0), 0), 2) fare_ref,
+        round(100 * sum(x.spill) / nullif(sum(x.seats_e + x.seats_b), 0), 1) spill_pct,
+        round(100 * sum(greatest(0, x.seats_e + x.seats_b - x.flown_e - x.flown_b)) / nullif(sum(x.seats_e + x.seats_b), 0), 1) spoil_pct,
+        round(1000 * sum(coalesce(x.comp, 0)) / nullif(sum(x.flown_e + x.flown_b), 0), 2) bumped_per_k,
+        round(100 * sum(coalesce(x.bk_f, 0)) / nullif(sum(x.bk_be + x.bk_l + x.bk_u), 0), 1) flexi_pct
+      from public.route_weeks x join public.airlines al on al.id = x.airline_id join public.routes r on r.id = x.route_id
+      join public.markets m on m.a = least(r.origin, r.dest) and m.b = greatest(r.origin, r.dest)
+     where x.world_id = $1 and x.flown_e is not null and x.seats_e > 0 and x.week > ($2 - 364) / 7 group by 1 order by 1`, [W, d]));
     const ev = await q(`select starts_day from public.events where world_id = $1 and kind = 'duty_rules'`, [W]);
     if (ev.length) console.log('duty-time rules tightened from day', ev[0].starts_day);
   }

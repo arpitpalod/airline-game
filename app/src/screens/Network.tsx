@@ -12,6 +12,7 @@ import { useAction } from '../components/toast';
 import { Badge, Bar, Button, Empty, Field, Icon, Loading, PageHeader, Seg, Sheet } from '../components/ui';
 import { HubStudyCard, StudyCard } from '../components/Study';
 import { CashButton, ShortNote, useShort } from '../components/Cash';
+import { NetworkRm } from '../components/Rm';
 
 export function Network() {
   const { ref, world, airline } = useGame();
@@ -86,6 +87,7 @@ export function Network() {
               </div>
             )}
           </div>
+          {world.selling && world.rm === 'v2' && <NetworkRm />}
           <div className="card">
             <div className="card-title"><h2>Bases</h2></div>
             <div className="row wrap">

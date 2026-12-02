@@ -4,5 +4,7 @@
 # fingerprint weeks 0fda363c6eb690412bffbbc2c8265df3 (4778) days 1d05f4b0c8691b87b71e5a0a5141faec (4800)
 # Migration 0047 (delays, missed connections, brand speeds):
 # fingerprint weeks 2325fc89a2a04a595b3e570e75f5f868 (4691) days c0bf978bcd4d35459c971b8f48c09dec (4800)
-# From migration 0048 (the brand target starts at the brand):
-fingerprint weeks 7730cf19da86a40838167795ed5d89d9 (4720) days b263823d4b47d4515ecacc998ca92016 (4800)
+# From migration 0048 (the brand target starts at the brand); from 0052 the same with --rm v1 (the first RM engine):
+# fingerprint weeks 7730cf19da86a40838167795ed5d89d9 (4720) days b263823d4b47d4515ecacc998ca92016 (4800)
+# From migration 0052 (the second RM engine, 52 weeks on sale; about 15 minutes):
+fingerprint weeks c465cb527032092e3ce091819e2be076 (10444) days 0b432c87eb9e2f65eb69f8808679ae1e (4800)

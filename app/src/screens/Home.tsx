@@ -15,6 +15,7 @@ import { MoreMenu } from '../components/home/MoreMenu';
 import { GettingStarted } from '../components/home/GettingStarted';
 import { GetReady, ReadyCard } from '../components/home/Ready';
 import { ComingUp } from '../components/home/ComingUp';
+import { RmAlerts } from '../components/Rm';
 
 interface Alert { key: string; tone: 'warn' | 'info' | 'bad'; title: string; body: ReactNode; to?: string; action?: { label: string; run: () => void; busy?: boolean } }
 
@@ -213,6 +214,7 @@ export function Home() {
               </div>
             ))}
           </section>
+          {world.selling && world.rm === 'v2' && <RmAlerts />}
         </div>
 
         <div className="stack-lg">

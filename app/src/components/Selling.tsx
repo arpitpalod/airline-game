@@ -11,6 +11,7 @@ import type { MarketMove, PosKey, PosOption, Route, RouteWeek, StrategyKey } fro
 import { useAction } from './toast';
 import { Badge, Button, Loading, Seg } from './ui';
 import { Choices } from './Choices';
+import { RouteRm } from './Rm';
 
 const sold = (w: RouteWeek) => w.bk_be + w.bk_l + w.bk_u + w.bk_b;
 const seats = (w: RouteWeek) => w.seats_e + w.seats_b;
@@ -79,7 +80,7 @@ export function StrategyCard({ route }: { route: Route }) {
       {!strategies.data || !plans.data ? <Loading h={80} /> : (
         <Choices label="How this route sells" items={strategies.data.map((s) => ({ key: s.key, name: s.name, blurb: s.blurb }))} now={now} pick={chosen ?? undefined} onPick={(k) => setPick(k as StrategyKey)} />
       )}
-      {expect && strategies.data && (
+      {world.rm !== 'v2' && expect && strategies.data && (
         <div className="stack" style={{ gap: 4 }}>
           <div className="tiny muted">Expect on this route, for one flight week each way</div>
           <table className="table expect">
@@ -136,7 +137,12 @@ export function StrategyCard({ route }: { route: Route }) {
           <span>for 12 weeks ahead</span><span>{at(12) != null ? inr(at(12)!) : '–'}</span>
         </div>
       )}
-      <p className="tiny muted">A change of strategy applies when the next week's selling starts: from then every flight still on sale is priced the new way. Tickets already sold keep their price. Fares move every week with how the flights sell and how close they are, and seats are sold a little beyond the cabin to cover passengers who do not turn up.</p>
+      {world.rm === 'v2' ? (
+        <p className="tiny muted">A change applies when the next week's selling starts, to every flight week still on sale. Tickets already sold keep their price. Each flight week sells a slice of seats at each fare: as seats go faster than the travellers still to come would need, the fare steps up, and when they go slower it steps down, every day. Saver closes near departure; Flexi sells to the end.</p>
+      ) : (
+        <p className="tiny muted">A change of strategy applies when the next week's selling starts: from then every flight still on sale is priced the new way. Tickets already sold keep their price. Fares move every week with how the flights sell and how close they are, and seats are sold a little beyond the cabin to cover passengers who do not turn up.</p>
+      )}
+      {world.rm === 'v2' && <RouteRm route={route} />}
       {booked > 0 && (
         <p className="tiny muted">On this route lately: {pct(noShows / booked, 1)} of bookings did not turn up{bumped >= 0.5 ? `; ${num(Math.round(2 * bumped))} could not board an overbooked flight and were compensated` : ''}{cut >= 0.5 ? `; ${num(Math.round(2 * cut))} were on flights you cut and were refunded` : ''}.</p>
       )}
