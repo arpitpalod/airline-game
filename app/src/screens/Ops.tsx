@@ -170,7 +170,7 @@ export function Ops() {
       <div className="split">
         <div className="stack-lg">
           <div className="card stack">
-            <div className="card-title" style={{ marginBottom: 0 }}><h2>Cost per seat-km</h2><span className="small muted">last 4 weeks</span></div>
+            <div className="card-title" style={{ marginBottom: 0 }}><h2>CASK</h2><span className="small muted">cost per seat-km, last 4 weeks</span></div>
             {daily.isLoading ? <Loading h={120} /> : total == null ? (
               <p className="small muted">No flights yet. Once you fly, each cost line shows here against the industry.</p>
             ) : (
@@ -179,6 +179,12 @@ export function Ops() {
                   <div><div className="tiny muted">You</div><div className="kpi-s" style={{ fontSize: 24 }}>{unit(total, 2)}</div></div>
                   {indTotal != null && <div><div className="tiny muted">Industry median</div><div className="kpi-s muted" style={{ fontSize: 24 }}>{unit(indTotal, 2)}</div></div>}
                   {indTotal != null && <span className={`small strong ${total > indTotal ? 'bad-ink' : 'good'}`}>{pct(Math.abs(total / indTotal - 1))} {total > indTotal ? 'above' : 'below'}</span>}
+                </div>
+                {/* 0049: CASK ex-fuel, the costs an airline controls */}
+                <div className="row" style={{ gap: 20, alignItems: 'baseline' }}>
+                  <div><div className="tiny muted">CASK ex-fuel</div><div className="strong num">{unit(total - (mine.fuel ?? 0), 2)}</div></div>
+                  {indTotal != null && <div><div className="tiny muted">Industry</div><div className="strong num muted">{unit(indTotal - (ind.fuel ?? 0), 2)}</div></div>}
+                  <span className="tiny muted grow">Without fuel: the costs you control.</span>
                 </div>
                 <div className="cost-bars" aria-label="Cost per seat-km by line, you against the industry">
                   <span className="tiny muted">You</span>

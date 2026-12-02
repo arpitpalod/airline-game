@@ -38,7 +38,9 @@ export function StrategyCard({ route }: { route: Route }) {
   const flown = (weeks.data ?? []).filter((w) => w.flown_e != null);
   const booked = flown.reduce((s, w) => s + sold(w), 0);
   const noShows = flown.reduce((s, w) => s + (w.noshow ?? 0), 0);
-  const denied = flown.reduce((s, w) => s + (w.denied ?? 0), 0);
+  // 0049: denied counts every traveller sold who did not fly; comp only those bumped by overbooking (the rest were on flights cut)
+  const bumped = flown.reduce((s, w) => s + (w.comp ?? 0), 0);
+  const cut = flown.reduce((s, w) => s + Math.max(0, (w.denied ?? 0) - (w.comp ?? 0)), 0);
   // what each way of selling would do on this route now: one practice flight week against today's rivals
   const m = markets.data?.[pairKey(route.origin, route.dest)];
   const expect = useMemo(() => {
@@ -136,7 +138,7 @@ export function StrategyCard({ route }: { route: Route }) {
       )}
       <p className="tiny muted">A change of strategy applies when the next week's selling starts: from then every flight still on sale is priced the new way. Tickets already sold keep their price. Fares move every week with how the flights sell and how close they are, and seats are sold a little beyond the cabin to cover passengers who do not turn up.</p>
       {booked > 0 && (
-        <p className="tiny muted">On this route lately: {pct(noShows / booked, 1)} of bookings did not turn up{denied >= 0.5 ? `; ${num(Math.round(2 * denied))} could not board and were compensated or refunded` : ''}.</p>
+        <p className="tiny muted">On this route lately: {pct(noShows / booked, 1)} of bookings did not turn up{bumped >= 0.5 ? `; ${num(Math.round(2 * bumped))} could not board an overbooked flight and were compensated` : ''}{cut >= 0.5 ? `; ${num(Math.round(2 * cut))} were on flights you cut and were refunded` : ''}.</p>
       )}
       {/* refactor, merge D: the route's pricing strategy, where it sells and network selling in one card */}
       <NetworkCard route={route} flat />

@@ -129,6 +129,7 @@ export interface Quarterly {
   airline_id: string; quarter: number; revenue: number; op_profit: number; net_profit: number; pax: number;
   load_factor: number | null; rask: number | null; cask: number | null; otp: number | null; brand: number | null;
   net_worth: number | null; score: number | null; rank: number | null;
+  ask?: number | null; rpk?: number | null;   // 0049: seats x km and passengers x km flown in the quarter
 }
 
 export interface News { id: number; world_id: string; game_day: number; airline_id: string | null; kind: string; body: string; private: boolean }
