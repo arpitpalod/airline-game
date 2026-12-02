@@ -4,7 +4,8 @@ HEAD = r"""-- Migration 0049: ASK and RPK in the quarterly reports, and the cons
 -- No rule changes. quarterly_reports gains ask and rpk (public, as airlines publish capacity and traffic), written by
 -- game.day_quarter and filled in for every quarter already reported from airline_daily. The consultant's look-up adds
 -- RPK, RASK, CASK, CASK ex-fuel and yield for the last 28 days and ASK and RPK by quarter; playbook version 3 names the
--- measures and explains 0047's delay costs, missed connections and brand speeds.
+-- measures and explains 0047's delay costs, missed connections and brand speeds. Fixed: the routes look-up gave every route
+-- a load factor of 0 (whole numbers divided; the consultant's report of 30 Nov 2026 noticed and worked around it).
 
 alter table public.quarterly_reports add column if not exists ask numeric,   -- seats x km flown in the quarter
   add column if not exists rpk numeric;                                       -- passengers x km flown in the quarter
@@ -55,6 +56,8 @@ PATCHES = [
           'cask_ex_fuel', round(sum(c_crew + c_maint + c_airport + c_rent + c_slots + c_dist + c_marketing + c_overhead + c_other
                                     + c_depr + c_insurance) / nullif(sum(ask), 0), 3),
           'yield', round(sum(rev_ticket) / nullif(sum(rpk), 0), 3),"""),
+        ("""        'seats_28d', d.seats, 'passengers_28d', d.pax, 'load_factor_28d', round(d.pax / nullif(d.seats, 0), 3),""",
+         """        'seats_28d', d.seats, 'passengers_28d', d.pax, 'load_factor_28d', round(d.pax::numeric / nullif(d.seats, 0), 3),   -- 0049: was whole-number division (always 0)"""),
         ("""                                                       'tax', round(q.tax_inr), 'load_factor', q.load_factor, 'rank', q.rank) order by q.quarter desc)""",
          """                                                       'tax', round(q.tax_inr), 'load_factor', q.load_factor, 'rank', q.rank,
                                                        'ask', round(q.ask), 'rpk', round(q.rpk)) order by q.quarter desc)   -- 0049"""),

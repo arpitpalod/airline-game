@@ -20,6 +20,9 @@ export async function checks35(t) {
   const m = ov.last_28_days;
   ok('the consultant reads ASK, RPK, RASK, CASK, CASK ex-fuel and yield', m && m.ask > 0 && m.rpk > 0 && m.rask > 0 && m.cask > m.cask_ex_fuel && m.yield > 0
     && Math.abs(m.rpk / m.ask - m.load_factor) < 0.002, m ? `RASK ${m.rask} CASK ${m.cask} ex-fuel ${m.cask_ex_fuel} yield ${m.yield}` : 'none');
+  const rts = await one(`select public.consultant_data($1, 'routes')`, [rep]);
+  ok('the routes look-up gives each route its load (passengers over seats), not 0', rts.length > 0 && rts.every((r) => r.seats_28d > 0
+    && Math.abs(r.load_factor_28d - r.passengers_28d / r.seats_28d) < 0.0006 && r.load_factor_28d > 0), rts.map((r) => r.load_factor_28d).join(' '));
   ok('and ASK and RPK by quarter', (ov.quarters ?? []).some((x) => x.quarter === 2 && x.ask > 0 && x.rpk > 0));
   const pb = (await q(`select version, body from public.consultant_playbook where active order by version desc limit 1`))[0];
   ok('playbook version 3 names the measures and the delay rules', pb.version === 3 && pb.body.includes('## 8. The airline measures') && pb.body.includes('## 9. Delays and brand'),

@@ -3,7 +3,8 @@
 -- No rule changes. quarterly_reports gains ask and rpk (public, as airlines publish capacity and traffic), written by
 -- game.day_quarter and filled in for every quarter already reported from airline_daily. The consultant's look-up adds
 -- RPK, RASK, CASK, CASK ex-fuel and yield for the last 28 days and ASK and RPK by quarter; playbook version 3 names the
--- measures and explains 0047's delay costs, missed connections and brand speeds.
+-- measures and explains 0047's delay costs, missed connections and brand speeds. Fixed: the routes look-up gave every route
+-- a load factor of 0 (whole numbers divided; the consultant's report of 30 Nov 2026 noticed and worked around it).
 
 alter table public.quarterly_reports add column if not exists ask numeric,   -- seats x km flown in the quarter
   add column if not exists rpk numeric;                                       -- passengers x km flown in the quarter
@@ -203,7 +204,7 @@ begin
         'way_of_selling', pl.strategy, 'sells_where', pl.sell_where,
         'round_trips_a_week', (select coalesce(sum(weekly_trips), 0) from public.rotations where route_id = rt.id),
         'aircraft', (select count(*) from public.rotations where route_id = rt.id),
-        'seats_28d', d.seats, 'passengers_28d', d.pax, 'load_factor_28d', round(d.pax / nullif(d.seats, 0), 3),
+        'seats_28d', d.seats, 'passengers_28d', d.pax, 'load_factor_28d', round(d.pax::numeric / nullif(d.seats, 0), 3),   -- 0049: was whole-number division (always 0)
         'turned_away_28d', d.spill, 'revenue_28d', round(d.rev), 'flying_cost_28d', round(d.var), 'aircraft_cost_28d', round(d.ac),
         'operating_result_28d', round(coalesce(d.rev, 0) - coalesce(d.var, 0) - coalesce(d.ac, 0)),
         'average_fare', round(d.rev / nullif(d.pax, 0)),
