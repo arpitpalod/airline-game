@@ -12,6 +12,7 @@ import { LastFlights, MarketMoves, RouteAudit, SeatsOnSale, StrategyCard } from 
 import { useAction } from '../components/toast';
 import { useCutGuard } from '../components/CutCheck';
 import { Badge, Button, Empty, Kpi, Loading, PageHeader, Sheet, Stepper } from '../components/ui';
+import type { RouteDaily } from '../lib/types';
 
 export function RouteDetail() {
   const { id } = useParams();
@@ -89,6 +90,7 @@ export function RouteDetail() {
             <div className="card-title"><h2>How full, last 4 weeks</h2></div>
             <LoadChart points={series} />
           </div>
+          <DelaysCard rows={(rd.data ?? []).filter((x) => x.route_id === route.id && x.game_day > world.game_day - 28)} />
           <div className="card flush">
             <div className="card-title" style={{ padding: '14px 16px 0' }}><h2>Competition</h2><span className="small muted">public fares and schedules</span></div>
             {world.selling && <MarketMoves route={route} airlines={comp.filter((x) => x.weekly > 0).length} />}
@@ -369,6 +371,30 @@ function SeatsAbroad({ a, b }: { a: string; b: string }) {
         <span>Free</span><span className={free === 0 ? 'bad' : ''}>{num(free)}</span>
       </div>
       <p className="tiny muted">India agrees a weekly limit with {r.name}; this world's share grows with its places. Foreign airlines fly their own seats on top and carry the travellers this world's airlines cannot seat. Free seats go to whoever puts an aircraft on them first; seats you stop flying go back at once.</p>
+    </div>
+  );
+}
+
+/** 0047: what running late cost on this route, last 4 weeks: late flights, the long ones, missed connections and the bill. */
+function DelaysCard({ rows }: { rows: RouteDaily[] }) {
+  const s = rows.reduce((a, x) => ({
+    fl: a.fl + Number(x.flights), late: a.late + Number(x.late_flights ?? 0), long: a.long + Number(x.long_delays ?? 0),
+    missed: a.missed + Number(x.missed_cx ?? 0), cost: a.cost + Number(x.delay_inr ?? 0), pax: a.pax + Number(x.pax_econ) + Number(x.pax_biz),
+  }), { fl: 0, late: 0, long: 0, missed: 0, cost: 0, pax: 0 });
+  if (s.fl === 0) return null;
+  const cell = (label: string, value: string, note: string) => (
+    <div><div className="tiny muted">{label}</div><div className="num strong">{value}</div><div className="tiny muted">{note}</div></div>
+  );
+  return (
+    <div className="card stack" style={{ gap: 8 }}>
+      <div className="card-title"><h2>Delays, last 4 weeks</h2><span className="small muted">{inr(s.cost)}</span></div>
+      <div className="grid4-d">
+        {cell('Late flights', num(s.late), `${pct(s.late / s.fl)} of ${num(s.fl)} flights`)}
+        {cell('Over 3 hours late', num(s.long, 1), 'meals, refunds, compensation')}
+        {cell('Missed connections', num(s.missed), 'travellers who waited for the next flight')}
+        {cell('Cost', inr(s.cost), s.pax ? `${inr(s.cost / s.pax)} a passenger` : '')}
+      </div>
+      <p className="tiny muted" style={{ margin: 0 }}>Flights run late when aircraft fly close to their whole day, and less with a punctual operating style or a stricter maintenance plan. What a delay costs follows your region's passenger rules; more flights on a route shorten the wait after a missed connection.</p>
     </div>
   );
 }

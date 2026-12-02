@@ -75,7 +75,8 @@ export const COST_LINES: { key: string; label: string; of: (d: AirlineDaily) => 
   { key: 'c_overhead', label: 'Head office and bases', of: (d) => d.c_overhead }, { key: 'c_depr', label: 'Depreciation', of: (d) => d.c_depr },
   { key: 'c_insurance', label: 'Insurance', of: (d) => Number(d.c_insurance ?? 0) },
   { key: 'c_comp', label: 'Compensation for cancelled flights', of: (d) => Number(d.c_comp ?? 0) },
-  { key: 'c_other', label: 'Launches, ferry flights and other', of: (d) => d.c_other - Number(d.c_comp ?? 0) },
+  { key: 'c_delay', label: 'Delays and missed connections', of: (d) => Number(d.c_delay ?? 0) },
+  { key: 'c_other', label: 'Launches, ferry flights and other', of: (d) => d.c_other - Number(d.c_comp ?? 0) - Number(d.c_delay ?? 0) },
 ];
 
 /** Travellers a week each way who want a route (every airline together), and whether the seats offered dwarf them:
@@ -120,4 +121,14 @@ export function aircraftStats(ad: AircraftDaily[], fromDay: number) {
     s.result += d.revenue_inr - d.flying_cost_inr - d.aircraft_cost_inr;
   }
   return out;
+}
+
+/** Where brand is heading and about how long it takes to get within a point (0047: it falls fast and rebuilds slowly). */
+export function brandHeading(brand: number, target: number | null | undefined, param: Record<string, number>) {
+  if (target == null || !isFinite(target)) return null;
+  const t = Math.max(0, Math.min(100, target)), gap = Math.abs(t - brand);
+  if (gap < 1) return { target: t, weeks: 0, up: t > brand };
+  const rate = t > brand ? param.brand_drift_up ?? 0.015 : param.brand_drift_down ?? 0.04;
+  const days = Math.log(gap) / -Math.log(1 - rate);
+  return { target: t, weeks: Math.max(1, Math.round(days / 7)), up: t > brand };
 }

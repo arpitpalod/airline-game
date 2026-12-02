@@ -28,6 +28,7 @@ export interface FounderStatus {
 export interface Airline {
   id: string; world_id: string; user_id: string | null; is_ai: boolean; name: string; code: string;
   livery: { color?: string }; status: 'active' | 'administration' | 'closed'; brand: number; otp: number;
+  brand_target?: number | null;   // 0047: where brand is heading
   marketing_inr_day: number; created_day: number; administrations: number; first_flight_day: number;
   ready_day: number | null;   // When all are ready: the game day this airline was ready to play on from (0027)
 }
@@ -99,6 +100,8 @@ export interface Rotation { aircraft_id: string; route_id: string; weekly_trips:
 export interface RouteDaily {
   route_id: string; game_day: number; airline_id: string; flights: number; seats_econ: number; seats_biz: number;
   pax_econ: number; pax_biz: number; spill: number; revenue_inr: number; var_cost_inr: number; aircraft_cost_inr: number;
+  /** 0047: delays and missed connections (also in var_cost_inr) */
+  delay_inr?: number; late_flights?: number; long_delays?: number; missed_cx?: number;
 }
 export interface AircraftDaily {
   aircraft_id: string; game_day: number; airline_id: string; flights: number; block_h: number; seats: number; pax: number;
@@ -116,6 +119,8 @@ export interface AirlineDaily {
   usd_cost_usd: number; usd_cost_inr: number; usd_hedge_inr: number; fx_effect_inr: number;
   /** 0033: hull insurance, interest earned on cash, tax (on a quarter's last day), compensation for cancellations (also in c_other) */
   c_insurance?: number; i_cash?: number; c_tax?: number; c_comp?: number;
+  /** 0047: delays and missed connections (also in c_other), late flights, flights over 3 hours late, missed connections */
+  c_delay?: number; late_flights?: number; long_delays?: number; missed_cx?: number;
 }
 
 export interface Txn { id: number; airline_id: string; game_day: number; kind: string; amount_inr: number; pnl_inr: number; note: string }
@@ -194,7 +199,8 @@ export interface OpsPreview {
            lock_weeks: number; setup_inr: number; setup_weeks: number }[];
   styles: { key: OpStyle['key']; fuel_kg_week: number; fuel_week: number; other_week: number; trips_week: number; trips_fit: number;
             over: number; otp: number; brand_delta: number;
-            over_list: { aircraft_id: string; reg: string; hours: number; window: number; otp: number }[] }[];   // 0045
+            over_list: { aircraft_id: string; reg: string; hours: number; window: number; otp: number }[];   // 0045
+            delay_week?: number | null }[];   // 0047: delays and missed connections a week at this style's on-time
 }
 
 /** 0037: a home region's currency and the levels the app needs to show money */

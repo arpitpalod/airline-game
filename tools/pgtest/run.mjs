@@ -36,6 +36,7 @@ import { checks29 } from './checks_29.mjs';
 import { checks30 } from './checks_30.mjs';
 import { checks31 } from './checks_31.mjs';
 import { checks32 } from './checks_32.mjs';
+import { checks33 } from './checks_33.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
@@ -124,9 +125,15 @@ const w10Params = (await db.query(`select key, num::float from public.game_param
 for (const [k, v] of Object.entries(W10)) await db.query(`update public.game_params set num = $1 where key = $2`, [v, k]);
 await db.query(`delete from public.world_params where key = any($1)`, [Object.keys(W10).concat(['cash_interest_year', 'tax_rate'])]);
 
+// 0047: the checks written before it run without delay costs and missed connections, and with one brand speed (the
+// old brand_drift); checks_33 puts the 0047 values back.
+const W11 = { delays_on: 0, brand_drift_up: 0.02, brand_drift_down: 0.02, brand_long_k: 0, brand_miss_k: 0, brand_target_smooth: 1 };
+const w11Params = (await db.query(`select key, num::float from public.game_params where key = any($1)`, [Object.keys(W11)])).rows;
+for (const [k, v] of Object.entries(W11)) await db.query(`update public.game_params set num = $1 where key = $2`, [v, k]);
+
 let failed = 0;
 const t = {
-  db, freshTestWorld, weekParams, y1Params, z5Params, w8Params, w9Params, w10Params,
+  db, freshTestWorld, weekParams, y1Params, z5Params, w8Params, w9Params, w10Params, w11Params,
   q: async (s, p) => (await db.query(s, p)).rows,
   one: async (s, p) => Object.values((await db.query(s, p)).rows[0])[0],
   ok(name, cond, detail = '') { if (!cond) failed++; console.log(cond ? '  pass' : '  FAIL', name, detail); },
@@ -172,5 +179,6 @@ await checks28(t);
 await checks29(t);
 await checks31(t);
 await checks32(t);
+await checks33(t);
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

@@ -146,6 +146,7 @@ with sync_playwright() as p:
     expect(page.locator('.card', has_text='Expect for your fleet')).to_contain_text('Round trips that fit')
     shot(page, 'p05e-style')
     expect(page.locator('.card', has_text='Expect for your fleet')).to_contain_text('On time, once settled')   # 0045: from the schedules
+    expect(page.locator('.card', has_text='Expect for your fleet')).to_contain_text('Delays a week')   # 0047
     page.get_by_role('button', name='Fly this way').click()
     toast_ok(page, 'High utilisation from')
     print('ops: hedge a quarter of each week\'s dollars')
