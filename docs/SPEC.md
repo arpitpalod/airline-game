@@ -1379,7 +1379,7 @@ The game's main lesson (owner): sell too many cheap seats and business traveller
 
 **Step 2: selling and money** (built: section 14.13)
 - **Tickets sell 26 weeks (G) before departure.** Every flight is on sale for 26 weeks; a new route goes on sale at once and flies its first flight two weeks (G) later.
-- **Truly dynamic pricing, no fare levels.** There are no booking classes for players to set. Each route runs one of four strategies: Fill every seat, Balanced, Top fares, Follow the market. A rule-based engine prices every flight from the strategy, how it is selling against its ideal booking curve, weeks to departure, season and rivals. The engine's values are game values (G) the admin tunes. Fares stop being a player input (`set_fares` goes).
+- **Truly dynamic pricing, no fare levels.** (Replaced by section 20 on 2 Dec 2026: the first engine priced once a week with no inventory control.) There are no booking classes for players to set. Each route runs one of four strategies: Fill every seat, Balanced, Top fares, Follow the market. A rule-based engine prices every flight from the strategy, how it is selling against its ideal booking curve, weeks to departure, season and rivals. The engine's values are game values (G) the admin tunes. Fares stop being a player input (`set_fares` goes).
 - **Travellers.** Business, leisure, visiting friends and relatives, each booking at its own time before departure and with its own price sensitivity.
 - **Competition.** Each route shows its market: monopoly (1 airline), duopoly (2), oligopoly (3 or 4) or crowded (5 or more), and a log of rivals' moves (fares, schedules, entries and exits), week by week.
 - **Seats.** Each route shows the share sold and seats left for each of its next 26 weeks.
@@ -1392,3 +1392,37 @@ The game's main lesson (owner): sell too many cheap seats and business traveller
 - **What works where.** Which strategies do best on which kinds of sector, updated each quarter from every airline's results, linked to a route audit.
 - **Rival moves** in the news.
 - **Practice flight.** A small simulation in the app (no database writes): pick a week and a strategy and see how one flight sells.
+
+## 20. Revenue management, second engine (agreed 2 Dec 2026; built as 14.40)
+
+Why (owner, 2 Dec 2026): the first engine (14.13) set one fare per flight week, moved once a game week by a step controller, and every traveller arriving in that week booked at it until the seats ran out. On DEL–BOM week 276 Air World sold 98% of its seats six weeks out at an average Rs 3,754, 40% under Sarus, and turned away 2,861 more travellers: weekly repricing, not dynamic pricing, and no inventory control. RM is the game's main lesson and its USP, so the engine is rebuilt on how airline RM works. "No fare levels" in section 19 meant players do not manage booking classes; the engine itself does inventory control.
+
+**What truly dynamic pricing means here.** The fare is decided at each moment of sale from the state of the flight: seats left against the demand still expected, time to departure, who is buying then (business late, leisure about five weeks out, visiting friends and relatives earlier), and the rivals' fares. It follows the bid-price form of continuous pricing: fare = the seat's opportunity cost (bid price) plus a markup set by how price-sensitive the travellers buying at that time are (PROS: P = alpha + bid price; Gallego and van Ryzin 1994: the optimal price rises as seats run out and falls as time runs out with seats unsold). Sources: Belobaba 1987 and 1989 (EMSR, booking limits), Brumelle and McGill 1993, Cooper, Homem-de-Mello and Kleywegt 2006 (spiral down), Fiig et al. 2010 (fare adjustment), Gallego and van Ryzin 1994, PROS continuous pricing, Puller and Taylor (advance-purchase deadlines 21, 14, 7, 3 days), Williams 2020 (dynamic pricing keeps seats for late, high-paying travellers).
+
+**The engine (every airline, players and computer-run alike).** Worlds carry `rm` ('v2' for every live world; the older checks run 'v1', the first engine, unchanged).
+- **Sold 52 weeks ahead** (`sale_weeks` G). Most bookings still come in the last eight weeks; an early tail (G) brings part of leisure and visiting-friends travel forward: 8% on domestic markets, 20% international, 15 points more in festival and event weeks, peaking about 12 weeks out.
+- **Daily slices.** Each game week of selling runs as seven days. Before each day every airline re-prices each flight week from its state; that day's seventh of the travellers choose; seats, bookings and the bid price update. Flight weeks more than `rm_near_weeks` (G, 26) out are priced once a week (they barely sell).
+- **Fare families.** Economy sells as Saver and Flexi from the same seats; Business is its own cabin. Flexi is worth part of the reference fare to each traveller type (G: business 45%, leisure 10%, visiting friends 3%), so business travellers buy it and leisure buy Saver. **Saver closes** a set number of days before departure (an advance-purchase fence: 21, 14, 7 or 3 days): after it only Flexi and Business are on sale.
+- **Bid price.** For each flight week and cabin: seats left (with the overbooking allowance) against the demand the airline still expects at today's fares, in four time bands (this week, 2 to 4, 5 to 12, 13 or more weeks out), each with its own mix of travellers and price sensitivity. The bid price is the lowest value at which expected demand, at each band's fare of bid price plus its markup, fits the seats left; zero when the seats are not scarce. Each product's fare = per-traveller cost + policy x bid price + policy x markup (1 / its price sensitivity), within the policy's lowest and highest multiples of the reference fare. The airline expects the market's demand, its season, festivals and the player's influences; not the hidden gems or the week's random swing, which show up as faster or slower selling and move the bid price.
+- **Choice and recapture.** Each day travellers choose by the nested logit of section 4 among every open product on the market (Saver, Flexi, Business of each airline, connections, airlines outside the world) or not flying. Travellers turned away by a full product choose again among the products that still have seats; the rest are lost (spill).
+- **Connections (O&D control).** A connection sells only when each route's part of its fare covers that route's bid price; otherwise it is closed that day.
+- **Overbooking, one network lever** (Off, Careful, Standard, Aggressive: 0, 0.5, 1, 1.5 x the no-shows the flight week expects). The game sets each flight week's extra seats from its traveller mix and the market's no-show pattern: more on business-heavy routes, almost none where visiting-friends travellers dominate. When everyone shows up, the region's denied-boarding compensation is paid (section 14.26) and brand dips (G).
+- **Spill and spoil.** Every flight week records travellers turned away (spill) and seats flown empty (spoil), in seats and rupees at the week's average fare. They are the two sides every lever trades.
+
+**Levers.** Set for the network, overridden per route, and per flight week (owner: players set every week if they want; it is how they learn pricing). Lowest level wins.
+
+| Lever | Choices | Trades |
+|---|---|---|
+| RM policy | Fill every seat, Balanced, Top fares, Follow the market | Spoil against spill and average fare (policy x bid price and markup, fare bounds) |
+| Overbooking | Off, Careful, Standard, Aggressive | Spoil against travellers bumped and compensation |
+| Saver closes | 21, 14, 7, 3 days before | Business travellers paying Flexi against leisure lost to rivals |
+| Fare floor and ceiling (week only) | Rupees | Spill or spoil the bid price would have avoided |
+| Demand influence (week or date range) | -50% to +100% | The bid price follows the player's view of demand |
+
+Every lever shows, before it is set, the expected revenue, load, spill, spoil and (overbooking) travellers bumped and compensation for that flight week, route or network (`rm_preview`). Computer-run airlines use the same levers: their policy, Standard overbooking, Saver closing by style, and Top fares in festival weeks and gem weeks they know of.
+
+**The week sheet.** Tapping a week on Seats on sale (52 weeks, graph or calendar) opens every variable of that flight week: seats, overbooking seats, bookings by product and traveller type, fares now (Saver, Flexi, Business) and when Saver closes, the bid price, the demand still expected, the expected final load, spill and spoil, the rivals' fares that week, and the booking curve (seats sold by weeks before departure, against the forecast and the route's past average, with the fare path and the bid price). Every lever of the week can be changed there.
+
+**Alerts.** Flight weeks selling far above or below their forecast, or turning travellers away, are listed on Home and the route.
+
+Tuning targets (to check in the season simulation): world load factors 75 to 88%, fares within the range of the first engine's, spill and spoil each under about 10% of capacity for Balanced, and no price war below the per-traveller cost.
