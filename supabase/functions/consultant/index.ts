@@ -7,7 +7,10 @@
 //     data, never another airline's private data or any text a player wrote), in at most max_turns turns, then calls
 //     submit_report. The report is checked and saved with consultant_finish; any failure refunds the fee.
 // Actions in a report never run here: the player taps "Do it" in the app, which calls the usual public function.
-// Deployed with verify_jwt on (version 2 from 22 Nov 2026: registrations and route codes accepted, dropped actions kept). ANTHROPIC_API_KEY is a Supabase secret; SUPABASE_URL, SUPABASE_ANON_KEY and
+// Every turn is kept for admins with consultant_trace (migration 0050): the API's answers as returned, each look-up result as
+// sent, timings and errors. Headers and keys never go in it.
+// Deployed with verify_jwt on (version 2 from 22 Nov 2026: registrations and route codes accepted, dropped actions kept;
+// version 3 from 2 Dec 2026: the trace). ANTHROPIC_API_KEY is a Supabase secret; SUPABASE_URL, SUPABASE_ANON_KEY and
 // SUPABASE_SERVICE_ROLE_KEY are provided by the platform. None of them is ever returned or logged.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
@@ -26,6 +29,7 @@ const reply = (status: number, body: unknown) =>
 
 // The function stops at 150 seconds on the Free plan: ask for the report by 85 s, give up on Claude at 140 s.
 const FORCE_AT_MS = 85_000, GIVE_UP_AT_MS = 140_000, MAX_RESULT_CHARS = 40_000;
+const FN_VERSION = 3;   // the tools below belong to this version: a trace names it, so its requests can be rebuilt
 
 const LOOKUPS = ['overview', 'routes', 'route_weeks', 'fleet', 'market', 'what_works_where', 'ops_preview'] as const;
 const ACTIONS: Record<string, string[]> = {     // each action the consultant may suggest, and the fields it needs
@@ -136,29 +140,51 @@ async function write(db: SupabaseClient, s: Start) {
     role: 'user',
     content: `Write this week's report for the airline. You have at most ${s.max_turns} turns; call several look-ups in one turn where you can. Start with overview and routes, then look deeper where the problems are, then call submit_report with three problems and up to three actions the player can take now. An action names its route or aircraft by the route_id or aircraft_id from the look-ups.`,
   }];
+  // the whole conversation, for admins (migration 0050): saved after every turn, so a report that dies part-way shows how far it got
+  type Turn = Record<string, unknown> & { results?: Record<string, unknown>[] };
+  const trace = { fn_version: FN_VERSION, model: s.model, max_turns: s.max_turns, started_at: new Date(t0).toISOString(),
+                  opening: '', turns: [] as Turn[], end: null as unknown };
+  const save = async () => {   // never lets a failed save stop the report
+    try { await db.rpc('consultant_trace', { p_report: s.report_id, p_trace: trace }); } catch { /* the report matters more */ }
+  };
+  trace.opening = String(messages[0].content);
   try {
     for (let turn = 0; turn < s.max_turns; turn++) {
       const force = turn === s.max_turns - 1 || Date.now() - t0 > FORCE_AT_MS;
-      const res = await claude(s, messages, force, GIVE_UP_AT_MS - (Date.now() - t0));
+      const tt: Turn = { turn: turn + 1, at_ms: Date.now() - t0, forced: force, attempts: [] };
+      trace.turns.push(tt);
+      const res = await claude(s, messages, force, GIVE_UP_AT_MS - (Date.now() - t0), tt.attempts as unknown[]);
       const u = res.usage as Usage;
       used.in += u.input_tokens ?? 0; used.cw += u.cache_creation_input_tokens ?? 0;
       used.cr += u.cache_read_input_tokens ?? 0; used.out += u.output_tokens ?? 0;
       const blocks = res.content as Block[];
+      Object.assign(tt, { ms: Date.now() - t0 - (tt.at_ms as number), id: res.id, stop_reason: res.stop_reason, usage: res.usage,
+                          content: structuredClone(blocks) });
       const done = blocks.find((b) => b.type === 'tool_use' && b.name === 'submit_report');
       if (done) {
         const report = check(done.input ?? {}, seen, alias);
+        trace.end = { ok: true, seconds: Math.round((Date.now() - t0) / 1000) };
+        await save();
         await finish(true, { ...report, turns: turn + 1, looked_up: looked, seconds: Math.round((Date.now() - t0) / 1000) }, null);
         return;
       }
       messages.push({ role: 'assistant', content: blocks });
       const calls = blocks.filter((b) => b.type === 'tool_use');
-      if (calls.length === 0) { messages.push({ role: 'user', content: 'Now call submit_report.' }); continue; }
+      if (calls.length === 0) {
+        tt.nudge = 'Now call submit_report.';
+        messages.push({ role: 'user', content: 'Now call submit_report.' }); await save(); continue;
+      }
+      tt.results = [];
       const results = await Promise.all(calls.map(async (c) => {
         let out: string;
+        const r: Record<string, unknown> = { tool_use_id: c.id, name: c.name, input: c.input ?? {} };
+        tt.results!.push(r);
+        const t1 = Date.now();
         if (!(LOOKUPS as readonly string[]).includes(c.name ?? '')) out = JSON.stringify({ error: 'Unknown look-up' });
         else {
           looked.push(c.name!);
           const { data, error } = await db.rpc('consultant_data', { p_report: s.report_id, p_tool: c.name, p_args: c.input ?? {} });
+          if (error) r.error = `${error.code ?? ''} ${error.message ?? ''}`.trim().slice(0, 500);
           out = error ? JSON.stringify({ error: 'That look-up failed' }) : JSON.stringify(data);
           for (const m of out.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)) seen.add(m[0]);
           for (const m of out.matchAll(/"(?:from|to|a|b)":"([A-Z]{3})"/g)) seen.add(m[1]);
@@ -168,21 +194,31 @@ async function write(db: SupabaseClient, s: Start) {
               alias.set(`${x.from}-${x.to}`, String(x.route_id)); alias.set(`${x.to}-${x.from}`, String(x.route_id));
             }
           }
-          if (out.length > MAX_RESULT_CHARS) out = out.slice(0, MAX_RESULT_CHARS) + ' …(cut: too long)';
+          r.chars = out.length;
+          if (out.length > MAX_RESULT_CHARS) { out = out.slice(0, MAX_RESULT_CHARS) + ' …(cut: too long)'; r.cut = true; }
         }
+        r.ms = Date.now() - t1;
+        r.content = out;   // exactly what Claude was sent
         return { type: 'tool_result', tool_use_id: c.id, content: out };
       }));
       // cache everything up to here, so the next turn reads it from the cache
       (results[results.length - 1] as Record<string, unknown>).cache_control = { type: 'ephemeral' };
       messages.push({ role: 'user', content: results });
+      await save();
     }
+    trace.end = { ok: false, error: 'No report after the most turns', seconds: Math.round((Date.now() - t0) / 1000) };
+    await save();
     await finish(false, null, 'No report after the most turns');
   } catch (e) {
+    trace.end = { ok: false, error: (e as Error).message.slice(0, 2000), stack: String((e as Error).stack ?? '').slice(0, 2000),
+                  seconds: Math.round((Date.now() - t0) / 1000) };
+    await save();
     await finish(false, null, (e as Error).message.slice(0, 300));
   }
 }
 
-async function claude(s: Start, messages: unknown[], force: boolean, msLeft: number) {
+// attempts: every call to the API this turn, with its status, time and any error, for the trace
+async function claude(s: Start, messages: unknown[], force: boolean, msLeft: number, attempts: unknown[] = []) {
   if (msLeft < 5_000) throw new Error('Out of time');
   // only the latest tool results keep a cache mark (the API allows four)
   for (const m of messages.slice(0, -1) as { content: unknown }[])
@@ -194,14 +230,25 @@ async function claude(s: Start, messages: unknown[], force: boolean, msLeft: num
     messages,
   });
   for (let attempt = 0; ; attempt++) {
-    const r = await fetch(CLAUDE_URL, {
-      method: 'POST', body, signal: AbortSignal.timeout(Math.max(1_000, msLeft - 2_000)),
-      headers: { 'x-api-key': Deno.env.get('ANTHROPIC_API_KEY')!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    });
-    if (r.ok) return await r.json();
+    const t = Date.now();
+    const a: Record<string, unknown> = { attempt: attempt + 1, bytes_sent: body.length };
+    attempts.push(a);
+    let r: Response;
+    try {
+      r = await fetch(CLAUDE_URL, {
+        method: 'POST', body, signal: AbortSignal.timeout(Math.max(1_000, msLeft - 2_000)),
+        headers: { 'x-api-key': Deno.env.get('ANTHROPIC_API_KEY')!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      });
+    } catch (e) {   // no answer at all: timed out or the network failed
+      Object.assign(a, { ms: Date.now() - t, error: `${(e as Error).name}: ${(e as Error).message}`.slice(0, 500) });
+      throw e;
+    }
+    a.status = r.status; a.request_id = r.headers.get('request-id');
+    if (r.ok) { const j = await r.json(); a.ms = Date.now() - t; return j; }
+    const j = await r.json().catch(() => ({}));
+    Object.assign(a, { ms: Date.now() - t, error_type: j?.error?.type ?? null, error_message: String(j?.error?.message ?? '').slice(0, 1000) });
     const busy = r.status === 429 || r.status === 529 || r.status >= 500;
     if (busy && attempt === 0 && msLeft > 30_000) { await new Promise((ok) => setTimeout(ok, 3_000)); continue; }
-    const j = await r.json().catch(() => ({}));
     throw new Error(`Claude answered ${r.status}${j?.error?.type ? ` (${j.error.type})` : ''}`);
   }
 }
