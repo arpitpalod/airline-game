@@ -1448,3 +1448,37 @@ Every lever shows, before it is set, the expected revenue, load, spill, spoil an
 **Alerts.** Flight weeks selling far above or below their forecast, or turning travellers away, are listed on Home and the route.
 
 Tuning targets (to check in the season simulation): world load factors 75 to 88%, fares within the range of the first engine's, spill and spoil each under about 10% of capacity for Balanced, and no price war below the per-traveller cost.
+
+## 21. Pricing: one market, two chairs (design in discussion, 3 Dec 2026; nothing built)
+
+The owner and Claude are re-deriving how a player meets revenue management. This section records what is agreed so far, so it survives between sessions. Mockups only: the Design canvas "Airline game: dynamic pricing mockups" (`ChairCEO`, `ChairAnalyst`). No game code until the owner says so.
+
+**The lens.** Every rupee a market fails to earn is spill (sold too cheap, or too few seats) or spoil (seats flew empty). RASK is the measure on both chairs: the market's RASK now, the RASK it could reach, and the gap split by cause. With costs fixed, a point of RASK is a point of margin, and the screens show that.
+
+**Two chairs per market.** The CEO's chair by default: the score (share of what the market could earn), why (the gap by cause, in rupees and RASK), the picture, and one call with both outcomes priced. The analyst's chair when the player wants the workings. The same pattern goes to the other departments later.
+
+**One cause, one card, one lever** (owner, 3 Dec: a card without a lever has no place). The analyst's cards are the CEO's "why" rows:
+
+| Cause | Card | Evidence shown | Lever, for one flight week |
+|---|---|---|---|
+| Forecast | Are bookings on track? | Booking curve by traveller type against the forecast; forecast error | Forecast up or down |
+| Price sensitivity | Are we priced right? | How each traveller type reacted to fare moves, with the range of the estimate | Fares above or below autopilot (a move by hand also tightens the estimate; proposed in place of a separate price test) |
+| Rival fares | What are rivals charging? | Own fare against the rival's by weeks before departure | Hold, match or undercut |
+| Network pricing | Who gets the seat? | Local against connecting travellers on the leg | Feed the network, balanced, locals first |
+| Supply | Do we have enough seats? | Fare against what a seat is worth (the bid price) | One flight fewer, as planned, one more (not built; needs a spare aircraft that week) |
+
+Overbooking and Saver closing stay airline-wide (principle 10).
+
+**Every lever** shows, before it is set, the money and the RASK both ways (if the bet is right, if it is wrong), and what the player's hand settings on that lever have earned on the sector so far. Nothing compares "the system" with the player in one blunt total (owner, 3 Dec). A hand setting ends when its week has flown.
+
+**Filters on the analyst's chair:** sector, one flight week picked on a calendar that marks festivals and the weeks worth a look, and cabin. No named periods such as "Diwali weeks" (owner, 3 Dec).
+
+**Words.** No "system", "system setting" or similar on any screen: the airline runs on autopilot unless something is set by hand (the word is Claude's proposal). No explaining text (principle 9): a headline, a chart and one line with the money and RASK.
+
+**Where the room for hand work comes from** (principle 10: effort is to be rewarded). The database already holds what works on every market (the market model: demand by traveller type and week, festivals, gems, sensitivity); today's engine prices straight from it, so nothing is left to find. The redesign keeps that as the yardstick ("could earn") and has autopilot price from what the airline has learned instead: its own flown history, the region's average sensitivity until fare moves narrow it, a route study on a new route (none, quick ±35%, full ±12%: section 14.7), rivals' moves only once seen. The gap between the two is the revenue and RASK lost, by cause. How wide the gap should be is open.
+
+**Computer-run airlines** stay level with active players (owner, 3 Dec): they may know the truth and apply it with randomness, tuned so they are neither easy prey nor unbeatable. The level is a game value, to be set with the width of the gap.
+
+**Regions.** The same cards everywhere; a different cause leads in each (India: forecast; Middle East: who gets the seat; United States: price; Europe: seats). Traveller types differ by region (the Middle East needs "changing planes" as its own type).
+
+**Open.** The width of the gap; whether fares by hand replace the price test; picking several weeks at once on the calendar; the rival and seats levers on the server; the other regions' screens; the same pattern for other departments.
