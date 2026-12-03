@@ -42,6 +42,8 @@ import { checks35 } from './checks_35.mjs';
 import { checks36 } from './checks_36.mjs';
 import { checks37 } from './checks_37.mjs';
 import { checks38 } from './checks_38.mjs';
+import { checks39 } from './checks_39.mjs';
+import { checks40 } from './checks_40.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
@@ -202,5 +204,7 @@ await checks35(t);
 await checks36(t);
 await checks37(t);
 await checks38(t);
+await checks39(t);   // 0053, the data bank: reads only
+await checks40(t);   // 0054, every flight week kept and its week-by-week history
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

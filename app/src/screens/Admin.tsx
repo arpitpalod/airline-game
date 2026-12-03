@@ -3,6 +3,7 @@
 // checks this again.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { call } from '../lib/api';
 import { useGame, useWorldAirlines } from '../lib/data';
 import { clock, inPrelaunch } from '../lib/game';
@@ -21,6 +22,7 @@ export function Admin() {
   const founder = world.founder_id != null && world.founder_id === uid;
   const toast = useToast();
   const qc = useQueryClient();
+  const nav = useNavigate();
   const [confirm, setConfirm] = useState<'start' | 'pause' | 'resume' | null>(null);
   const [busy, setBusy] = useState(false);
   const invite = useQuery({ queryKey: ['admin', world.id, 'invite'], enabled: admin || founder, queryFn: () => call<string>('admin_world_invite', { p_world: world.id }) });
@@ -82,6 +84,12 @@ export function Admin() {
           {world.status !== 'ended' && <PlacesControl />}
         </div>
       </div>
+      {admin && (
+        <div className="card row" style={{ justifyContent: 'space-between' }}>
+          <div><h2>Data bank</h2><p className="small muted">Every route's truth, week by week. Read only.</p></div>
+          <Button kind="secondary" onClick={() => nav('/admin/databank')}>Open</Button>
+        </div>
+      )}
       {admin && <DisruptionsAdmin />}
       {admin && <StrategiesAdmin />}
       {admin && <BotsAdmin />}

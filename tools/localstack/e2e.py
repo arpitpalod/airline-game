@@ -95,6 +95,27 @@ with sync_playwright() as p:
     page.get_by_label('One game week takes').select_option('1')
     page.get_by_role('button', name='Change the clock').click()
     toast_ok(page, 'now takes 1 hour')
+    print('the data bank: an admin reads a route\'s truth, read only (migration 0053)')
+    page.get_by_role('heading', name='Data bank').wait_for()
+    go(page, '/admin/databank')
+    page.get_by_text('Travellers that week').wait_for()
+    page.get_by_role('heading', name='Booking curve').wait_for()
+    page.get_by_role('heading', name='Price sensitivity').wait_for()
+    page.get_by_role('heading', name='Airlines flying it').wait_for()
+    page.get_by_title('Week 20', exact=True).click()   # a flight week after the pre-launch, picked on the year's bars
+    page.get_by_role('columnheader', name='Rival low').first.wait_for()   # 0054: each airline's rows, week of selling by week of selling
+    page.get_by_text('kept').first.wait_for()
+    shot(page, 'p04c-databank-airlines')
+    # on a phone the browser widens the window to fit the page, so compare with the phone's own 390, and every card with its content
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the data bank page is wider than the phone'
+    assert page.evaluate("[...document.querySelectorAll('.card')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a data bank table is wider than its card'
+    page.get_by_label('Sector').select_option('other')
+    page.get_by_label('First airport').fill('BLR'); page.get_by_label('Second airport').fill('IXC')
+    page.get_by_text('Nobody has seats on sale').wait_for()
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the data bank page is wider than the phone (another pair)'
+    assert page.evaluate("[...document.querySelectorAll('.card')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a data bank table is wider than its card (another pair)'
+    shot(page, 'p04c-databank')
+    go(page, '/admin')
     print('admin sets this world\'s disruptions')
     page.get_by_role('button', name='Rough', exact=True).click()
     expect(page.get_by_label('Currency swings: how often')).not_to_have_value('0.364')
@@ -593,6 +614,25 @@ with sync_playwright() as p:
     shot(page, 'p20-worlds')
     ctx.close()
     b.close()
+
+print('week-by-week history: a player reads only their own routes and cannot write (migration 0054)')
+def as_user(uid, q):
+    claims = '{"sub":"%s","role":"authenticated"}' % uid
+    r = subprocess.run(['psql', '-h', '/tmp', '-p', os.environ.get('PGPORT', '54322'), '-U', 'postgres', '-At', '-c',
+                        f"begin; set local role authenticated; select set_config('request.jwt.claims', '{claims}', true); {q}; rollback;"],
+                       capture_output=True, text=True)
+    return r.stdout.strip().split('\n')[-2] if r.returncode == 0 else 'ERROR ' + r.stderr.strip()
+PLAYER = sql("select a.user_id from airlines a join worlds w on w.id = a.world_id where w.name = 'World 1' and not a.is_ai and a.user_id is not null limit 1")
+all_rows = int(sql("select count(*) from route_week_history"))
+own = as_user(PLAYER, "select count(*) || ',' || count(*) filter (where r.airline_id not in (select id from airlines where user_id = auth.uid())) "
+                      "from route_week_history h join routes r on r.id = h.route_id")
+mine, others = [int(x) for x in own.split(',')]
+assert 0 < mine < all_rows and others == 0, f'history rows seen by a player: {own} of {all_rows}'
+nobody = as_user('00000000-0000-0000-0000-00000000dead', 'select count(*) from route_week_history')
+assert nobody == '0', f'a stranger sees history rows: {nobody}'
+wr = as_user(PLAYER, 'delete from route_week_history')
+assert wr.startswith('ERROR') and 'permission denied' in wr, f'a player could write history: {wr}'
+print(f'  a player sees {mine} of {all_rows} rows, a stranger none, and cannot delete')
 
 print('\nerrors:' if errors else '\nno page errors')
 for e in errors: print(' ', e)

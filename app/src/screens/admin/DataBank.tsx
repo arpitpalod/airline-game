@@ -1,0 +1,354 @@
+// The data bank (migration 0053, spec 14.41 and section 21): a route's truth for any pair and flight week, flown or
+// not, and the airlines flying it. Game admins only, read only; the server checks it and works every figure out afresh.
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { call } from '../../lib/api';
+import { useGame } from '../../lib/data';
+import { inr, num, pct, unit, weekLabel } from '../../lib/format';
+import { Badge, Empty, ErrorBox, Field, Kpi, Loading, PageHeader, Stepper } from '../../components/ui';
+
+type ByType = { business: number; leisure: number; budget: number };
+type Airline = {
+  code: string; name: string; computer: boolean; flights: number; seats_economy: number; seats_business: number; seat_km: number;
+  booked: { business_in_economy: number; leisure: number; budget: number; business_cabin: number; flexi: number | null; connecting: number };
+  fares: { saver: number | null; flexi: number | null; business: number | null; saver_open: boolean | null };
+  seat_value: { economy: number | null; business: number | null };
+  revenue: number; connecting_revenue: number; expected_economy: number | null; turned_away: number;
+  flown: { economy: number; business: number; revenue: number; no_shows: number; denied: number; empty: number | null } | null;
+  curve: { sold: (number | null)[] | null; fare: (number | null)[] | null; seat_value: (number | null)[] | null };
+  by_hand: Record<string, unknown> | null; selling_way: string | null;
+  // 0054: the flight week, week of selling by week of selling, nearest first
+  history?: { weeks_out: number; business: number; leisure: number; budget: number; business_cabin: number; saver: number | null;
+              rival_low: number | null; turned_away: number; taken: number; by_hand: boolean }[];
+};
+export type DataBankRoute = {
+  pair: { a: string; b: string; city_a: string; city_b: string; km: number; international: boolean; week: number; week_now: number; flown: boolean };
+  travellers: {
+    expected: ByType & { all: number }; truth: ByType & { all: number }; share: ByType;
+    parts: { ordinary_week: ByType; season: ByType; growth: number; festival: ByType; hidden: ByType; swing: number };
+    festivals: string[]; hidden_demand: { kind: string; factor: number }[];
+  };
+  booking_curve: { weeks_out: number[]; business: number[]; leisure: number[]; budget: number[]; all: number[] };
+  fares: { reference: number; business_cabin: number; at_fare: ({ pct: number; fare: number; all: number } & ByType)[] };
+  sensitivity: { fall_pct: ByType; by_weeks_out: { weeks_out: string; fall_pct: number; business_share: number }[]; switch_keep_pct: ByType };
+  connections: {
+    stop_pct_of_fare: ByType; detour_pct_of_fare: ByType; turned_away_try_a_connection: boolean;
+    could_flow: { pair: string; change_at: string; other_sector: string; travellers: number; detour_pct: number }[];
+  };
+  no_shows_pct: ByType;
+  limits: { airports: { iata: string; runway_class: number; slots_a_day: number | null }[]; seats_between_countries: { country: string; allowed: number | null; used: number | null } | null };
+  study: { flown: boolean; flying_day?: number; turned_away_day?: number; load?: number; untapped_day?: number; quick_width: number; full_width: number; next_quarter: number };
+  year: { week: number; expected: number; truth: number; festival: string[]; hidden: boolean }[];
+  airlines: Airline[];
+};
+type Pairs = { week: number; region: string; pairs: { a: string; b: string; airlines: number }[] };
+
+const TYPES = [['business', 'Business', '#2457C5'], ['leisure', 'Leisure', '#0E8C7A'], ['budget', 'Budget', '#7B4BB3']] as const;
+
+export function DataBank() {
+  const { profile, world } = useGame();
+  const admin = !!profile?.is_admin;
+  const pairs = useQuery({ queryKey: ['databank', world.id, 'pairs'], enabled: admin, queryFn: () => call<Pairs>('data_bank_pairs', { p_world: world.id }) });
+  const [pick, setPick] = useState<string>('');           // 'AAA-BBB', or 'other'
+  const [a, setA] = useState(''); const [b, setB] = useState('');
+  const [week, setWeek] = useState<number | null>(null);
+  const first = pairs.data?.pairs[0];
+  const sel = pick === 'other' ? (a.length === 3 && b.length === 3 ? [a, b] : null) : pick ? pick.split('-') : first ? [first.a, first.b] : null;
+  const wk = week ?? (pairs.data ? pairs.data.week + 6 : null);
+  const q = useQuery({
+    queryKey: ['databank', world.id, sel?.[0], sel?.[1], wk], enabled: admin && !!sel && wk != null, retry: false,
+    queryFn: () => call<DataBankRoute>('data_bank', { p_world: world.id, p_a: sel![0], p_b: sel![1], p_week: wk }),
+  });
+  if (!admin) return <Empty title="Admins only" />;
+  const d = q.data;
+
+  return (
+    <div className="stack-lg">
+      <PageHeader title="Data bank" sub={`${world.name} · read only`} back="/admin" />
+      <div className="card stack">
+        <Field label="Sector">
+          <select className="input" value={pick || (first ? `${first.a}-${first.b}` : 'other')} onChange={(e) => setPick(e.target.value)}>
+            {(pairs.data?.pairs ?? []).map((p) => <option key={`${p.a}-${p.b}`} value={`${p.a}-${p.b}`}>{p.a} – {p.b} · {p.airlines} {p.airlines === 1 ? 'airline' : 'airlines'}</option>)}
+            <option value="other">Another pair, flown or not</option>
+          </select>
+        </Field>
+        {(pick === 'other' || (!first && !pairs.isLoading)) && (
+          <div className="row">
+            <input className="input" aria-label="First airport" placeholder="DEL" maxLength={3} value={a} onChange={(e) => { setPick('other'); setA(e.target.value.toUpperCase()); }} />
+            <input className="input" aria-label="Second airport" placeholder="PAT" maxLength={3} value={b} onChange={(e) => { setPick('other'); setB(e.target.value.toUpperCase()); }} />
+          </div>
+        )}
+        {wk != null && <Stepper label="Flight week" value={wk} min={1} onChange={setWeek} format={(v) => `Week ${v}`} />}
+        {wk != null && <div className="tiny muted">{weekLabel(wk, world.start_date)}{pairs.data ? ` · now week ${pairs.data.week}` : ''}</div>}
+      </div>
+      {q.isLoading && <Loading />}
+      {q.error && <ErrorBox error={q.error} />}
+      {d && <>
+        <Travellers d={d} />
+        <Year d={d} week={d.pair.week} onPick={setWeek} />
+        <Curve d={d} />
+        <Fares d={d} />
+        <Price d={d} />
+        <Connections d={d} />
+        <Other d={d} />
+        <Airlines d={d} />
+      </>}
+    </div>
+  );
+}
+
+function Split({ v }: { v: ByType }) {
+  const tot = v.business + v.leisure + v.budget || 1;
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div style={{ display: 'flex', gap: 2, height: 12 }} role="img" aria-label="Business, leisure and budget travellers">
+        {TYPES.map(([k, , c]) => <div key={k} style={{ flex: v[k], background: c, borderRadius: 3 }} />)}
+      </div>
+      <div className="row tiny" style={{ flexWrap: 'wrap', gap: '4px 14px' }}>
+        {TYPES.map(([k, n, c]) => <span key={k}><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: c, marginRight: 5 }} />{n} <strong className="num">{num(v[k])}</strong> · {pct(v[k] / tot)}</span>)}
+      </div>
+    </div>
+  );
+}
+
+function Travellers({ d }: { d: DataBankRoute }) {
+  const t = d.travellers; const p = t.parts;
+  const row = (label: string, f: (k: keyof ByType) => string) => (
+    <tr><td>{label}</td>{TYPES.map(([k]) => <td key={k} className="r num">{f(k)}</td>)}</tr>
+  );
+  return (
+    <div className="card stack">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2>{d.pair.city_a} – {d.pair.city_b}</h2>
+        <Badge tone={d.pair.flown ? 'neutral' : 'info'}>{d.pair.flown ? 'Flown' : 'Yet to fly'}</Badge>
+      </div>
+      <div className="grid4-d">
+        <Kpi label="Travellers that week" value={num(t.truth.all)} note="the truth" />
+        <Kpi label="Airlines expect" value={num(t.expected.all)} note={`${t.truth.all >= t.expected.all ? '+' : ''}${pct(t.truth.all / (t.expected.all || 1) - 1)} against it`} />
+        <Kpi label="Reference fare" value={inr(d.fares.reference)} note={`${num(d.pair.km)} km`} />
+        <Kpi label="Sector" value={`${d.pair.a} – ${d.pair.b}`} note={d.pair.international ? 'international' : 'domestic'} />
+      </div>
+      <Split v={t.truth} />
+      {(t.festivals.length > 0 || t.hidden_demand.length > 0) && (
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          {t.festivals.map((f) => <Badge key={f} tone="warn">{f}</Badge>)}
+          {t.hidden_demand.map((g, i) => <Badge key={i} tone="accent">Hidden: {g.kind.replace(/_/g, ' ')} ×{g.factor}</Badge>)}
+        </div>
+      )}
+      <table className="table fit">
+        <thead><tr><th>How the week is made</th>{TYPES.map(([k, n]) => <th key={k} className="r">{n}</th>)}</tr></thead>
+        <tbody>
+          {row('An ordinary week', (k) => num(p.ordinary_week[k]))}
+          {row('Season', (k) => `×${num(p.season[k], 2)}`)}
+          {row('Growth so far', () => `×${num(p.growth, 2)}`)}
+          {row('Festivals and events', (k) => `×${num(p.festival[k], 2)}`)}
+          {row('Airlines expect', (k) => num(t.expected[k]))}
+          {row('Hidden demand', (k) => `×${num(p.hidden[k], 2)}`)}
+          {row('This week\'s swing', () => `×${num(p.swing, 2)}`)}
+          {row('The truth', (k) => num(t.truth[k]))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Year({ d, week, onPick }: { d: DataBankRoute; week: number; onPick: (w: number) => void }) {
+  const max = Math.max(...d.year.map((y) => y.truth), 1);
+  return (
+    <div className="card stack">
+      <h2>The year ahead</h2>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(13, minmax(0, 1fr))', gap: 3, alignItems: 'end' }}>
+        {d.year.map((y) => (
+          <button key={y.week} type="button" onClick={() => onPick(y.week)} aria-label={`Week ${y.week}, ${num(y.truth)} travellers${y.festival.length ? `, ${y.festival.join(', ')}` : ''}${y.hidden ? ', hidden demand' : ''}`}
+            aria-pressed={y.week === week} title={`Week ${y.week}`}
+            style={{ border: 0, padding: 0, background: 'transparent', cursor: 'pointer', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', height: 56 }}>
+            <span style={{ display: 'block', height: Math.max(4, Math.round(44 * y.truth / max)), borderRadius: 3,
+              background: y.week === week ? 'var(--accent)' : y.hidden ? '#7B4BB3' : y.festival.length ? '#E3A008' : '#C9D3CF' }} />
+            <span className="num" style={{ fontSize: 9, color: 'var(--muted)', lineHeight: '12px' }}>{y.week}</span>
+          </button>
+        ))}
+      </div>
+      <div className="row tiny muted" style={{ flexWrap: 'wrap', gap: '4px 14px' }}>
+        <span><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: '#E3A008', marginRight: 5 }} />Festival or event</span>
+        <span><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: '#7B4BB3', marginRight: 5 }} />Hidden demand</span>
+        <span><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: 'var(--accent)', marginRight: 5 }} />Week shown</span>
+      </div>
+    </div>
+  );
+}
+
+// seats sold, share and fare lines share one small frame: x from far (left) to departure (right), y from 0 at the bottom
+function Lines({ series, n, label, yMax, fmt }: { series: { color: string; dash?: boolean; pts: (number | null)[] }[]; n: number; label: string; yMax: number; fmt: (v: number) => string }) {
+  const W = 326, H = 130, x = (i: number) => 30 + (i / Math.max(1, n - 1)) * 288, y = (v: number) => 106 - (v / (yMax || 1)) * 92;
+  const path = (pts: (number | null)[]) => { let s = ''; let pen = false; pts.forEach((v, i) => { if (v == null) { pen = false; return; } s += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; }); return s; };
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={label}>
+      <line x1="30" x2="318" y1="106" y2="106" stroke="#D5DDDA" />
+      <line x1="30" x2="318" y1="14" y2="14" stroke="#EEF1F0" />
+      <text x="26" y="110" textAnchor="end" fontSize="10" fill="#667085">0</text>
+      <text x="26" y="18" textAnchor="end" fontSize="10" fill="#667085">{fmt(yMax)}</text>
+      {series.map((s, i) => <path key={i} d={path(s.pts)} fill="none" stroke={s.color} strokeWidth="2.2" strokeDasharray={s.dash ? '5 4' : undefined} />)}
+      <text x="30" y="124" fontSize="10" fill="#667085">{n - 1} weeks out</text>
+      <text x="318" y="124" textAnchor="end" fontSize="10" fill="#667085">departure</text>
+    </svg>
+  );
+}
+
+function Curve({ d }: { d: DataBankRoute }) {
+  const c = d.booking_curve; const at = (arr: number[], out: number) => arr[c.weeks_out.indexOf(out)];
+  return (
+    <div className="card stack">
+      <h2>Booking curve</h2>
+      <Lines n={c.weeks_out.length} yMax={1} fmt={() => '100%'} label="Share of the week's travellers who have come to book, by weeks out"
+        series={[...TYPES.map(([k, , col]) => ({ color: col, pts: c[k] })), { color: '#13201E', dash: true, pts: c.all }]} />
+      <table className="table fit">
+        <thead><tr><th>Come to book by</th>{TYPES.map(([k, n]) => <th key={k} className="r">{n}</th>)}<th className="r">All</th></tr></thead>
+        <tbody>
+          {[26, 12, 8, 4, 2, 1].map((o) => <tr key={o}><td>{o} {o === 1 ? 'week' : 'weeks'} out</td>{TYPES.map(([k]) => <td key={k} className="r num">{pct(at(c[k], o))}</td>)}<td className="r num strong">{pct(at(c.all, o))}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Fares({ d }: { d: DataBankRoute }) {
+  const f = d.fares; const max = Math.max(...f.at_fare.map((r) => r.all), 1);
+  return (
+    <div className="card stack">
+      <h2>Fare range</h2>
+      <p className="tiny muted">One airline alone, two round trips a day.</p>
+      <table className="table fit">
+        <thead><tr><th>Fare</th><th className="r">Travellers</th><th style={{ width: '40%' }} /></tr></thead>
+        <tbody>
+          {f.at_fare.filter((r) => r.pct % 20 === 0 || r.pct === 50).map((r) => (
+            <tr key={r.pct}>
+              <td className="num">{inr(r.fare)}{r.pct === 100 ? <span className="tiny muted"> reference</span> : null}</td>
+              <td className="r num">{num(r.all)}</td>
+              <td><div style={{ display: 'flex', gap: 1, height: 10 }}>{TYPES.map(([k, , c]) => <div key={k} style={{ width: `${(100 * r[k]) / max}%`, background: c, borderRadius: 2 }} />)}</div></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="tiny muted">Business cabin reference {inr(f.business_cabin)}</div>
+    </div>
+  );
+}
+
+function Price({ d }: { d: DataBankRoute }) {
+  const s = d.sensitivity;
+  return (
+    <div className="card stack">
+      <h2>Price sensitivity</h2>
+      <table className="table fit">
+        <thead><tr><th>A fare 10% up</th>{TYPES.map(([k, n]) => <th key={k} className="r">{n}</th>)}</tr></thead>
+        <tbody>
+          <tr><td>Bookings lost</td>{TYPES.map(([k]) => <td key={k} className="r num">{num(s.fall_pct[k], 1)}%</td>)}</tr>
+          <tr><td>Flyers kept against an equal rival</td>{TYPES.map(([k]) => <td key={k} className="r num">{num(s.switch_keep_pct[k], 1)}%</td>)}</tr>
+          <tr><td>No-shows</td>{TYPES.map(([k]) => <td key={k} className="r num">{num(d.no_shows_pct[k], 1)}%</td>)}</tr>
+        </tbody>
+      </table>
+      <table className="table fit">
+        <thead><tr><th>Weeks out</th><th className="r">Bookings lost</th><th className="r">Business share</th></tr></thead>
+        <tbody>{s.by_weeks_out.map((r) => <tr key={r.weeks_out}><td>{r.weeks_out}</td><td className="r num">{num(r.fall_pct, 1)}%</td><td className="r num">{pct(r.business_share)}</td></tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
+function Connections({ d }: { d: DataBankRoute }) {
+  const c = d.connections;
+  return (
+    <div className="card stack">
+      <h2>Connections</h2>
+      <table className="table fit">
+        <thead><tr><th>Worth, as a share of the fare</th>{TYPES.map(([k, n]) => <th key={k} className="r">{n}</th>)}</tr></thead>
+        <tbody>
+          <tr><td>A stop on the way</td>{TYPES.map(([k]) => <td key={k} className="r num">{num(c.stop_pct_of_fare[k])}%</td>)}</tr>
+          <tr><td>Twice the distance</td>{TYPES.map(([k]) => <td key={k} className="r num">{num(c.detour_pct_of_fare[k])}%</td>)}</tr>
+        </tbody>
+      </table>
+      {c.could_flow.length === 0 ? <p className="small muted">No pair could sensibly connect over this sector.</p> : (
+        <table className="table fit">
+          <thead><tr><th>Could flow over it</th><th>Changing at</th><th className="r">Travellers a week</th></tr></thead>
+          <tbody>{c.could_flow.map((r) => <tr key={r.pair + r.change_at}><td>{r.pair}<div className="tiny muted">with {r.other_sector} · {r.detour_pct}% longer</div></td><td>{r.change_at}</td><td className="r num">{num(r.travellers)}</td></tr>)}</tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function Other({ d }: { d: DataBankRoute }) {
+  const s = d.study; const l = d.limits.seats_between_countries;
+  const range = (v: number, w: number) => `${num(v * (1 - w))} to ${num(v * (1 + w))}`;
+  const v = s.flown ? s.flying_day ?? 0 : s.untapped_day ?? 0;
+  return (
+    <div className="card stack">
+      <h2>A study here, and limits</h2>
+      <table className="table fit">
+        <tbody>
+          <tr><td>{s.flown ? 'Flying a day, each way' : 'Would fly a day, each way'}</td><td className="r num strong">{num(v)}</td></tr>
+          <tr><td>A quick study would say</td><td className="r num">{range(v, s.quick_width)}</td></tr>
+          <tr><td>A full study would say</td><td className="r num">{range(v, s.full_width)}</td></tr>
+          {s.flown && <tr><td>Turned away a day · seats filled</td><td className="r num">{num(s.turned_away_day)} · {pct(s.load)}</td></tr>}
+          <tr><td>Next quarter against today</td><td className="r num">×{num(s.next_quarter, 2)}</td></tr>
+          {d.limits.airports.map((ap) => <tr key={ap.iata}><td>{ap.iata} slots a day · runway class</td><td className="r num">{ap.slots_a_day == null ? 'not limited' : num(ap.slots_a_day)} · {ap.runway_class}</td></tr>)}
+          {l && <tr><td>Seats a week with {l.country}</td><td className="r num">{l.allowed == null ? 'not limited' : `${num(l.used)} of ${num(l.allowed)}`}</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Airlines({ d }: { d: DataBankRoute }) {
+  const seats = d.airlines.reduce((s, x) => s + x.seats_economy + x.seats_business, 0) || 1;
+  if (d.airlines.length === 0) return <div className="card"><h2>Airlines flying it</h2><p className="small muted">Nobody has seats on sale for week {d.pair.week}.</p></div>;
+  return (
+    <div className="stack">
+      <h2>Airlines flying it</h2>
+      {d.airlines.map((x) => {
+        const sold = x.booked.business_in_economy + x.booked.leisure + x.booked.budget + x.booked.business_cabin;
+        const own = x.seats_economy + x.seats_business;
+        const rev = x.flown ? x.flown.revenue : x.revenue;
+        const curve = (x.curve.sold ?? []).slice().reverse();          // kept nearest week first: draw far to near
+        const fares = (x.curve.fare ?? []).slice().reverse();
+        const hand = x.by_hand ? Object.entries(x.by_hand).filter(([, v]) => v != null) : [];
+        const hist = x.history ?? [];
+        return (
+          <div key={x.code} className="card stack">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <div><strong>{x.name}</strong> <span className="muted num">{x.code}</span></div>
+              <Badge tone={x.computer ? 'neutral' : 'info'}>{x.computer ? 'Computer-run' : 'Player'}</Badge>
+            </div>
+            <div className="grid4-d">
+              <Kpi label="Seats" value={num(own)} note={`${num(x.flights)} flights each way · ${pct(own / seats)} of the seats`} />
+              <Kpi label={x.flown ? 'Flown' : 'Sold so far'} value={pct((x.flown ? x.flown.economy + x.flown.business : sold) / (own || 1))} note={x.flown ? `${num(x.flown.empty)} seats empty` : `${num(sold)} booked`} />
+              <Kpi label="Revenue" value={inr(rev)} note={x.seat_km ? `RASK ${unit(rev / x.seat_km, 2)}${x.flown ? '' : ' so far'}` : undefined} />
+              <Kpi label="Saver fare" value={x.fares.saver == null ? '–' : inr(x.fares.saver)} note={x.seat_value.economy == null ? undefined : `seat value ${inr(x.seat_value.economy)}`} />
+            </div>
+            <Split v={{ business: x.booked.business_in_economy + x.booked.business_cabin, leisure: x.booked.leisure, budget: x.booked.budget }} />
+            {curve.some((v) => v != null) && <>
+              <Lines n={curve.length} yMax={Math.max(x.seats_economy, ...curve.map((v) => v ?? 0), 1)} fmt={(v) => num(v)} label="Economy seats sold by weeks out" series={[{ color: '#0B7A69', pts: curve }]} />
+              <Lines n={fares.length} yMax={Math.max(...fares.map((v) => v ?? 0), 1)} fmt={(v) => inr(v)} label="Saver fare by weeks out" series={[{ color: '#13201E', pts: fares }]} />
+            </>}
+            <div className="row tiny muted" style={{ flexWrap: 'wrap', gap: '4px 14px' }}>
+              <span>Connecting {num(x.booked.connecting)}</span>
+              <span>Turned away {num(x.turned_away)}</span>
+              {x.expected_economy != null && <span>Expected by departure {num(x.expected_economy)}</span>}
+              {x.flown && <span>No-shows {num(x.flown.no_shows)} · denied {num(x.flown.denied)}</span>}
+            </div>
+            {hist.length > 0 && <>
+              <table className="table fit">
+                <thead><tr><th>Weeks out</th><th className="r">Business</th><th className="r">Leisure</th><th className="r">Budget</th><th className="r">Saver</th><th className="r">Rival low</th></tr></thead>
+                <tbody>{hist.slice(0, 8).map((h) => (
+                  <tr key={h.weeks_out}><td>{h.weeks_out}{h.by_hand ? ' · by hand' : ''}</td><td className="r">{num(h.business)}</td><td className="r">{num(h.leisure)}</td>
+                    <td className="r">{num(h.budget)}</td><td className="r">{h.saver == null ? '–' : inr(h.saver)}</td><td className="r">{h.rival_low == null ? '–' : inr(h.rival_low)}</td></tr>))}</tbody>
+              </table>
+              <div className="tiny muted">Booked each week of selling · {num(hist.length)} {hist.length === 1 ? 'week' : 'weeks'} kept</div>
+            </>}
+            {hand.length > 0 && <div className="row" style={{ flexWrap: 'wrap' }}>{hand.map(([k, v]) => <Badge key={k} tone="accent">By hand: {k.replace(/_/g, ' ')} {String(v)}</Badge>)}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
