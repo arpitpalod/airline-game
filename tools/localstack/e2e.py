@@ -95,6 +95,8 @@ with sync_playwright() as p:
     page.get_by_label('One game week takes').select_option('1')
     page.get_by_role('button', name='Change the clock').click()
     toast_ok(page, 'now takes 1 hour')
+    page.get_by_role('heading', name='Storage').wait_for()   # 0055: the database and the files
+    page.get_by_text('weeks after flying').wait_for()
     print('the data bank: an admin reads a route\'s truth, read only (migration 0053)')
     page.get_by_role('heading', name='Data bank').wait_for()
     go(page, '/admin/databank')
@@ -634,6 +636,35 @@ wr = as_user(PLAYER, 'delete from route_week_history')
 assert wr.startswith('ERROR') and 'permission denied' in wr, f'a player could write history: {wr}'
 print(f'  a player sees {mine} of {all_rows} rows, a stranger none, and cannot delete')
 
+
+print('old week-by-week detail moves to files: the real archive function and the files it writes (migration 0055)')
+import gzip, json, urllib.request, glob
+def archive():
+    req = urllib.request.Request('http://localhost:54321/functions/v1/archive', data=b'{}', headers={'content-type': 'application/json'}, method='POST')
+    with urllib.request.urlopen(req, timeout=180) as r: return json.loads(r.read())
+first = archive()
+assert first == {**first, 'files': 0, 'rows': 0}, f'with a game year to keep nothing should move yet: {first}'
+W1 = sql("select id from worlds where name = 'World 1'")
+sql("update game_params set num = 3 where key = 'history_keep_weeks'; update game_params set num = 2 where key = 'history_batch'")
+ready = json.loads(sql("select public.history_next(1000)"))
+before = int(sql("select count(*) from route_week_history"))
+assert len(ready) >= 3, f'flight weeks ready to move: {len(ready)}'
+moved = archive()
+assert moved['files'] == 2 and moved['rows'] == ready[0]['rows'] + ready[1]['rows'] and moved['bytes'] > 0, f'the first call moves a batch of two: {moved}'
+files = sorted(glob.glob(f'/tmp/e2e-storage/history/*/week_*.csv.gz'))
+assert len(files) == 2, files
+lines = gzip.open(files[0], 'rt').read().strip().split('\n')
+assert lines[0].startswith('airline,origin,dest,route_id,week,sell_week,') and len(lines) - 1 == ready[0]['rows'], f'{lines[0][:60]} / {len(lines) - 1} rows'
+rec = sql("select count(*) || ',' || sum(rows) || ',' || sum(bytes) from history_files")
+assert rec == f"2,{moved['rows']},{moved['bytes']}", f'the record of files: {rec}'
+assert int(sql("select count(*) from route_week_history")) == before - moved['rows'], 'exactly the moved rows left the database'
+assert sum(os.path.getsize(f) for f in files) == moved['bytes'], 'the files are the size on record'
+while archive()['files'] > 0: pass   # the rest, a batch at a time
+assert sql("select public.history_next(10)") == '[]' and len(glob.glob('/tmp/e2e-storage/history/*/week_*.csv.gz')) == len(ready), 'every ready flight week is in a file'
+left = int(sql("select count(*) from route_week_history"))
+assert archive()['files'] == 0 and int(sql("select count(*) from route_week_history")) == left, 'a call with nothing ready changes nothing'
+print(f"  {len(ready)} flight weeks in files ({sum(os.path.getsize(f) for f in glob.glob('/tmp/e2e-storage/history/*/week_*.csv.gz')) // 1024} KB for {before - left} rows); {left} rows stay")
+sql("update game_params set num = 52 where key = 'history_keep_weeks'; update game_params set num = 6 where key = 'history_batch'")
 print('\nerrors:' if errors else '\nno page errors')
 for e in errors: print(' ', e)
 sys.exit(1 if errors else 0)

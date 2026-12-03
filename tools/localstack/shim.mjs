@@ -5,6 +5,9 @@
 //   /functions/v1/join                               same checks as supabase/functions/join (the invite code)
 //   /functions/v1/consultant                         passed to the real edge function, run under Deno on CONSULTANT_PORT
 //                                                    (run_e2e.sh starts it, with claude_stub.mjs in place of Claude)
+//   /functions/v1/archive                            passed to the real edge function, run under Deno on ARCHIVE_PORT
+//   /storage/v1/bucket, /object/<bucket>/<path>,     file storage for the service role only, kept under STORAGE_DIR
+//   /storage/v1/object/list/<bucket>                 (create a bucket, store a file, list a folder: what the archive uses)
 //   /rest/v1/<table>                                 PostgREST-style reads: select, eq/neq/gt/gte/lt/lte/in/is, order, limit
 //   /rest/v1/rpc/<function>                          function calls with named arguments
 // Every request runs as the caller's role with request.jwt.claims set, so row-level security applies as in Supabase.
@@ -12,6 +15,8 @@
 import http from 'http';
 import crypto from 'crypto';
 import pg from 'pg';
+import fs from 'fs';
+import path from 'path';
 
 pg.types.setTypeParser(1700, Number);   // numeric: PostgREST sends JSON numbers
 pg.types.setTypeParser(20, Number);     // bigint
@@ -216,6 +221,39 @@ const server = http.createServer(async (req, res) => {
       }).catch(() => null);
       if (!r) return send(503, { error: 'The consultant function is not running' });
       return send(r.status, await r.json());
+    }
+    if (p === '/functions/v1/archive') {   // the scheduler's hourly call: no sign-in, no input
+      const r = await fetch(`http://127.0.0.1:${process.env.ARCHIVE_PORT || 54332}/`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } }).catch(() => null);
+      if (!r) return send(503, { error: 'The archive function is not running' });
+      return send(r.status, await r.json());
+    }
+    if (p.startsWith('/storage/v1/')) {   // file storage, as far as the archive uses it; the service role only
+      const c = claimsOf(req);
+      if (c.role !== 'service_role') return send(403, { statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy' });
+      const root = process.env.STORAGE_DIR || '/tmp/e2e-storage';
+      const safe = (x) => x.split('/').filter((seg) => seg && seg !== '.' && seg !== '..').join('/');
+      if (p === '/storage/v1/bucket' && req.method === 'POST') {
+        const b = await body(req);
+        if (fs.existsSync(path.join(root, safe(String(b.id))))) return send(409, { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' });
+        fs.mkdirSync(path.join(root, safe(String(b.id))), { recursive: true });
+        return send(200, { name: b.id });
+      }
+      if (p.startsWith('/storage/v1/object/list/') && req.method === 'POST') {
+        const bucket = safe(p.slice('/storage/v1/object/list/'.length)), b = await body(req);
+        const dir = path.join(root, bucket, safe(String(b.prefix || '')));
+        const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => !b.search || n.includes(b.search)) : [];
+        return send(200, names.map((name) => ({ name, id: name, metadata: { size: fs.statSync(path.join(dir, name)).size } })));
+      }
+      if (p.startsWith('/storage/v1/object/') && req.method === 'POST') {
+        const [bucket, ...rest] = safe(p.slice('/storage/v1/object/'.length)).split('/');
+        if (!fs.existsSync(path.join(root, bucket))) return send(400, { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' });
+        const chunks = []; for await (const ch of req) chunks.push(ch);
+        const file = path.join(root, bucket, ...rest);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, Buffer.concat(chunks));
+        return send(200, { Id: file, Key: `${bucket}/${rest.join('/')}` });
+      }
+      return send(404, { message: `not in the shim: ${req.method} ${p}` });
     }
     if (p.startsWith('/rest/v1/rpc/') && req.method === 'POST') {
       return send(200, await rpc(p.slice('/rest/v1/rpc/'.length), await body(req), claimsOf(req)));

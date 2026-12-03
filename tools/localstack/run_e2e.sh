@@ -21,6 +21,10 @@ cd "$HERE" && node claude_stub.mjs > /tmp/claude_stub.out 2>&1 &
 SUPABASE_URL=http://localhost:54321 SUPABASE_ANON_KEY=$ANON SUPABASE_SERVICE_ROLE_KEY=$SERVICE ANTHROPIC_API_KEY=stub \
   CONSULTANT_CLAUDE_URL=http://127.0.0.1:54331/v1/messages NO_PROXY=localhost,127.0.0.1 \
   DENO_SERVE_ADDRESS=tcp:127.0.0.1:54330 "$HERE/node_modules/.bin/deno" run --allow-net --allow-env "$HERE/../../supabase/functions/consultant/index.ts" > /tmp/consultant.log 2>&1 &
+# The archive (migration 0055): the real edge function under Deno; the shim keeps its files under /tmp/e2e-storage.
+rm -rf /tmp/e2e-storage
+SUPABASE_URL=http://localhost:54321 SUPABASE_SERVICE_ROLE_KEY=$SERVICE NO_PROXY=localhost,127.0.0.1 \
+  DENO_SERVE_ADDRESS=tcp:127.0.0.1:54332 "$HERE/node_modules/.bin/deno" run --allow-net --allow-env "$HERE/../../supabase/functions/archive/index.ts" > /tmp/archive.log 2>&1 &
 cd "$HERE/../../app"
 VITE_SUPABASE_URL=http://localhost:54321 VITE_SUPABASE_ANON_KEY=$ANON npx vite build --outDir /tmp/dist-local --emptyOutDir >/dev/null
 npx vite preview --outDir /tmp/dist-local --port 4173 --strictPort > /tmp/preview.log 2>&1 &
