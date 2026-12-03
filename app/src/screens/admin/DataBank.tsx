@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { call } from '../../lib/api';
 import { useGame } from '../../lib/data';
-import { inr, num, pct, weekLabel } from '../../lib/format';
+import { inr, num, pct, unit, weekLabel } from '../../lib/format';
 import { Badge, Empty, ErrorBox, Field, Kpi, Loading, PageHeader, Stepper } from '../../components/ui';
 
 type ByType = { business: number; leisure: number; budget: number };
@@ -17,6 +17,9 @@ type Airline = {
   flown: { economy: number; business: number; revenue: number; no_shows: number; denied: number; empty: number | null } | null;
   curve: { sold: (number | null)[] | null; fare: (number | null)[] | null; seat_value: (number | null)[] | null };
   by_hand: Record<string, unknown> | null; selling_way: string | null;
+  // 0054: the flight week, week of selling by week of selling, nearest first
+  history?: { weeks_out: number; business: number; leisure: number; budget: number; business_cabin: number; saver: number | null;
+              rival_low: number | null; turned_away: number; taken: number; by_hand: boolean }[];
 };
 export type DataBankRoute = {
   pair: { a: string; b: string; city_a: string; city_b: string; km: number; international: boolean; week: number; week_now: number; flown: boolean };
@@ -309,6 +312,7 @@ function Airlines({ d }: { d: DataBankRoute }) {
         const curve = (x.curve.sold ?? []).slice().reverse();          // kept nearest week first: draw far to near
         const fares = (x.curve.fare ?? []).slice().reverse();
         const hand = x.by_hand ? Object.entries(x.by_hand).filter(([, v]) => v != null) : [];
+        const hist = x.history ?? [];
         return (
           <div key={x.code} className="card stack">
             <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -318,7 +322,7 @@ function Airlines({ d }: { d: DataBankRoute }) {
             <div className="grid4-d">
               <Kpi label="Seats" value={num(own)} note={`${num(x.flights)} flights each way · ${pct(own / seats)} of the seats`} />
               <Kpi label={x.flown ? 'Flown' : 'Sold so far'} value={pct((x.flown ? x.flown.economy + x.flown.business : sold) / (own || 1))} note={x.flown ? `${num(x.flown.empty)} seats empty` : `${num(sold)} booked`} />
-              <Kpi label="Revenue" value={inr(rev)} note={x.seat_km ? `RASK ${inr(rev / x.seat_km, { digits: 2 })}` : undefined} />
+              <Kpi label="Revenue" value={inr(rev)} note={x.seat_km ? `RASK ${unit(rev / x.seat_km, 2)}${x.flown ? '' : ' so far'}` : undefined} />
               <Kpi label="Saver fare" value={x.fares.saver == null ? '–' : inr(x.fares.saver)} note={x.seat_value.economy == null ? undefined : `seat value ${inr(x.seat_value.economy)}`} />
             </div>
             <Split v={{ business: x.booked.business_in_economy + x.booked.business_cabin, leisure: x.booked.leisure, budget: x.booked.budget }} />
@@ -332,6 +336,15 @@ function Airlines({ d }: { d: DataBankRoute }) {
               {x.expected_economy != null && <span>Expected by departure {num(x.expected_economy)}</span>}
               {x.flown && <span>No-shows {num(x.flown.no_shows)} · denied {num(x.flown.denied)}</span>}
             </div>
+            {hist.length > 0 && <>
+              <table className="table fit">
+                <thead><tr><th>Weeks out</th><th className="r">Business</th><th className="r">Leisure</th><th className="r">Budget</th><th className="r">Saver</th><th className="r">Rival low</th></tr></thead>
+                <tbody>{hist.slice(0, 8).map((h) => (
+                  <tr key={h.weeks_out}><td>{h.weeks_out}{h.by_hand ? ' · by hand' : ''}</td><td className="r">{num(h.business)}</td><td className="r">{num(h.leisure)}</td>
+                    <td className="r">{num(h.budget)}</td><td className="r">{h.saver == null ? '–' : inr(h.saver)}</td><td className="r">{h.rival_low == null ? '–' : inr(h.rival_low)}</td></tr>))}</tbody>
+              </table>
+              <div className="tiny muted">Booked each week of selling · {num(hist.length)} {hist.length === 1 ? 'week' : 'weeks'} kept</div>
+            </>}
             {hand.length > 0 && <div className="row" style={{ flexWrap: 'wrap' }}>{hand.map(([k, v]) => <Badge key={k} tone="accent">By hand: {k.replace(/_/g, ' ')} {String(v)}</Badge>)}</div>}
           </div>
         );

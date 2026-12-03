@@ -267,7 +267,9 @@ if (process.argv.includes('--fingerprint')) {
       select al.code || ':' || rt.origin || '-' || rt.dest || ':' || w.week || ':' ||
              (select string_agg(round(j.value::numeric, 2)::text, ',' order by j.key) from jsonb_each_text(to_jsonb(w) - 'route_id' - 'airline_id' - 'world_id') j
                where j.value ~ '^-?[0-9]+(\\.[0-9]+)?(e[-+]?[0-9]+)?$') as x
-        from public.route_weeks w join public.routes rt on rt.id = w.route_id join public.airlines al on al.id = w.airline_id where w.world_id = $1),
+        from public.route_weeks w join public.routes rt on rt.id = w.route_id join public.airlines al on al.id = w.airline_id where w.world_id = $1
+         -- from 0054 flown flight weeks are kept: hash the weeks the old rule kept (13 flown weeks back), so the hash can be compared
+         and w.week >= game.week_of((select game_day from public.worlds where id = $1)) - (select num from public.game_params where key = 'rm_history_weeks')::int),
     ad as (
       select al.code || ':' || d.game_day || ':' ||
              (select string_agg(round(j.value::numeric, 0)::text, ',' order by j.key) from jsonb_each_text(to_jsonb(d) - 'airline_id') j

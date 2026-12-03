@@ -102,6 +102,10 @@ with sync_playwright() as p:
     page.get_by_role('heading', name='Booking curve').wait_for()
     page.get_by_role('heading', name='Price sensitivity').wait_for()
     page.get_by_role('heading', name='Airlines flying it').wait_for()
+    page.get_by_title('Week 20', exact=True).click()   # a flight week after the pre-launch, picked on the year's bars
+    page.get_by_role('columnheader', name='Rival low').first.wait_for()   # 0054: each airline's rows, week of selling by week of selling
+    page.get_by_text('kept').first.wait_for()
+    shot(page, 'p04c-databank-airlines')
     # on a phone the browser widens the window to fit the page, so compare with the phone's own 390, and every card with its content
     assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the data bank page is wider than the phone'
     assert page.evaluate("[...document.querySelectorAll('.card')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a data bank table is wider than its card'
@@ -610,6 +614,25 @@ with sync_playwright() as p:
     shot(page, 'p20-worlds')
     ctx.close()
     b.close()
+
+print('week-by-week history: a player reads only their own routes and cannot write (migration 0054)')
+def as_user(uid, q):
+    claims = '{"sub":"%s","role":"authenticated"}' % uid
+    r = subprocess.run(['psql', '-h', '/tmp', '-p', os.environ.get('PGPORT', '54322'), '-U', 'postgres', '-At', '-c',
+                        f"begin; set local role authenticated; select set_config('request.jwt.claims', '{claims}', true); {q}; rollback;"],
+                       capture_output=True, text=True)
+    return r.stdout.strip().split('\n')[-2] if r.returncode == 0 else 'ERROR ' + r.stderr.strip()
+PLAYER = sql("select a.user_id from airlines a join worlds w on w.id = a.world_id where w.name = 'World 1' and not a.is_ai and a.user_id is not null limit 1")
+all_rows = int(sql("select count(*) from route_week_history"))
+own = as_user(PLAYER, "select count(*) || ',' || count(*) filter (where r.airline_id not in (select id from airlines where user_id = auth.uid())) "
+                      "from route_week_history h join routes r on r.id = h.route_id")
+mine, others = [int(x) for x in own.split(',')]
+assert 0 < mine < all_rows and others == 0, f'history rows seen by a player: {own} of {all_rows}'
+nobody = as_user('00000000-0000-0000-0000-00000000dead', 'select count(*) from route_week_history')
+assert nobody == '0', f'a stranger sees history rows: {nobody}'
+wr = as_user(PLAYER, 'delete from route_week_history')
+assert wr.startswith('ERROR') and 'permission denied' in wr, f'a player could write history: {wr}'
+print(f'  a player sees {mine} of {all_rows} rows, a stranger none, and cannot delete')
 
 print('\nerrors:' if errors else '\nno page errors')
 for e in errors: print(' ', e)

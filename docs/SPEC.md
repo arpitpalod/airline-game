@@ -1271,6 +1271,51 @@ The pricing rebuild of section 21, stage 1, first of three merges (the data bank
 
 **Tested.** `checks_39` (32 checks): players are refused, an admin reads either way round; the expected week rebuilt by hand from the kept data; the swing is the engine's own seed and the answer is the same twice; the curve ends at everyone and business books last; fewer travellers at each higher fare and never more than there are; budget travellers most sensitive, the late mix least; the pairs that could flow; the year's week agrees with the week itself; an unflown, an international and a flown-out week; each airline's figures against `route_weeks`; a lever set by hand shows; all four functions are stable. One fault found while building: `greatest` and `least` skip a null, so a week with no gem came out as the upper limit (e^300) until the sum was given a 0 first. The app test opens the page on a phone, for a flown sector and an unflown pair. A second fault found there: four tables were wider than their cards, and the first width check could not see it (a phone browser widens its window to fit the page, so the page never looked wider than the window); the tables now use a tighter style (`.table.fit`) and the test compares the page with the phone's own 390 points and every card with its content.
 
+### 14.42 Every flight week kept, week by week (migration 0054, 4 Dec 2026)
+
+The pricing rebuild of section 21, stage 1, second of three merges. Nothing changes for players: no fare, booking or result moves (the 200-day fingerprint is unchanged).
+
+**Flown flight weeks are no longer deleted** (owner, 3 Dec). `game.sell_insights` deleted a route's flight week 13 weeks after it flew (`rm_history_weeks`, now unused). Every reader of old weeks already names the weeks it wants (What works where, the computer-run airlines' reviews, the week sheet's usual curve, alerts, the consultant, the app's last 14 flown weeks), so keeping them changes no result. `route_weeks` grows by one row per route and week flown: about 2,700 rows and 3 MB a game year for Test World's 51 routes.
+
+**The week-by-week history, as rows** (`route_week_history`). One row per route, flight week and week of selling, written once by `game.rm_history` at the end of that week's selling (the last step of `game.rm_sell`) and never changed. One typed column per attribute, so a new attribute is a new column and old rows are untouched. The route says whose it is, so a row carries no world or airline of its own. Players read their own routes' rows; nobody but the engine writes.
+
+| Kept per week of selling | Columns |
+|---|---|
+| Booked that week by business, leisure and budget travellers, on Saver and on Flexi | `b_bs`, `b_bf`, `b_ls`, `b_lf`, `b_us`, `b_uf` |
+| The business cabin; connecting travellers by type | `b_bb`; `b_cb`, `b_cl`, `b_cu` |
+| Booked so far (the running totals at that moment) | `t_be`, `t_l`, `t_u`, `t_b`, `t_f`, `t_cx` |
+| Fares on sale: Saver, Flexi, business cabin; whether Saver is open | `price_s`, `price_f`, `price_b`, `saver_open` |
+| What a seat was worth: economy, business cabin | `bid_e`, `bid_b` |
+| Seats on sale; economy seats that may be sold beyond the cabin | `seats_e`, `seats_b`, `over_e` |
+| Money taken that week: all economy, of it Flexi and connections; business cabin | `rev_e`, `rev_f`, `rev_cx`, `rev_b` |
+| The forecast: travellers still expected on the market by type; economy bookings expected by departure | `fc_b`, `fc_l`, `fc_u`, `exp_e` |
+| The lowest economy fare a rival had on sale for the flight week (empty: alone) | `rival_low` |
+| Travellers turned away that week | `lost` |
+| Settings in force: selling way, overbooking, when Saver closes, the forecast moved by hand, fare floor and ceiling, network selling, whether the week had a setting of its own | `policy`, `ob`, `saver_days`, `demand_pct`, `fare_min`, `fare_max`, `network`, `by_hand` |
+
+Until now a flight week kept only running totals, with nothing by traveller type week by week, nothing for the business cabin and no forecast, plus three packed lists of 52 points. Those lists (`sold_n`, `price_n`, `bid_n`) stay for now: the week sheet and the Seats on sale graph read them, and both screens go in stage 3, so the lists go with them instead of being rewired first.
+
+**The world's week** (`world_weeks`): one row per world and week of selling with the fare level, the fuel price and the rupee. Admins read it. The data bank now shows a past week's fares at that week's own fare level.
+
+**The data bank** lists, for each airline on the sector, its rows for the chosen flight week (weeks out, booked by type, Saver fare, lowest rival fare), nearest first.
+
+**Space, measured** (real Postgres 16, 7,176 rows): 201 bytes a row, 275 with its index. The estimate in section 21 (20 MB a game year for Test World) was about half the truth.
+
+| | Rows a game week | A game week | A game year | A game year takes |
+|---|---|---|---|---|
+| One route | 52 | 14 KB | 0.74 MB | |
+| Test World: 51 routes, a week an hour | 2,650 | 0.73 MB | 38 MB | 2.2 days |
+| World 1 at 80 routes (assumed), a week in 4 hours | 4,160 | 1.1 MB | 60 MB | 8.7 days |
+| A full world: 50 airlines, 1,000 routes (assumed) | 52,000 | 14 MB | 740 MB | 8.7 days |
+
+The free database is 500 MB with 50 MB used. With Test World and World 1 both running and nothing moved to files, it fills in about 18 days. Moving old detail to files is therefore the next merge, before the score. Proposed rule for it: a flight week's rows move to a file once it has flown 13 weeks ago, since a route then needs about 2,030 rows live (0.56 MB): Test World and World 1 together about 75 MB. A full world of 1,000 routes would still need about 560 MB live, more than the free plan: at that size the choice is the paid plan (8 GB) or fewer rows for far flight weeks. Not a question for the playtest's sizes.
+
+**Not split into parts by world and game year**, as section 21 first said: each part would be a table of its own that the app's API exposes, each needing its own access rule, and the engine would have to create tables while it runs. One plain table, added to in order of the week of selling (a small block-range index finds a span of weeks), cleared by flight week once copied to files.
+
+**Time.** The new step took 86 ms for 2,392 rows on a selling day of 4.7 seconds (local, two other jobs running).
+
+**Tested.** `checks_40` (17 checks): one row for every flight week on sale each week of selling, out to a year ahead; the rows add up to the flight week's totals by traveller type, in money and in travellers turned away; the latest row's totals, fares, seat value and forecast; the settings in force; the lowest rival fare, empty only where the airline sells alone; a forecast moved by hand on that week's next row and no other; rows already written never change; a flown week kept past the old limit with its history; the world's week; who may read; the data bank's rows; a past week at its own fare level; nothing written by worlds on the first engine. The app test opens the rows on the data bank page and, on real Postgres as a signed-in player, reads only its own rows and is refused a delete. The 200-day fingerprint (now hashing the 13 flown weeks the old rule kept, so it can be compared) is unchanged.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -1570,7 +1615,7 @@ A button never fails and is never dead (the rule of 14.27): it names the first w
 
 **The truth must stop being public.** Today every player's app can read `markets` (travellers by type, reference fare) and the traveller types' price values in `game_params`, and the sheet for putting an aircraft on a route shows travellers a week for free (14.27), which is why nobody needs a study. With the redesign those are for admins only; players' screens show autopilot's estimate with its range (owner agreed, 3 Dec: otherwise the route study is useless).
 
-**The build, change by change** (proposed 3 Dec 2026; the owner said to start coding on 4 Dec, 00:18 IST; stage 1 is built as three merges, the first being 14.41).
+**The build, change by change** (proposed 3 Dec 2026; the owner said to start coding on 4 Dec, 00:18 IST; stage 1 is built as three merges, the first being 14.41 and the second 14.42; moving old detail to files comes before the third).
 
 Rules. Added: a hidden true price sensitivity per city pair and world; autopilot's knowledge per airline and sector (forecast, price estimate, rivals seen), learned from its own flown weeks and started from the region's average or a study; the score per sector and week (what it could earn with full knowledge and that airline's seats; revenue and RASK lost by the five causes and as spill or spoil); the four pricing levers for chosen flight weeks; the capacity lever (a round trip on free hours or moved from another route, booked travellers moved, flying cost shown); the lead times above; autopilot's skill as an admin value; feeder and de-feeder sectors kept by name. Changed: autopilot prices from what it has learned and no longer from the true demand, so every airline's results change from that week; a study feeds autopilot; computer-run airlines run the same autopilot with hand settings drawn at random, tuned level with active players; flights may differ by flight week; a new route flies 8 weeks after opening; Removed: the selling way, overbooking, Saver closing and fare floor and ceiling per route and per flight week (all three stay as airline-wide choices).
 
