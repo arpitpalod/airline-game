@@ -1243,6 +1243,34 @@ Section 20 is the plan; this is what was built. Every world made before 0052, Wo
 
 **Tested.** `checks_38`: a year on sale; fares, bid price and Saver state on every flight week, different by week; Saver closed within 7 days and open three weeks out; Flexi a minority; overbooking seats on sale and never sold beyond; expected at least sold; the booking curve recorded; the network, route and week levers and where each comes from; refusals (past weeks, beyond the sale, unknown levers, a ceiling below the floor, Saver days, another airline's); row-level security on the lever tables; the week sheet; the preview changes nothing, no overbooking bumps fewer, aggressive sells more and flies fewer seats empty, more expected demand prices higher, Fill every seat sells more at a lower fare than Top fares; a week's floor and policy in force at the next selling; aggressive puts more seats on sale; spoil recorded when flown; alerts. The app test (`e2e.py`) compares the ways, opens a week, previews and saves a week's overbooking, opens the calendar and saves the network's overbooking. Every exponential in the new code is bounded (±300): the live database raises an error on an underflow that the local one lets pass.
 
+### 14.41 The data bank (migration 0053, 4 Dec 2026)
+
+The pricing rebuild of section 21, stage 1, first of three merges (the data bank; keeping every flight week; the score). Nothing changes for players.
+
+**What it is.** A route's truth for any city pair and any flight week, flown or not, and the airlines flying it that week. Game admins only (`profiles.is_admin`), read only. Nothing is stored: every figure is worked out when asked, from the values and formulas the selling engine itself uses, and comes out the same every time. That is possible because the engine already draws each flight week's swing from a fixed seed (`game.hash_normal` of world, pair and flight week, in `game.rm_setup`), so a week's truth never needed its own row to be exact.
+
+**Functions.** `public.data_bank(world, a, b, week)` and `public.data_bank_pairs(world)` (the pairs flown in the world, for the picker); behind them `game.truth_route` and `game.truth_curve` (not callable from the app). All four are STABLE: they write and lock nothing. No table, and no existing function is touched, so the fingerprint cannot move.
+
+**The route part.**
+
+| Shown | How it is worked out |
+|---|---|
+| Travellers that week, by business, leisure and budget: what airlines expect, and the truth | 7 days × the pair (`markets.n_*`) × the world's size × season × growth to that week × festivals and events; the truth also × hidden demand (`game.gem_market`) × the week's swing. Each factor is shown |
+| Booking curve | Of all who will want to fly, the share who have come to book by each week out (51 to 0), by type: the engine's curves, with the early tail for leisure and budget |
+| Fare range | The reference fare at the world's fare level, and the travellers one airline alone would carry (two round trips a day, a standard cabin: the route study's yardstick) at fares from half to twice it |
+| Price sensitivity | Bookings lost to a fare 10% up, by type and by weeks out (the mix of travellers booking then); the share of flyers an airline 10% dearer than an equal rival keeps; no-shows by type |
+| Connections | What a stop and a longer way round cost each type, as a share of the fare; the twelve busiest city pairs that could flow over the route, with the airport they would change at, the other sector and how much longer the way is (the engine's limits: legs of 150 km or more, at most 2.5 times direct) |
+| The year ahead | 52 weeks from now: what airlines expect and the truth, festivals named, hidden demand marked |
+| A study here, and limits | What a quick and a full study would report before their own error; next quarter against today; both airports' slots and runway class; seats allowed with the other country |
+
+**The airlines part**, from `route_weeks` for that flight week: flights, seats, seat-km, bookings by traveller type, Flexi and connecting, fares, seat value, revenue, bookings expected, travellers turned away, the results once flown, the booking, fare and seat-value curves, the selling way and any lever set by hand.
+
+**Not there yet:** the feeder and de-feeder sectors of each airline by name (only a route's total connecting travellers is kept today), a true price sensitivity per market (today's is by traveller type and world), the fare level of past weeks (only today's is kept), and the share earned of what the route could earn. They come with the next merges.
+
+**The app.** Admin has a Data bank card that opens `/admin/databank`: a sector (the pairs flown, or any two airports), a flight week, then the route and the airlines on it.
+
+**Tested.** `checks_39` (29 checks): players are refused, an admin reads either way round; the expected week rebuilt by hand from the kept data; the swing is the engine's own seed and the answer is the same twice; the curve ends at everyone and business books last; fewer travellers at each higher fare and never more than there are; budget travellers most sensitive, the late mix least; the pairs that could flow; the year's week agrees with the week itself; an unflown, an international and a flown-out week; each airline's figures against `route_weeks`; a lever set by hand shows; all four functions are stable. One fault found while building: `greatest` and `least` skip a null, so a week with no gem came out as the upper limit (e^300) until the sum was given a 0 first.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -1449,7 +1477,7 @@ Every lever shows, before it is set, the expected revenue, load, spill, spoil an
 
 Tuning targets (to check in the season simulation): world load factors 75 to 88%, fares within the range of the first engine's, spill and spoil each under about 10% of capacity for Balanced, and no price war below the per-traveller cost.
 
-## 21. Pricing: one market, two chairs (design in discussion, 3 Dec 2026; nothing built)
+## 21. Pricing: one market, two chairs (design agreed 3 Dec 2026; being built from 4 Dec, see 14.41 onward)
 
 The owner and Claude are re-deriving how a player meets revenue management. This section records what is agreed so far, so it survives between sessions. Mockups only: the Design canvas "Airline game: dynamic pricing mockups" (`ChairCEO`, `ChairAnalyst`). No game code until the owner says so.
 
@@ -1542,7 +1570,7 @@ A button never fails and is never dead (the rule of 14.27): it names the first w
 
 **The truth must stop being public.** Today every player's app can read `markets` (travellers by type, reference fare) and the traveller types' price values in `game_params`, and the sheet for putting an aircraft on a route shows travellers a week for free (14.27), which is why nobody needs a study. With the redesign those are for admins only; players' screens show autopilot's estimate with its range (owner agreed, 3 Dec: otherwise the route study is useless).
 
-**The build, change by change** (proposed 3 Dec 2026; to be approved by the owner before any code).
+**The build, change by change** (proposed 3 Dec 2026; the owner said to start coding on 4 Dec, 00:18 IST; stage 1 is built as three merges, the first being 14.41).
 
 Rules. Added: a hidden true price sensitivity per city pair and world; autopilot's knowledge per airline and sector (forecast, price estimate, rivals seen), learned from its own flown weeks and started from the region's average or a study; the score per sector and week (what it could earn with full knowledge and that airline's seats; revenue and RASK lost by the five causes and as spill or spoil); the four pricing levers for chosen flight weeks; the capacity lever (a round trip on free hours or moved from another route, booked travellers moved, flying cost shown); the lead times above; autopilot's skill as an admin value; feeder and de-feeder sectors kept by name. Changed: autopilot prices from what it has learned and no longer from the true demand, so every airline's results change from that week; a study feeds autopilot; computer-run airlines run the same autopilot with hand settings drawn at random, tuned level with active players; flights may differ by flight week; a new route flies 8 weeks after opening; Removed: the selling way, overbooking, Saver closing and fare floor and ceiling per route and per flight week (all three stay as airline-wide choices).
 
