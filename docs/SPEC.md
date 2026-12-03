@@ -1453,11 +1453,11 @@ Tuning targets (to check in the season simulation): world load factors 75 to 88%
 
 The owner and Claude are re-deriving how a player meets revenue management. This section records what is agreed so far, so it survives between sessions. Mockups only: the Design canvas "Airline game: dynamic pricing mockups" (`ChairCEO`, `ChairAnalyst`). No game code until the owner says so.
 
-**The lens.** Every rupee a market fails to earn is spill (sold too cheap, or too few seats) or spoil (seats flew empty). RASK is the measure on both chairs: the market's RASK now, the RASK it could reach, and the gap split by cause. With costs fixed, a point of RASK is a point of margin, and the screens show that.
+**The lens.** Every rupee a market fails to earn is spill (sold too cheap, or too few seats) or spoil (seats flew empty). RASK is the measure on both chairs: the market's RASK now, the RASK it could reach, and the gap split by cause. These screens show revenue and RASK only: no cost or margin element on them (owner, 3 Dec).
 
-**Two chairs per market.** The CEO's chair by default: the score (share of what the market could earn), why (the gap by cause, in rupees and RASK), the picture, and one call with both outcomes priced. The analyst's chair when the player wants the workings. The same pattern goes to the other departments later.
+**Two chairs per market.** The CEO's chair by default: capacity first (owner, 3 Dec: capacity comes above everything in revenue management), then the score (share of what the market could earn), why (the gap by cause, in rupees and RASK), the picture, and one call with both outcomes priced. The analyst's chair when the player wants the workings. The same pattern goes to the other departments later.
 
-**One cause, one card, one lever** (owner, 3 Dec: a card without a lever has no place). The analyst's cards are the CEO's "why" rows:
+**One cause, one card, one lever** (owner, 3 Dec: a card without a lever has no place). The analyst's cards are the CEO's "why" rows, biggest loss first; supply is the CEO's capacity card:
 
 | Cause | Card | Evidence shown | Lever, for one flight week |
 |---|---|---|---|
@@ -1465,20 +1465,36 @@ The owner and Claude are re-deriving how a player meets revenue management. This
 | Price sensitivity | Are we priced right? | How each traveller type reacted to fare moves, with the range of the estimate | Fares above or below autopilot (a move by hand also tightens the estimate; proposed in place of a separate price test) |
 | Rival fares | What are rivals charging? | Own fare against the rival's by weeks before departure | Hold, match or undercut |
 | Network pricing | Who gets the seat? | Local against connecting travellers on the leg | Feed the network, balanced, locals first |
-| Supply | Do we have enough seats? | Fare against what a seat is worth (the bid price) | One flight fewer, as planned, one more (not built; needs a spare aircraft that week) |
 
 Overbooking and Saver closing stay airline-wide (principle 10).
 
 **Every lever** shows, before it is set, the money and the RASK both ways (if the bet is right, if it is wrong), and what the player's hand settings on that lever have earned on the sector so far. Nothing compares "the system" with the player in one blunt total (owner, 3 Dec). A hand setting ends when its week has flown.
 
-**Filters on the analyst's chair:** sector, one flight week picked on a calendar that marks festivals and the weeks worth a look, and cabin. No named periods such as "Diwali weeks" (owner, 3 Dec).
+**Filters on the analyst's chair:** sector (listed by RASK still to gain), flight weeks picked on a calendar that marks festivals, the weeks worth a look and the weeks already set by hand, and cabin. One week or several in one go (owner, 3 Dec); no named periods such as "Diwali weeks". Traveller types on every screen are the game's: business, leisure, budget.
 
 **Words.** No "system", "system setting" or similar on any screen: the airline runs on autopilot unless something is set by hand (the word is Claude's proposal). No explaining text (principle 9): a headline, a chart and one line with the money and RASK.
 
 **Where the room for hand work comes from** (principle 10: effort is to be rewarded). The database already holds what works on every market (the market model: demand by traveller type and week, festivals, gems, sensitivity); today's engine prices straight from it, so nothing is left to find. The redesign keeps that as the yardstick ("could earn") and has autopilot price from what the airline has learned instead: its own flown history, the region's average sensitivity until fare moves narrow it, a route study on a new route (none, quick ±35%, full ±12%: section 14.7), rivals' moves only once seen. The gap between the two is the revenue and RASK lost, by cause. How wide the gap should be is open.
 
+**Capacity on the CEO's chair** (sketch; not built). Seats a week and flights, share of the market's seats, load factor, travellers who wanted to fly for every 100 seats (the rest were turned away), what a seat is worth here against the network (the bid price), and the share of seats carrying connecting travellers. One call: add or drop a round trip, and where it comes from. The game finds the aircraft (same type and base, free hours in its week: the rule of section 5); the CEO only chooses the source: free hours, another route (both routes' RASK shown, and the travellers booked there who must be moved), or nothing. Revenue rises and RASK falls unless the seats fill: that is the trade-off shown. Today flights are a standing weekly pattern per aircraft and route (`set_rotation`); a change for chosen weeks does not exist. A planner's chair (each aircraft's week as flown and free hours) is the second chair for capacity, later.
+
+**Studies feed both chairs** (owner, 3 Dec: a study nobody's screens use is a study nobody buys). Today a study is only a card to read. In the redesign it is what autopilot knows about a market:
+
+| A study gives (section 14.7) | Where it lands |
+|---|---|
+| Travellers a day on the pair, as a range | Autopilot's forecast on a route with little history, and how wide its error is: no study, a quick one (±35%), a full one (±12%) |
+| Travellers turned away, how full all airlines are | The CEO's capacity card: a market short of seats overall |
+| Business, leisure and budget mix (full study) | The booking curve by traveller type; where the price estimate starts |
+| Next quarter's demand against today (full study) | The calendar's weeks worth a look; the forecast for coming weeks |
+| Something unusual coming (gems, section 14.33) | The calendar's weeks worth a look |
+| Connecting travellers at a hub (hub study, section 14.32) | Who gets the seat |
+
+**The data bank** is what the database already holds about every market, and what "could earn" is measured against: travellers a day by type (`markets.n_biz`, `n_lei`, `n_bud`), distance and reference fare; festivals and events by type (`demand_events`); hidden demand per world (`game.world_gems`); growth, season mix, the weekly swing, how early each type books, how each reacts to price, no-shows and connections (`game_params`, `regions`, `world_params`). New with the redesign: a true price sensitivity per market, and what each airline's autopilot has learned. The owner wants an admin page that shows it (a separate page under Admin): a market and week give the truth, what the best pricing would earn, and each airline's revenue and RASK lost by cause. Open: who may see it, because founders are admins of their worlds and fly in them.
+
+**How good autopilot is** (owner, 3 Dec). About 84% of what a market could earn once a route has flown about three months; lower before that; and lower in markets where all airlines together have too few seats. Computer-run airlines follow the same curve.
+
 **Computer-run airlines** stay level with active players (owner, 3 Dec): they may know the truth and apply it with randomness, tuned so they are neither easy prey nor unbeatable. The level is a game value, to be set with the width of the gap.
 
 **Regions.** The same cards everywhere; a different cause leads in each (India: forecast; Middle East: who gets the seat; United States: price; Europe: seats). Traveller types differ by region (the Middle East needs "changing planes" as its own type).
 
-**Open.** The width of the gap; whether fares by hand replace the price test; picking several weeks at once on the calendar; the rival and seats levers on the server; the other regions' screens; the same pattern for other departments.
+**Open.** Whether fares by hand replace the price test; who may see the data bank page; whether capacity may be set for chosen weeks only; the rival and capacity levers on the server; the other regions' screens; the same pattern for other departments.
