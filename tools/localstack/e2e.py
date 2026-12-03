@@ -102,10 +102,14 @@ with sync_playwright() as p:
     page.get_by_role('heading', name='Booking curve').wait_for()
     page.get_by_role('heading', name='Price sensitivity').wait_for()
     page.get_by_role('heading', name='Airlines flying it').wait_for()
-    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'), 'the data bank page is wider than the phone'
+    # on a phone the browser widens the window to fit the page, so compare with the phone's own 390, and every card with its content
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the data bank page is wider than the phone'
+    assert page.evaluate("[...document.querySelectorAll('.card')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a data bank table is wider than its card'
     page.get_by_label('Sector').select_option('other')
     page.get_by_label('First airport').fill('BLR'); page.get_by_label('Second airport').fill('IXC')
     page.get_by_text('Nobody has seats on sale').wait_for()
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the data bank page is wider than the phone (another pair)'
+    assert page.evaluate("[...document.querySelectorAll('.card')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a data bank table is wider than its card (another pair)'
     shot(page, 'p04c-databank')
     go(page, '/admin')
     print('admin sets this world\'s disruptions')

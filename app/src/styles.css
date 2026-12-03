@@ -162,6 +162,11 @@ input, select { font: inherit; color: inherit; }
 .table tr.link:hover td { background: #FAFBFC; }
 .table tr.me td { background: var(--accent-soft); }
 .table .r { text-align: right; font-variant-numeric: tabular-nums; }
+.table.fit th, .table.fit td { padding: 9px 5px; }
+.table.fit th { white-space: normal; vertical-align: bottom; }
+.table.fit th:first-child, .table.fit td:first-child { padding-left: 0; }
+.table.fit th:last-child, .table.fit td:last-child { padding-right: 0; }
+.table.fit td.r { white-space: nowrap; }
 .scroll-x { overflow-x: auto; }
 
 /* ---------- Buttons ---------- */

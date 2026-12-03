@@ -132,7 +132,7 @@ function Travellers({ d }: { d: DataBankRoute }) {
           {t.hidden_demand.map((g, i) => <Badge key={i} tone="accent">Hidden: {g.kind.replace(/_/g, ' ')} ×{g.factor}</Badge>)}
         </div>
       )}
-      <table className="table">
+      <table className="table fit">
         <thead><tr><th>How the week is made</th>{TYPES.map(([k, n]) => <th key={k} className="r">{n}</th>)}</tr></thead>
         <tbody>
           {row('An ordinary week', (k) => num(p.ordinary_week[k]))}
@@ -198,7 +198,7 @@ function Curve({ d }: { d: DataBankRoute }) {
       <h2>Booking curve</h2>
       <Lines n={c.weeks_out.length} yMax={1} fmt={() => '100%'} label="Share of the week's travellers who have come to book, by weeks out"
         series={[...TYPES.map(([k, , col]) => ({ color: col, pts: c[k] })), { color: '#13201E', dash: true, pts: c.all }]} />
-      <table className="table">
+      <table className="table fit">
         <thead><tr><th>Come to book by</th>{TYPES.map(([k, n]) => <th key={k} className="r">{n}</th>)}<th className="r">All</th></tr></thead>
         <tbody>
           {[26, 12, 8, 4, 2, 1].map((o) => <tr key={o}><td>{o} {o === 1 ? 'week' : 'weeks'} out</td>{TYPES.map(([k]) => <td key={k} className="r num">{pct(at(c[k], o))}</td>)}<td className="r num strong">{pct(at(c.all, o))}</td></tr>)}
@@ -214,7 +214,7 @@ function Fares({ d }: { d: DataBankRoute }) {
     <div className="card stack">
       <h2>Fare range</h2>
       <p className="tiny muted">One airline alone, two round trips a day.</p>
-      <table className="table">
+      <table className="table fit">
         <thead><tr><th>Fare</th><th className="r">Travellers</th><th style={{ width: '40%' }} /></tr></thead>
         <tbody>
           {f.at_fare.filter((r) => r.pct % 20 === 0 || r.pct === 50).map((r) => (
@@ -236,7 +236,7 @@ function Price({ d }: { d: DataBankRoute }) {
   return (
     <div className="card stack">
       <h2>Price sensitivity</h2>
-      <table className="table">
+      <table className="table fit">
         <thead><tr><th>A fare 10% up</th>{TYPES.map(([k, n]) => <th key={k} className="r">{n}</th>)}</tr></thead>
         <tbody>
           <tr><td>Bookings lost</td>{TYPES.map(([k]) => <td key={k} className="r num">{num(s.fall_pct[k], 1)}%</td>)}</tr>
@@ -244,7 +244,7 @@ function Price({ d }: { d: DataBankRoute }) {
           <tr><td>No-shows</td>{TYPES.map(([k]) => <td key={k} className="r num">{num(d.no_shows_pct[k], 1)}%</td>)}</tr>
         </tbody>
       </table>
-      <table className="table">
+      <table className="table fit">
         <thead><tr><th>Weeks out</th><th className="r">Bookings lost</th><th className="r">Business share</th></tr></thead>
         <tbody>{s.by_weeks_out.map((r) => <tr key={r.weeks_out}><td>{r.weeks_out}</td><td className="r num">{num(r.fall_pct, 1)}%</td><td className="r num">{pct(r.business_share)}</td></tr>)}</tbody>
       </table>
@@ -257,7 +257,7 @@ function Connections({ d }: { d: DataBankRoute }) {
   return (
     <div className="card stack">
       <h2>Connections</h2>
-      <table className="table">
+      <table className="table fit">
         <thead><tr><th>Worth, as a share of the fare</th>{TYPES.map(([k, n]) => <th key={k} className="r">{n}</th>)}</tr></thead>
         <tbody>
           <tr><td>A stop on the way</td>{TYPES.map(([k]) => <td key={k} className="r num">{num(c.stop_pct_of_fare[k])}%</td>)}</tr>
@@ -265,7 +265,7 @@ function Connections({ d }: { d: DataBankRoute }) {
         </tbody>
       </table>
       {c.could_flow.length === 0 ? <p className="small muted">No pair could sensibly connect over this sector.</p> : (
-        <table className="table">
+        <table className="table fit">
           <thead><tr><th>Could flow over it</th><th>Changing at</th><th className="r">Travellers a week</th></tr></thead>
           <tbody>{c.could_flow.map((r) => <tr key={r.pair + r.change_at}><td>{r.pair}<div className="tiny muted">with {r.other_sector} · {r.detour_pct}% longer</div></td><td>{r.change_at}</td><td className="r num">{num(r.travellers)}</td></tr>)}</tbody>
         </table>
@@ -281,7 +281,7 @@ function Other({ d }: { d: DataBankRoute }) {
   return (
     <div className="card stack">
       <h2>A study here, and limits</h2>
-      <table className="table">
+      <table className="table fit">
         <tbody>
           <tr><td>{s.flown ? 'Flying a day, each way' : 'Would fly a day, each way'}</td><td className="r num strong">{num(v)}</td></tr>
           <tr><td>A quick study would say</td><td className="r num">{range(v, s.quick_width)}</td></tr>
