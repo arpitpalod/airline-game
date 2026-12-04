@@ -1316,6 +1316,41 @@ The free database is 500 MB with 50 MB used. With Test World and World 1 both ru
 
 **Tested.** `checks_40` (17 checks): one row for every flight week on sale each week of selling, out to a year ahead; the rows add up to the flight week's totals by traveller type, in money and in travellers turned away; the latest row's totals, fares, seat value and forecast; the settings in force; the lowest rival fare, empty only where the airline sells alone; a forecast moved by hand on that week's next row and no other; rows already written never change; a flown week kept past the old limit with its history; the world's week; who may read; the data bank's rows; a past week at its own fare level; nothing written by worlds on the first engine. The app test opens the rows on the data bank page and, on real Postgres as a signed-in player, reads only its own rows and is refused a delete. The 200-day fingerprint (now hashing the 13 flown weeks the old rule kept, so it can be compared) is unchanged.
 
+### 14.43 Old week-by-week detail moves to files (migration 0055, 4 Dec 2026)
+
+The pricing rebuild of section 21, stage 1, between the second and third merges (14.42 showed why it could not wait). Nothing changes for players, and no game rule reads the rows that move.
+
+**The rule.** A flight week's rows in `route_week_history` stay in the database for a game year after it flies (`history_keep_weeks` 52, G). Then they are copied to one compressed file per world and flight week, and only then removed from the database. `route_weeks`, the one row per flight week with its totals and results, is never touched: it stays for good. A game year is what was agreed on 3 Dec, and it has a use: for every flight week on sale, the same week last year is still in the database. Keeping 13 weeks instead would cut the database's share by about half (the value can be changed on the Admin screen's game values).
+
+**How a flight week moves.** Only an edge function can write to file storage, so the edge function `archive` does the copying:
+
+| Step | Who | What |
+|---|---|---|
+| 1 | The scheduler, once an hour (`game.history_call` from `game.tick`, through `pg_net`) | Calls the function, only when something is ready |
+| 2 | `public.history_next` | The oldest flight weeks past their time, six a call (`history_batch`) |
+| 3 | `public.history_take` | One world's rows for one flight week as text: a heading line, then a line per row, the route named by airline and airports. Columns are read from the table as it is, so a column added later is in every later file. Amounts to three decimals |
+| 4 | The function | Compresses the text and stores it in the private bucket `history` as `<world id>/week_<flight week>.csv.gz`, then looks the file up and compares its size |
+| 5 | `public.history_done` | Removes exactly those rows and records the file in `history_files` (admins read it). A count that differs removes nothing |
+
+If any step fails, nothing is removed and the next call starts again. The three functions answer the service role only. The function is deployed without a sign-in check, because the scheduler has no sign-in: a call carries no input, moves only what the database says is ready, and returns counts only.
+
+**Admin screen.** A Storage card: the database against its limit, the week-by-week rows, the files written and how many flight weeks are waiting (`public.admin_storage`, admins only; the plan's limits are the game values `plan_db_mb` 500 and `plan_files_mb` 1024). Added without being asked, because staying on the free plan needs a number to watch.
+
+**Sizes, measured.** A file takes 91 bytes a row (the database 275).
+
+| With a game year kept | Database, once full | Files a real day |
+|---|---|---|
+| Test World (51 routes) | about 57 MB | 5.7 MB |
+| World 1 at 80 routes (assumed) | about 89 MB | 2.3 MB |
+
+So the two worlds settle near 200 MB of the 500 MB with what is there today, and the free 1 GB of files lasts about four months. Files of a finished world can be downloaded and deleted from the Supabase dashboard (Storage, bucket `history`). A world that is deleted keeps its files.
+
+**Owner's decision (4 Dec).** The data bank stays open to game admins in every world, including one where the admin also plays.
+
+**Tested.** `checks_41` (21 checks): nothing ready with a game year kept; ready weeks oldest first with their counts; the text's heading, line count and values; a wrong count, a week too young or a file without a size remove nothing; the right count removes exactly that flight week and records the file; the flight week's own row stays; only the service role may call; the scheduler's hourly call; the Admin figures; the data bank still answers for a moved week. The app test runs the real edge function (under Deno) against a local file store: nothing moves with a game year kept; with three weeks kept the first call moves a batch of two, the files hold a heading and one line per row, the record and the files agree in rows and size, the rest follows a batch at a time, and a call with nothing ready changes nothing.
+
+**Live, 4 Dec 02:37 IST (0053 and 0054).** Both applied by the database workflow; all 207 live functions match the local test database (md5). A rolled-back live week wrote 2,521 history rows for 49 routes in 10.6 seconds; the real week at 02:45 wrote the same number in 10.5 seconds (the weeks before took 10.7 to 11.5). The data bank answered for a Test World sector in 0.24 seconds.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -1615,7 +1650,7 @@ A button never fails and is never dead (the rule of 14.27): it names the first w
 
 **The truth must stop being public.** Today every player's app can read `markets` (travellers by type, reference fare) and the traveller types' price values in `game_params`, and the sheet for putting an aircraft on a route shows travellers a week for free (14.27), which is why nobody needs a study. With the redesign those are for admins only; players' screens show autopilot's estimate with its range (owner agreed, 3 Dec: otherwise the route study is useless).
 
-**The build, change by change** (proposed 3 Dec 2026; the owner said to start coding on 4 Dec, 00:18 IST; stage 1 is built as three merges, the first being 14.41 and the second 14.42; moving old detail to files comes before the third).
+**The build, change by change** (proposed 3 Dec 2026; the owner said to start coding on 4 Dec, 00:18 IST; stage 1 is built as three merges, the first being 14.41 and the second 14.42; moving old detail to files, 14.43, comes before the third).
 
 Rules. Added: a hidden true price sensitivity per city pair and world; autopilot's knowledge per airline and sector (forecast, price estimate, rivals seen), learned from its own flown weeks and started from the region's average or a study; the score per sector and week (what it could earn with full knowledge and that airline's seats; revenue and RASK lost by the five causes and as spill or spoil); the four pricing levers for chosen flight weeks; the capacity lever (a round trip on free hours or moved from another route, booked travellers moved, flying cost shown); the lead times above; autopilot's skill as an admin value; feeder and de-feeder sectors kept by name. Changed: autopilot prices from what it has learned and no longer from the true demand, so every airline's results change from that week; a study feeds autopilot; computer-run airlines run the same autopilot with hand settings drawn at random, tuned level with active players; flights may differ by flight week; a new route flies 8 weeks after opening; Removed: the selling way, overbooking, Saver closing and fare floor and ceiling per route and per flight week (all three stay as airline-wide choices).
 
