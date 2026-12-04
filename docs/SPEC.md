@@ -1817,6 +1817,23 @@ A button never fails and is never dead (the rule of 14.27): it names the first w
 
 The network figure is a mix of the two: about 47% of the ticket money is on flight weeks short of seats, and at a little over half it passes 10. In ticket money the part up to 100 alone is 12% for players. Not measured: how much of the part above 100 hand work can win (the week's swing, hidden demand, rivals' moves, and the engine's own caution on tight flights); a simulated player who sets the forecast right is to measure it. Claude's advice: do not reach the figure with more noise in autopilot (it would have to forecast wrong by a factor of two); let it come from seats being short, from a forecast lever that can beat autopilot, and if still short from a less predictable world the player is told about first (festivals autopilot has not flown yet, a bigger weekly swing, more hidden demand).
 
+*Agreed, 5 Dec (01:42 IST):* no more noise in autopilot; the three ways in that order, measuring after each. *Measured the same morning.* Three whole seasons of 290 days, the same world route for route, autopilot's knowledge switched on (players 0.84, computer-run 0.87); only the simulated players' forecasts differ. Routes flown 13 weeks or more:
+
+| Every player route's forecast | Short of seats | Seats to spare | All flight weeks | Players' ticket money |
+|---|---|---|---|---|
+| Never touched | 85.2% | 97.0% | 91.5% | Rs 4,904 crore |
+| Set to the market's expected travellers (cancels autopilot's error) | 87.2% | 97.6% | 92.6% | Rs 5,093 crore (3.9% more) |
+| Set to the travellers that really come (the week's swing and hidden demand too) | 87.0% | 97.6% | 92.6% | Rs 5,274 crore (7.5% more) |
+| For comparison: every airline's autopilot knowing everything (14.45) | 89.8% | 99.0% | 94.6% | Rs 5,577 crore (13.7% more) |
+
+| Way | Measured |
+|---|---|
+| 1. More flight weeks short of seats | 47% of players' ticket money is on flight weeks short of seats (both runs). What seats are worth: with seats to spare the market would have paid 29% more than players' flight weeks could earn on routes flown 13 weeks or more (58% more on the weeks short of seats), 32% more for the computer-run airlines (a 200-day season, today's game) |
+| 2. A forecast lever that can beat autopilot | Used perfectly it is worth 2 points of score where seats are short and 1 over a network, and 4 to 7.5% of ticket money. It does not reach an autopilot that knows everything, let alone pass it: the 11 points between that level and the yardstick on tight flights are not a fight a forecast can win. Claude's 16 was the ceiling, not the fight |
+| 3. A less predictable world | Not measured. A bigger weekly swing (±15% in place of ±4%) was tried only inside a season split four ways by route, which was too noisy to read: groups treated alike differed by 4 points. Compare whole runs |
+
+So the pricing fight is worth about 14% of a player's ticket money (the forecast about half of it) and 2 to 5 points of score; the money that more seats would bring is twice that. Capacity first (owner, 3 Dec) is where the figures point.
+
 **Computer-run airlines** stay level with active players (owner, 3 Dec): they may know the truth and apply it with randomness, tuned so they are neither easy prey nor unbeatable. The level is a game value, to be set with the width of the gap.
 
 **Regions.** The same cards everywhere; a different cause leads in each (India: forecast; Middle East: who gets the seat; United States: price; Europe: seats). Traveller types differ by region (the Middle East needs "changing planes" as its own type).

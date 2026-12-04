@@ -108,7 +108,9 @@ if (HAS_LIST && !LIST) await quickWins(players.map((p) => p.id));
 // and hidden demand too); (3) the route's forecast is nudged 10% a week from its own score: up when its last three
 // flown weeks were mostly sold too cheaply, down when they mostly flew empty. Needs autopilot's knowledge switched on.
 const FC = process.argv.includes('--forecast');
-const FCG = `(abs(hashtext(rt.id::text)) % 4)`;
+// --forecast-all expected | truth | nudge: every simulated player's route the same way (to compare whole runs, route for route)
+const FCALL = { expected: 1, truth: 2, nudge: 3 }[arg('--forecast-all', '')];
+const FCG = FCALL ? `(${FCALL})` : `(abs(hashtext(rt.id::text)) % 4)`;
 const setForecasts = (d) => q(`
   with v as (select (p.j ->> 'ap_obs_sd')::float8 as so, (p.j ->> 'ap_fc_week_sd')::float8 as fsd, (p.j ->> 'demand_noise_sd')::float8 as nsd,
                     game.ap_z((p.j ->> 'autopilot_skill')::float8, (p.j ->> 'ap_skill_top')::float8, (p.j ->> 'ap_skill_ref')::float8) as z
@@ -344,6 +346,10 @@ if (await one(`select to_regclass('public.route_week_scores') is not null`)) {
         round((sum(s.earned) / nullif(sum(s.could), 0))::numeric, 3) as share,
         round((sum(s.earned) filter (where s.q_free_e <= s.cap_e) / nullif(sum(s.could) filter (where s.q_free_e <= s.cap_e), 0))::numeric, 3) as share_seats_to_spare,
         round((sum(s.earned) filter (where s.q_free_e > s.cap_e) / nullif(sum(s.could) filter (where s.q_free_e > s.cap_e), 0))::numeric, 3) as share_short_of_seats,
+        -- what the market would have paid beyond that with seats to spare (the supply cause), against what the flight weeks could earn
+        round((sum(s.could_free - s.could) / nullif(sum(s.could), 0))::numeric, 3) as more_seats,
+        round((sum(s.could_free - s.could) filter (where s.q_free_e > s.cap_e) / nullif(sum(s.could) filter (where s.q_free_e > s.cap_e), 0))::numeric, 3) as more_seats_where_short,
+        round((sum(s.could) filter (where s.q_free_e > s.cap_e) / nullif(sum(s.could), 0))::numeric, 2) as money_short_of_seats,
         round((sum(s.c_fc) / nullif(sum(s.could), 0))::numeric, 3) as forecast, round((sum(s.c_ps) / nullif(sum(s.could), 0))::numeric, 3) as price_estimate,
         round((sum(s.c_rv) / nullif(sum(s.could), 0))::numeric, 3) as rivals, round((sum(s.c_ot) / nullif(sum(s.could), 0))::numeric, 3) as selling_way
       from public.route_week_scores s join public.routes r on r.id = s.route_id join public.airlines al on al.id = r.airline_id
