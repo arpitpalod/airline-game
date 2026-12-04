@@ -14,6 +14,7 @@ import { TurnControl } from './Worlds';
 import { PlacesControl, SpeedControl } from './admin/Clock';
 import { DisruptionsAdmin } from './admin/Disruptions';
 import { StorageAdmin } from './admin/Storage';
+import { AutopilotAdmin } from './admin/Autopilot';
 import { BotsAdmin, StrategiesAdmin } from './admin/Bots';
 
 export function Admin() {
@@ -91,6 +92,7 @@ export function Admin() {
           <Button kind="secondary" onClick={() => nav('/admin/databank')}>Open</Button>
         </div>
       )}
+      {admin && <AutopilotAdmin />}
       {admin && <StorageAdmin />}
       {admin && <DisruptionsAdmin />}
       {admin && <StrategiesAdmin />}

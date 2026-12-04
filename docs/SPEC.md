@@ -1406,6 +1406,77 @@ So autopilot today sits near 90%, above the 84% it is meant to reach three month
 
 **Tested.** `checks_42` (16 checks): running sums for every flight week on sale; each flown week scored once; earned ties to the flight week's money and travellers; could earn never below earned nor above seats to spare; the gap is empty seats plus seats sold too cheaply; the engine against the yardstick with seats to spare and short of seats; the rival on the same market; a bad setting and the rival it caught; a flight week scored part-way; picking the seat worth; who may read; the data bank. The app test opens a flown week's score on the data bank on a phone. The 200-day fingerprint is unchanged.
 
+### 14.45 Autopilot prices from what it has learned (migration 0057, 5 Dec 2026)
+
+The pricing rebuild of section 21, stage 2, first merge. **It arrives switched off**: with the values it ships, no fare, booking or result moves (the 200-day fingerprint is unchanged). One value on the Admin screen switches it on. Why it is off, and what was measured, is below.
+
+**What is built.** Until now the engine priced every flight week from the truth. Switched on, it prices from what the airline knows:
+
+| Autopilot's view of | The truth | What autopilot has | Game values |
+|---|---|---|---|
+| Travellers still to come | The market's expected travellers for the flight week | Those, times its error: one for the route (a rough first guess, then every flown week counts for more) and one for each flight week (half of it runs in blocks of four weeks, so errors come in runs on a calendar) | `ap_prior_sd` 0.6, `ap_obs_sd` 0.6, `ap_fc_week_sd` 0.5 |
+| Price sensitivity | Each city pair's own in each world, a multiple of the region's (0.4 to 2.5; the fare at the reference level attracts as before, the slope differs) | The region's at first; toward the market's own as weeks fly, but 70% of the distance stays (a price test, stage 3, is to close it) | `ps_market_sd` (0: every market the same; measured with 0.5), `ap_ps_weeks` 6, `ap_ps_floor` 0.7 |
+| Rivals' fares | As they are each morning | In the last 16 weeks, priced daily: as they stood when the week's selling began | `ap_rival_lag` 1 |
+
+`game.route_knowledge` holds what autopilot knows of a route (flown weeks, its first guess and how sure, what the flown weeks showed); `game.rm_know` makes the records, `game.rm_learn` counts each flown week. `game.ap_belief(route, week)` gives the same figures the engine uses (data bank, checks). The yardstick (`game.rm_oracle`) keeps the truth.
+
+**One value: `autopilot_skill`** (Admin screen, Autopilot card). It is the share of what a market **short of seats** could earn that autopilot reaches about three months after a route starts. At `ap_skill_top` (0.90, measured) or above, autopilot knows the market as the engine does: that is the game before 0057, and the value it ships with (1). The error sizes above are measured for 0.84; between the two they shrink with the square root of the distance to the top. `bot_skill` is the computer-run airlines' level on the same scale (section 21: level with active players); it ships at 1 and was measured at 0.87.
+
+**The gap by cause** (`route_week_scores.c_fc`, `c_ps`, `c_rv`, `c_ot`, and `flown`: weeks the route had flown). At every pricing step `game.rm_price` estimates the money left behind against the fare the same rule would set with the market's own price sensitivity, the rivals' fares of that morning, and no selling way or hand limit: half the fare error squared, times how fast travellers fall away, times the travellers the step sells to, shared by how far each moved the fare. `game.rm_score` cuts the three to fit the gap; the rest is the forecast's (everything about who was still to come: autopilot's error, the week's swing, hidden demand). The network cause comes with its lever (stage 3). The data bank shows the causes, each airline's forecast and price estimate against the truth, and the market's own price sensitivity.
+
+**Measured: a season of 290 days**, 18 simulated players and the computer-run airlines, the same world each time (each market with its own price sensitivity, spread 0.5). Score = earned of what the flight weeks could have earned (whole sales).
+
+| | Autopilot knows everything | Players at 0.84, computer-run at 0.87 |
+|---|---|---|
+| Players, all flown weeks | 95.2% | 91.1% |
+| Players, short of seats (route flown 13 weeks or more) | 89.8% | 85.2% |
+| Players, seats to spare (the same) | 99.0% | 97.0% |
+| Players, routes under 13 weeks | 96.4% | 90.3% |
+| Computer-run, all flown weeks | 90.5% | 87.8% |
+| Computer-run, short of seats | 89.2% | 86.5% |
+| Computer-run, seats to spare | 95.7% | 95.6% |
+| Players' ticket money | Rs 5,577 crore | Rs 4,904 crore (12% less) |
+| Computer-run ticket money | Rs 8,466 crore | Rs 8,240 crore (3% less) |
+| Computer-run operating result | Rs 392 crore | Rs 154 crore |
+
+Players' gap at 0.84, routes flown 13 weeks or more, in points of what they could earn: forecast 6.1, price estimate 1.5, selling way 0.8, rivals seen late 0.2. With every airline at 0.84 (an earlier run): players 91.2%, computer-run 85.4%, ticket money 7% and 9% less, and the computer-run airlines' operating result falls from Rs 392 crore to a loss of Rs 370 crore.
+
+**What the measurements say.**
+
+| Finding | Size |
+|---|---|
+| Taking autopilot's knowledge away costs about 5 points where seats are short and 2 where there are seats to spare, not the 16 that "84% of what a market could earn" assumed | A forecast wrong by half either way most weeks, the region's price sensitivity for every market, rivals seen a week late |
+| Why so little | The engine prices again every day from the seats left, which corrects much of a wrong forecast. The money a fare brings is flat near its best: a market whose price sensitivity autopilot put 75% too high lost 1%. And with seats to spare, a fare below the best path takes more money, which the score counts (14.44) |
+| 84% holds only where seats are short | 85.2% for players there; 97% with seats to spare; 91% over all their flight weeks |
+| Autopilot with full knowledge is itself 90 to 95% of the yardstick | The yardstick looks back with nothing left to guess |
+| Ticket money falls more than the score | Everyone prices worse, so what each could earn falls too |
+| A new route's first weeks cost little | 90.3% under 13 weeks against 91.5% after: flight weeks are on sale for a year, so most of a young route's seats are sold later |
+
+**What simpler selling is worth** (a small world of two airlines, autopilot knowing everything; for the owner's question of 5 Dec, section 21):
+
+| Selling | Ticket money | Score |
+|---|---|---|
+| Overbooking off | 1.1 to 1.5% less | Unchanged (the score takes the seats on sale as given) |
+| Saver sold to the last day | 0.2 to 0.3% less | Unchanged |
+| One fare, the reference fare, for the whole sale | 13% less where seats are short, 1.5% less with seats to spare | 68 to 80%, from 92 to 99% |
+
+**Why it ships switched off** (Claude's call, 5 Dec; the owner switches it on with one value). The levers that let a player win the gap back come in stage 3. Switched on before them, a player's airline takes 12% less ticket money with nothing to do about it, and the computer-run airlines' profit halves or worse. And the owner asked on 5 Dec for a wider range with quick wins first (section 21), which changes what the value should mean.
+
+Choices made, each open to change:
+
+| Choice | Why |
+|---|---|
+| The skill value is tied to markets short of seats | It is the only place autopilot sits near 84%; an average would hide that seats to spare earn 97% whatever it knows |
+| The forecast's error is drawn, not learned from bookings, and stays until the week flies | The forecast lever (stage 3) needs something a player can find and fix: bookings leaving the forecast's curve |
+| Autopilot learns a route's level from the flown week's travellers against the expected ones | Simple and honest: a flown week is the one thing every airline sees |
+| The price estimate never closes 70% of the way by itself | So a price test has something to find. It is worth about 1.5 points: the weakest of the levers |
+| The price sensitivity spread ships at 0 | It changes every market's truth, so it goes on with the skill value, not before |
+| The forecast gets the rest of the gap | With the other three taken out, what separates the engine's rule from the yardstick is who was still to come |
+
+Not in this merge: studies feeding autopilot and the app no longer reading the route's truth (the next merge); the network cause; the quick wins and the wider range the owner asked for (to be agreed).
+
+Checks: `checks_43.mjs` (23: the pieces, each market's own price sensitivity, what autopilot knows of a route, a week of selling tried under different settings and rolled back (the forecast is the expected travellers times the error; an estimate below the market's own prices higher; rivals seen late change nothing far out; every error size at nothing sells exactly as the top skill; a computer-run airline at its own level), the gap by cause, a flown week teaching, the data bank, the admin value, and that players cannot read any of it). The older checks set the three values to "off" themselves (`run.mjs`), so they keep running the game before 0057 when it is switched on. `season.mjs` prints the score by weeks flown, seats short or to spare, the gap by cause, and the money. The app test sets the skill on the Admin card.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -1612,7 +1683,7 @@ Every lever shows, before it is set, the expected revenue, load, spill, spoil an
 
 Tuning targets (to check in the season simulation): world load factors 75 to 88%, fares within the range of the first engine's, spill and spoil each under about 10% of capacity for Balanced, and no price war below the per-traveller cost.
 
-## 21. Pricing: one market, two chairs (design agreed 3 Dec 2026; being built from 4 Dec, see 14.41 onward)
+## 21. Pricing: one market, two chairs (design agreed 3 Dec 2026; being built from 4 Dec, see 14.41 onward; stage 1 live, stage 2's first merge is 14.45)
 
 The owner and Claude are re-deriving how a player meets revenue management. This section records what is agreed so far, so it survives between sessions. Mockups only: the Design canvas "Airline game: dynamic pricing mockups" (`ChairCEO`, `ChairAnalyst`). No game code until the owner says so.
 
@@ -1686,6 +1757,10 @@ Seen by admins only, and read only (owner, 3 Dec): game admins (`profiles.is_adm
 A button never fails and is never dead (the rule of 14.27): it names the first week it can act, and weeks that are too soon are grey on the calendar with the reason on a tap. Every lever says on screen when it acts.
 
 **How good autopilot is** (owner, 3 Dec). One value on the Admin screen, autopilot's skill, default 84% of what a market could earn. Inside the game and not on that screen (owner, 3 Dec: one value only): a route reaches it after about three months of flying, and markets where all airlines together have too few seats sit lower. Computer-run airlines follow the same curve.
+
+*Measured, 5 Dec (14.45).* Built, and shipped switched off. Taking autopilot's knowledge away brings it to about 85% of what a market could earn where seats are short and 97% where there are seats to spare (91% over a player's flight weeks): knowledge is worth about 5 points, not 16. Autopilot with full knowledge is itself 90 to 95% of the yardstick. One fare for the whole sale earns 68 to 80%.
+
+**A wider range, quick wins first** (owner, 5 Dec; not agreed in detail, not built). The owner wants the range to run from about 75 to 110 in place of 84 to 100: a new player starts low, a few simple settings, even if only across the whole network, bring quick wins to about 84 and teach the game, and "after 84% the real RM fight begins". What the engine can deliver today, on the present scale (the yardstick = 100): one fare for the whole sale about 75; autopilot switched on 85 to 91; autopilot with full knowledge 90 to 95; the yardstick 100. On a scale where autopilot with full knowledge is 100, the yardstick is 105 to 110. Open: which scale the screens use; what the quick wins are (today's network-wide choices, overbooking and Saver closing, are worth 1.5% between them; moving from one fare to autopilot is worth 13% where seats are short); whether a new airline starts on one fare.
 
 **Computer-run airlines** stay level with active players (owner, 3 Dec): they may know the truth and apply it with randomness, tuned so they are neither easy prey nor unbeatable. The level is a game value, to be set with the width of the gap.
 

@@ -276,6 +276,24 @@ if (await one(`select to_regclass('public.route_week_scores') is not null`)) {
     where r.world_id = $1 and s.whole group by 1 order by 1`, [W]);
   console.log('score: earned of what a flight week could have earned (whole sales only)');
   for (const r of sc) console.log(' ', JSON.stringify(r));
+  // 0057: by how long the route had flown, and the gap by cause (shares of what the weeks could have earned)
+  if (await one(`select exists (select 1 from information_schema.columns where table_name = 'route_week_scores' and column_name = 'flown')`)) {
+    const by = await q(`select case when al.is_ai then 'computer-run' else 'players' end as who,
+        case when s.flown < 13 then 'under 13 weeks' else '13 weeks or more' end as flown, count(*)::int as weeks,
+        round((sum(s.earned) / nullif(sum(s.could), 0))::numeric, 3) as share,
+        round((sum(s.earned) filter (where s.q_free_e <= s.cap_e) / nullif(sum(s.could) filter (where s.q_free_e <= s.cap_e), 0))::numeric, 3) as share_seats_to_spare,
+        round((sum(s.earned) filter (where s.q_free_e > s.cap_e) / nullif(sum(s.could) filter (where s.q_free_e > s.cap_e), 0))::numeric, 3) as share_short_of_seats,
+        round((sum(s.c_fc) / nullif(sum(s.could), 0))::numeric, 3) as forecast, round((sum(s.c_ps) / nullif(sum(s.could), 0))::numeric, 3) as price_estimate,
+        round((sum(s.c_rv) / nullif(sum(s.could), 0))::numeric, 3) as rivals, round((sum(s.c_ot) / nullif(sum(s.could), 0))::numeric, 3) as selling_way
+      from public.route_week_scores s join public.routes r on r.id = s.route_id join public.airlines al on al.id = r.airline_id
+      where r.world_id = $1 and s.whole group by 1, 2 order by 1, 2 desc`, [W]);
+    for (const r of by) console.log(' ', JSON.stringify(r));
+    const money = await q(`select case when al.is_ai then 'computer-run' else 'players' end as who, round(sum(d.rev_ticket) / 1e7) as tickets_cr,
+        round(sum(d.rev_ticket + d.rev_anc - d.c_fuel - d.c_crew - d.c_maint - d.c_airport - d.c_rent - d.c_slots - d.c_dist - d.c_marketing - d.c_overhead - d.c_other - d.c_depr) / 1e7) as operating_cr,
+        round((sum(d.rpk) / nullif(sum(d.ask), 0))::numeric, 3) as load
+      from public.airline_daily d join public.airlines al on al.id = d.airline_id where al.world_id = $1 and d.game_day > 91 group by 1 order by 1`, [W]);
+    console.log('money since the first flights (Rs crore): ' + money.map((r) => `${r.who} tickets ${r.tickets_cr}, operating result ${r.operating_cr}, load ${r.load}`).join('; '));
+  }
 }
 if (process.argv.includes('--fingerprint')) {
   const fp = (await q(`with rw as (

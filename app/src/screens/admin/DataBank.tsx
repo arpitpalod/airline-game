@@ -21,7 +21,10 @@ type Airline = {
   // 0056: a flown flight week's score (each way for the week): earned of what it could have earned with the same seats
   score?: { earned: number; could: number; share: number | null; spoil: number; spill: number; more_seats: number; seat_worth: number;
             rask: number | null; rask_could: number | null; carried: number; could_carry: number; wanted: number; seats: number;
-            since_week: number; whole: boolean } | null;
+            since_week: number; whole: boolean; flown_weeks?: number | null;
+            causes?: { forecast: number; price_sensitivity: number; rival_fares: number; selling_way: number } | null } | null;
+  // 0057: what autopilot believes about the route and this flight week, against the truth
+  autopilot?: { flown_weeks: number; first_guess: string; forecast_pct: number; route_pct: number; price_estimate: number; price_truth: number } | null;
   // 0054: the flight week, week of selling by week of selling, nearest first
   history?: { weeks_out: number; business: number; leisure: number; budget: number; business_cabin: number; saver: number | null;
               rival_low: number | null; turned_away: number; taken: number; by_hand: boolean }[];
@@ -35,7 +38,7 @@ export type DataBankRoute = {
   };
   booking_curve: { weeks_out: number[]; business: number[]; leisure: number[]; budget: number[]; all: number[] };
   fares: { reference: number; business_cabin: number; at_fare: ({ pct: number; fare: number; all: number } & ByType)[] };
-  sensitivity: { fall_pct: ByType; by_weeks_out: { weeks_out: string; fall_pct: number; business_share: number }[]; switch_keep_pct: ByType };
+  sensitivity: { market_factor?: number; fall_pct: ByType; by_weeks_out: { weeks_out: string; fall_pct: number; business_share: number }[]; switch_keep_pct: ByType };
   connections: {
     stop_pct_of_fare: ByType; detour_pct_of_fare: ByType; turned_away_try_a_connection: boolean;
     could_flow: { pair: string; change_at: string; other_sector: string; travellers: number; detour_pct: number }[];
@@ -244,7 +247,7 @@ function Price({ d }: { d: DataBankRoute }) {
   const s = d.sensitivity;
   return (
     <div className="card stack">
-      <h2>Price sensitivity</h2>
+      <div className="card-title"><h2>Price sensitivity</h2>{s.market_factor != null && <span className="small muted">{num(s.market_factor, 2)} × the region's</span>}</div>
       <table className="table fit">
         <thead><tr><th>A fare 10% up</th>{TYPES.map(([k, n]) => <th key={k} className="r">{n}</th>)}</tr></thead>
         <tbody>
@@ -339,6 +342,18 @@ function Airlines({ d }: { d: DataBankRoute }) {
                 <Kpi label="Seats flown empty" value={inr(x.score.spoil)} note={`${num(x.score.carried)} carried · ${num(x.score.could_carry)} could be`} />
                 <Kpi label="Sold too cheaply" value={inr(x.score.spill)} note={x.score.seat_worth > 0 ? `a seat was worth ${inr(x.score.seat_worth)}` : 'seats to spare'} />
               </div>
+            )}
+            {x.score?.causes && (
+              <div className="grid4-d">
+                <Kpi label="Lost to the forecast" value={inr(x.score.causes.forecast)} />
+                <Kpi label="To the price estimate" value={inr(x.score.causes.price_sensitivity)} />
+                <Kpi label="To rivals seen late" value={inr(x.score.causes.rival_fares)} />
+                <Kpi label="To the selling way" value={inr(x.score.causes.selling_way)} />
+              </div>
+            )}
+            {x.autopilot && (
+              <div className="tiny muted">Autopilot: {num(x.autopilot.flown_weeks)} weeks flown · forecast {x.autopilot.forecast_pct >= 0 ? '+' : ''}{num(x.autopilot.forecast_pct, 0)}% against the expected travellers
+                {' '}· price estimate {num(x.autopilot.price_estimate, 2)} against {num(x.autopilot.price_truth, 2)}</div>
             )}
             {x.score && x.score.more_seats > 0 && <div className="tiny muted">With seats to spare the market would have paid {inr(x.score.more_seats)} more · {num(x.score.wanted)} wanted {num(x.score.seats)} seats</div>}
             {curve.some((v) => v != null) && <>
