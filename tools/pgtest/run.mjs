@@ -47,6 +47,7 @@ import { checks40 } from './checks_40.mjs';
 import { checks41 } from './checks_41.mjs';
 import { checks42 } from './checks_42.mjs';
 import { checks43 } from './checks_43.mjs';
+import { checks44 } from './checks_44.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
@@ -151,6 +152,12 @@ await db.exec(`update public.worlds set rm = 'v1'; alter table public.worlds alt
 await db.exec(`update public.game_params set num = case key when 'ps_market_sd' then 0 else 1 end
   where key in ('autopilot_skill', 'bot_skill', 'ps_market_sd')`);
 
+// 0058: the airlines of the checks written before it start as airlines did then: on autopilot, with standard
+// overbooking and Saver closing 7 days out; checks_44 founds its own on the price list.
+await db.exec(`alter table public.airline_rm alter column pricing set default 'autopilot', alter column overbook set default 'standard',
+  alter column saver_days set default 7;
+  update public.airline_rm set pricing = 'autopilot', overbook = 'standard', saver_days = 7;`);
+
 let failed = 0;
 const t = {
   db, freshTestWorld, weekParams, y1Params, z5Params, w8Params, w9Params, w10Params, w11Params,
@@ -217,5 +224,6 @@ await checks40(t);   // 0054, every flight week kept and its week-by-week histor
 await checks41(t);   // 0055, old week-by-week detail moves to files
 await checks42(t);   // 0056, the score
 await checks43(t);   // 0057, autopilot prices from what it has learned
+await checks44(t);   // 0058, a new airline starts on a price list
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

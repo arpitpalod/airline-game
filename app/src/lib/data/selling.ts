@@ -1,7 +1,7 @@
 // Selling ahead (migration 0019): strategies, each route's plan, network selling, where it sells, its flight weeks.
 import { useQuery } from '@tanstack/react-query';
 import { call, rows, supabase } from '../api';
-import type { AirlineRm, NetPlan, Overbook, PosKey, PosOption, RmAlert, RmWeek, RoutePlan, RouteWeek, Strategy, WeekPlan } from '../types';
+import type { AirlineRm, NetPlan, Overbook, PosKey, PosOption, QuickWinsData, RmAlert, RmWeek, RoutePlan, RouteWeek, Strategy, WeekPlan } from '../types';
 import { useGame } from './core';
 
 export function useStrategies() {
@@ -106,6 +106,15 @@ export function useRmWeek(routeId: string, week: number | null) {
   return useQuery({
     queryKey: ['a', airline.id, 'rm_week', routeId, week, world.game_day], enabled: week != null,
     queryFn: () => call<RmWeek>('rm_week', { p_airline: airline.id, p_route: routeId, p_week: week }),
+  });
+}
+
+/** 0058: the quick wins a new airline has left, and what each is worth. */
+export function useQuickWins() {
+  const { airline, world } = useGame();
+  return useQuery({
+    queryKey: ['a', airline.id, 'quick_wins', world.game_day], enabled: world.rm === 'v2' && world.selling,
+    queryFn: () => call<QuickWinsData>('quick_wins', { p_airline: airline.id }),
   });
 }
 

@@ -11,4 +11,5 @@
 # the week now flying and the 13 before it):
 # Migration 0057 kept it too: autopilot's knowledge arrives switched off (autopilot_skill 1, bot_skill 1, ps_market_sd 0).
 # Switched on, the hashes change; record them here when the values are set for good.
+# Migration 0058 kept it: the simulated players take the three quick wins at once, as airlines sold before it.
 fingerprint weeks c465cb527032092e3ce091819e2be076 (10444) days 0b432c87eb9e2f65eb69f8808679ae1e (4800)

@@ -1477,6 +1477,49 @@ Not in this merge: studies feeding autopilot and the app no longer reading the r
 
 Checks: `checks_43.mjs` (23: the pieces, each market's own price sensitivity, what autopilot knows of a route, a week of selling tried under different settings and rolled back (the forecast is the expected travellers times the error; an estimate below the market's own prices higher; rivals seen late change nothing far out; every error size at nothing sells exactly as the top skill; a computer-run airline at its own level), the gap by cause, a flown week teaching, the data bank, the admin value, and that players cannot read any of it). The older checks set the three values to "off" themselves (`run.mjs`), so they keep running the game before 0057 when it is switched on. `season.mjs` prints the score by weeks flown, seats short or to spare, the gap by cause, and the money. The app test sets the skill on the Admin card.
 
+### 14.46 A new airline starts on a price list (migration 0058, 5 Dec 2026)
+
+The owner's decision of 5 Dec (section 21): a new airline starts low, and its first quick wins are simple choices across its whole network.
+
+**Who starts how.**
+
+| Airline | From this merge |
+|---|---|
+| Founded after it | On the price list: every route sells at the market's reference fare, at the world's fare level, for the whole sale. Saver is on sale to the last day. One booking a seat |
+| Already flying (Test World's Air World) | As it sells today: autopilot, its own overbooking and Saver closing |
+| In a world that has not started (World 1: the owner's) | As a new one |
+| Computer-run | Autopilot, always |
+
+**The three quick wins**, one card at a time at the top of Home, in order of size. Each card is a headline, one line from the airline's own last four flown weeks (`public.quick_wins`), and one button:
+
+| Card | Its line | What the button sets |
+|---|---|---|
+| Let autopilot move fares | Your last 4 weeks of flights took Rs X · up to Rs Y more was there (before the first flights: Every route sells at one fare until you do) | `airline_rm.pricing` = autopilot (`public.set_pricing`) |
+| Close Saver a week before departure | N business travellers bought Saver in their last fortnight · Rs X below Flexi | Saver closes 7 days out |
+| Sell a few more seats than you have | N seats flew empty on full flights: travellers who did not show | Standard overbooking |
+
+Measured (14.45): the first is worth 13% of ticket money where seats are short and 1.5% where there are seats to spare; the second 0.2 to 0.3%; the third 1.1 to 1.5%. In this merge's check world (one market very short of seats, a daily flight each): the price list earned 40% of what it could, autopilot beside it 93%.
+
+Rules:
+
+- Fares are never set by hand (owner, 3 Dec): the list fare is the reference fare, and it moves with the world's fare level.
+- On the price list a seat's worth is still worked out each day; only the fare ignores it. The score puts the loss under the way of selling (`c_ot`).
+- An airline may go back to the price list, and to Saver sold to the last day ("Never" on the Selling across the network card, which also gets Fares: Price list or Autopilot).
+- Each choice counts from the next week of selling.
+
+Choices made, each open to change:
+
+| Choice | Why |
+|---|---|
+| One card at a time, biggest first | The first is nearly the whole win; the other two teach fences and no-shows with real numbers from the airline's own flights |
+| One tap sets Saver to 7 days and overbooking to Standard | The same values every airline had before this merge; the network card changes them |
+| "Up to Rs Y more" is the yardstick's figure | It is the only figure the airline's own flights give; autopilot takes most of it, not all |
+| The owner's airline in World 1 starts on the price list | So every colleague who joins starts the same way |
+
+Not in this merge: the wider score scale (section 21), and anything that makes the RM fight bigger.
+
+Checks: `checks_44.mjs` (14: how a new airline starts, the price list's fares week by week, Saver to the last day and no overbooking, the score, the quick wins' figures against the airline's own rows, the three taps, going back, the computer-run airlines, who may call what). The older checks found their airlines as airlines started before it (`run.mjs`). `season.mjs`: the simulated players take the three wins at once, so the fingerprint is unchanged; `--list N` keeps them on the price list for their first N weeks of flying; `--forecast` (with autopilot's knowledge switched on) splits them in three: never touches a forecast, sets it to the expected travellers, sets it to the travellers that come. The app test takes the three wins on Home.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.

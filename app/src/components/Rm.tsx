@@ -19,6 +19,7 @@ export const OB_BLURB: Record<Overbook, string> = {
 };
 const OBS: Overbook[] = ['off', 'careful', 'standard', 'aggressive'];
 const SAVER_DAYS = [21, 14, 7, 3];
+const SAVER_NET = [0, 21, 14, 7, 3];   // 0058: across the network Saver may stay on sale to the last day
 const SHORT: Record<StrategyKey, string> = { fill: 'Fill', balanced: 'Balanced', top: 'Top fares', follow: 'Follow' } as Record<StrategyKey, string>;
 const FROM: Record<string, string> = { week: 'set for this week', route: "the route's", network: "the network's" };
 
@@ -429,6 +430,7 @@ export function NetworkRm() {
   const now = { policy: net.data?.policy ?? 'balanced', overbook: net.data?.overbook ?? 'standard', saver_days: net.data?.saver_days ?? 7 };
   const [pick, setPick] = useState<Partial<typeof now>>({});
   const [pv, setPv] = useState<RmPreview | null>(null);
+  const pricing = net.data?.pricing ?? 'autopilot';   // 0058: the price list (one fare a route for the whole sale) or autopilot
   const d = { ...now, ...pick };
   const changed = (Object.keys(pick) as (keyof typeof now)[]).filter((k) => pick[k] !== now[k]);
   const n = (routes.data?.routes ?? []).length;
@@ -439,9 +441,14 @@ export function NetworkRm() {
       <div className="card-title" style={{ marginBottom: 0 }}><h2>Selling across the network</h2><span className="small muted">{n} {n === 1 ? 'route' : 'routes'}</span></div>
       <p className="tiny muted" style={{ margin: 0 }}>The engine prices every seat of every flight week for you, by how fast it sells. These set how. A route or a single week can still have its own.</p>
       <div className="stack" style={{ gap: 4 }}>
+        <div className="small">Fares</div>
+        <Seg block value={pricing} onChange={(v) => { if (v !== pricing) run('npr', () => call('set_pricing', { p_airline: airline.id, p_pricing: v }), 'Saved. It counts from the next week of selling.'); }}
+          options={[{ value: 'list', label: 'Price list' }, { value: 'autopilot', label: 'Autopilot' }]} />
+      </div>
+      {pricing === 'autopilot' && <div className="stack" style={{ gap: 4 }}>
         <div className="small">How every route sells</div>
         <Seg block value={d.policy} onChange={(v) => set('policy', v)} options={(strategies.data ?? []).map((s) => ({ value: s.key, label: SHORT[s.key] ?? s.name }))} />
-      </div>
+      </div>}
       <div className="stack" style={{ gap: 4 }}>
         <div className="small">Overbooking</div>
         <Seg block value={d.overbook} onChange={(v) => set('overbook', v)} options={OBS.map((o) => ({ value: o, label: OB_NAME[o] }))} />
@@ -449,7 +456,7 @@ export function NetworkRm() {
       </div>
       <div className="stack" style={{ gap: 4 }}>
         <div className="small">Saver closes before departure</div>
-        <Seg block value={String(d.saver_days)} onChange={(v) => set('saver_days', Number(v))} options={SAVER_DAYS.map((x) => ({ value: String(x), label: `${x} days` }))} />
+        <Seg block value={String(d.saver_days)} onChange={(v) => set('saver_days', Number(v))} options={SAVER_NET.map((x) => ({ value: String(x), label: x === 0 ? 'Never' : `${x} days` }))} />
       </div>
       <p className="tiny muted" style={{ margin: 0 }}><b>Spill</b> is travellers turned away because seats ran out at a low fare: money left on the table. <b>Spoil</b> is seats that fly empty. Selling cheaper and overbooking cut spoil but raise spill and bumping; holding fares up does the reverse. The best week has a little of both.</p>
       {pv && <PreviewTable rows={pv.options} names={['As now', 'With changes']} />}

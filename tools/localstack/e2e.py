@@ -157,6 +157,26 @@ with sync_playwright() as p:
     page.get_by_role('button', name='Assign').click()
     toast_ok(page, 'round trips a week')
 
+    print('quick wins (migration 0058): a new airline starts on a price list; three choices across its network, one at a time')
+    rm_row = "select pricing || ':' || overbook || ':' || saver_days from airline_rm where airline_id = (select id from airlines where name = 'Tarang Air')"
+    assert sql(rm_row) == 'list:off:0', sql(rm_row)
+    go(page, '/')
+    qw = page.locator('[data-quick-win]')
+    expect(qw).to_contain_text('Let autopilot move fares')
+    expect(qw).to_contain_text('one fare until you do')
+    shot(page, 'p05b-quick-win')
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'Home with a quick win is wider than the phone'
+    qw.get_by_role('button', name='Switch it on').click()
+    toast_ok(page, 'Autopilot moves your fares')
+    expect(qw).to_contain_text('Close Saver a week before departure')
+    qw.get_by_role('button', name='Close it').click()
+    toast_ok(page, 'Saver closes 7 days')
+    expect(qw).to_contain_text('Sell a few more seats than you have')
+    qw.get_by_role('button', name='Overbook').click()
+    toast_ok(page, 'Overbooking is on')
+    expect(qw).to_have_count(0)
+    assert sql(rm_row) == 'autopilot:standard:7', sql(rm_row)
+
     print('ops: hedge fuel, choose a maintenance strategy and an operating style')
     go(page, '/ops')
     page.get_by_role('heading', name='Your strategies').wait_for()

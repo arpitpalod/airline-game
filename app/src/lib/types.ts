@@ -99,7 +99,10 @@ export interface RouteWeek {
 
 /** 0052: RM levers. Overbooking levels and the days before departure Saver closes. */
 export type Overbook = 'off' | 'careful' | 'standard' | 'aggressive';
-export interface AirlineRm { airline_id: string; policy: StrategyKey; overbook: Overbook; saver_days: number }
+export interface AirlineRm { airline_id: string; policy: StrategyKey; overbook: Overbook; saver_days: number; pricing?: 'list' | 'autopilot' }
+/** 0058: a new airline's quick wins, with what each is worth from its last four flown weeks (each way for the week). */
+export interface QuickWinsData { pricing: 'list' | 'autopilot'; overbook: Overbook; saver_days: number; routes: number; weeks: number; took: number; could: number;
+  business_on_saver: number; below_flexi: number; no_show_seats: number; denied: number }
 export interface WeekPlan { route_id: string; week: number; policy: StrategyKey | null; overbook: Overbook | null; saver_days: number | null;
   fare_min: number | null; fare_max: number | null; demand_pct: number | null; set_day: number }
 export interface WeekLevers { policy?: StrategyKey | null; overbook?: Overbook | null; saver_days?: number | null; fare_min?: number | null;
