@@ -97,6 +97,15 @@ with sync_playwright() as p:
     toast_ok(page, 'now takes 1 hour')
     page.get_by_role('heading', name='Storage').wait_for()   # 0055: the database and the files
     page.get_by_text('weeks after flying').wait_for()
+    print('autopilot: the admin sets its skill, one value (migration 0057)')
+    page.get_by_role('heading', name='Autopilot').wait_for()
+    skill0 = page.get_by_label('Autopilot skill').input_value()
+    page.get_by_label('Autopilot skill').fill('86')
+    page.locator('.card', has=page.get_by_role('heading', name='Autopilot')).get_by_role('button', name='Save').click()
+    toast_ok(page, 'next week of selling')
+    assert sql("select num from game_params where key = 'autopilot_skill'") == '0.86', 'the skill was not saved'
+    sql(f"update game_params set num = {int(skill0) / 100} where key = 'autopilot_skill'")
+    shot(page, 'p04b-autopilot')
     print('the data bank: an admin reads a route\'s truth, read only (migration 0053)')
     page.get_by_role('heading', name='Data bank').wait_for()
     go(page, '/admin/databank')
@@ -392,6 +401,8 @@ with sync_playwright() as p:
     go(page, '/admin/databank?week=18')
     page.get_by_text('Earned of what it could').first.wait_for()
     page.get_by_text('Sold too cheaply').first.wait_for()
+    page.get_by_text('Lost to the forecast').first.wait_for()   # 0057: the gap by cause, and what autopilot believes
+    page.get_by_text('price estimate').first.wait_for()
     assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the data bank page with scores is wider than the phone'
     assert page.evaluate("[...document.querySelectorAll('.card')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a score card is wider than its card'
     shot(page, 'p11f-databank-score')

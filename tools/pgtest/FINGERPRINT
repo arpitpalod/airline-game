@@ -9,4 +9,6 @@
 # From migration 0052 (the second RM engine, 52 weeks on sale; about 15 minutes):
 # Migration 0054 kept it (flown flight weeks are no longer deleted, so the hash now covers the weeks the old rule kept:
 # the week now flying and the 13 before it):
+# Migration 0057 kept it too: autopilot's knowledge arrives switched off (autopilot_skill 1, bot_skill 1, ps_market_sd 0).
+# Switched on, the hashes change; record them here when the values are set for good.
 fingerprint weeks c465cb527032092e3ce091819e2be076 (10444) days 0b432c87eb9e2f65eb69f8808679ae1e (4800)
