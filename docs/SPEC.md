@@ -1760,7 +1760,19 @@ A button never fails and is never dead (the rule of 14.27): it names the first w
 
 *Measured, 5 Dec (14.45).* Built, and shipped switched off. Taking autopilot's knowledge away brings it to about 85% of what a market could earn where seats are short and 97% where there are seats to spare (91% over a player's flight weeks): knowledge is worth about 5 points, not 16. Autopilot with full knowledge is itself 90 to 95% of the yardstick. One fare for the whole sale earns 68 to 80%.
 
-**A wider range, quick wins first** (owner, 5 Dec; not agreed in detail, not built). The owner wants the range to run from about 75 to 110 in place of 84 to 100: a new player starts low, a few simple settings, even if only across the whole network, bring quick wins to about 84 and teach the game, and "after 84% the real RM fight begins". What the engine can deliver today, on the present scale (the yardstick = 100): one fare for the whole sale about 75; autopilot switched on 85 to 91; autopilot with full knowledge 90 to 95; the yardstick 100. On a scale where autopilot with full knowledge is 100, the yardstick is 105 to 110. Open: which scale the screens use; what the quick wins are (today's network-wide choices, overbooking and Saver closing, are worth 1.5% between them; moving from one fare to autopilot is worth 13% where seats are short); whether a new airline starts on one fare.
+**A wider range, quick wins first** (owner, 5 Dec; not agreed in detail, not built). The owner wants the range to run from about 75 to 110 in place of 84 to 100: a new player starts low, a few simple settings, even if only across the whole network, bring quick wins to about 84 and teach the game, and "after 84% the real RM fight begins". What the engine can deliver today, on the present scale (the yardstick = 100): one fare for the whole sale about 75; autopilot switched on 85 to 91; autopilot with full knowledge 90 to 95; the yardstick 100. On a scale where autopilot with full knowledge is 100, the yardstick is 105 to 110. Open: which scale the screens use; what the quick wins are beyond the first (today's network-wide choices, overbooking and Saver closing, are worth 1.5% between them; moving from one fare to autopilot is worth 13% where seats are short).
+
+*Agreed, 5 Dec (01:36 IST).* A new airline starts on a price list, one fare per route, and "let autopilot move fares" is its first quick win. Claude's proposal for it, not yet agreed: the list fare is the market's reference fare (fares are never set by hand, owner, 3 Dec), and three taps across the network follow in order of size: let autopilot move fares, close Saver before departure, overbook. Not built.
+
+*The owner's next ask, 5 Dec: the RM fight after the quick wins should be worth at least 10%.* Measured from the same season, on the scale where autopilot with full knowledge is 100:
+
+| Flight weeks | After the quick win (autopilot left alone) | The yardstick | The fight |
+|---|---|---|---|
+| Short of seats | 95 | 111 | 16 |
+| Seats to spare | 98 | 101 | 3 |
+| A player's whole network | 96 | 105 | 9 |
+
+The network figure is a mix of the two: about 47% of the ticket money is on flight weeks short of seats, and at a little over half it passes 10. In ticket money the part up to 100 alone is 12% for players. Not measured: how much of the part above 100 hand work can win (the week's swing, hidden demand, rivals' moves, and the engine's own caution on tight flights); a simulated player who sets the forecast right is to measure it. Claude's advice: do not reach the figure with more noise in autopilot (it would have to forecast wrong by a factor of two); let it come from seats being short, from a forecast lever that can beat autopilot, and if still short from a less predictable world the player is told about first (festivals autopilot has not flown yet, a bigger weekly swing, more hidden demand).
 
 **Computer-run airlines** stay level with active players (owner, 3 Dec): they may know the truth and apply it with randomness, tuned so they are neither easy prey nor unbeatable. The level is a game value, to be set with the width of the gap.
 
