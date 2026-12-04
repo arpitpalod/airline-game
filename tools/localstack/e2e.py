@@ -388,6 +388,18 @@ with sync_playwright() as p:
         sql(f"select game.run_day('{WORLD}')")
     page.reload(); page.wait_for_load_state('networkidle')
 
+    print('the score: a flown week on the data bank shows what it earned of what it could (migration 0056)')
+    go(page, '/admin/databank?week=18')
+    page.get_by_text('Earned of what it could').first.wait_for()
+    page.get_by_text('Sold too cheaply').first.wait_for()
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the data bank page with scores is wider than the phone'
+    assert page.evaluate("[...document.querySelectorAll('.card')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a score card is wider than its card'
+    shot(page, 'p11f-databank-score')
+    scored = sql(f"select count(*) || ',' || round(min(s.earned / nullif(s.could, 0))::numeric, 2) || ',' || round(max(s.earned / nullif(s.could, 0))::numeric, 2) "
+                 f"from route_week_scores s join routes r on r.id = s.route_id where r.world_id = '{WORLD}'")
+    n_sc, lo_sc, hi_sc = scored.split(',')
+    assert int(n_sc) > 50 and 0.3 < float(lo_sc) <= float(hi_sc) <= 1.0, f'scores: {scored}'
+    print(f'  {n_sc} flown flight weeks scored, from {lo_sc} to {hi_sc} of what they could earn')
     print('move the leased aircraft to BOM, then refit it')
     go(page, '/fleet')
     expect(page.locator('.card.link', has_text='Wet lease').first).to_contain_text('Result last week')
