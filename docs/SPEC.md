@@ -1349,6 +1349,10 @@ So the two worlds settle near 200 MB of the 500 MB with what is there today, and
 
 **Tested.** `checks_41` (21 checks): nothing ready with a game year kept; ready weeks oldest first with their counts; the text's heading, line count and values; a wrong count, a week too young or a file without a size remove nothing; the right count removes exactly that flight week and records the file; the flight week's own row stays; only the service role may call; the scheduler's hourly call; the Admin figures; the data bank still answers for a moved week. The app test runs the real edge function (under Deno) against a local file store: nothing moves with a game year kept; with three weeks kept the first call moves a batch of two, the files hold a heading and one line per row, the record and the files agree in rows and size, the rest follows a batch at a time, and a call with nothing ready changes nothing.
 
+**Live, 4 Dec 18:09 IST (0055).** Applied by the database workflow; all 212 live functions match the local test database (md5). The edge function `archive` is deployed (version 1, no sign-in check). A rolled-back live run with nothing kept took Test World's week 303 (47 rows, 11,869 characters, 140 ms) and removed exactly those rows; a real call through the scheduler's route came back with nothing to move, as it should with a game year kept. The first real file is due when Test World reaches week 356.
+
+**Owner's decision (4 Dec, 18:09 IST).** World 1 stays on hold until the whole pricing rebuild is built. The 6 pm start planned for that day was not made: only the owner's airline had joined.
+
 **Live, 4 Dec 02:37 IST (0053 and 0054).** Both applied by the database workflow; all 207 live functions match the local test database (md5). A rolled-back live week wrote 2,521 history rows for 49 routes in 10.6 seconds; the real week at 02:45 wrote the same number in 10.5 seconds (the weeks before took 10.7 to 11.5). The data bank answered for a Test World sector in 0.24 seconds.
 
 ## 15. Screens
