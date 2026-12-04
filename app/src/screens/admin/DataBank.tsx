@@ -1,5 +1,6 @@
 // The data bank (migration 0053, spec 14.41 and section 21): a route's truth for any pair and flight week, flown or
 // not, and the airlines flying it. Game admins only, read only; the server checks it and works every figure out afresh.
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { call } from '../../lib/api';
@@ -17,6 +18,10 @@ type Airline = {
   flown: { economy: number; business: number; revenue: number; no_shows: number; denied: number; empty: number | null } | null;
   curve: { sold: (number | null)[] | null; fare: (number | null)[] | null; seat_value: (number | null)[] | null };
   by_hand: Record<string, unknown> | null; selling_way: string | null;
+  // 0056: a flown flight week's score (each way for the week): earned of what it could have earned with the same seats
+  score?: { earned: number; could: number; share: number | null; spoil: number; spill: number; more_seats: number; seat_worth: number;
+            rask: number | null; rask_could: number | null; carried: number; could_carry: number; wanted: number; seats: number;
+            since_week: number; whole: boolean } | null;
   // 0054: the flight week, week of selling by week of selling, nearest first
   history?: { weeks_out: number; business: number; leisure: number; budget: number; business_cabin: number; saver: number | null;
               rival_low: number | null; turned_away: number; taken: number; by_hand: boolean }[];
@@ -51,7 +56,8 @@ export function DataBank() {
   const pairs = useQuery({ queryKey: ['databank', world.id, 'pairs'], enabled: admin, queryFn: () => call<Pairs>('data_bank_pairs', { p_world: world.id }) });
   const [pick, setPick] = useState<string>('');           // 'AAA-BBB', or 'other'
   const [a, setA] = useState(''); const [b, setB] = useState('');
-  const [week, setWeek] = useState<number | null>(null);
+  const [sp] = useSearchParams();   // ?week=18 opens on a flight week
+  const [week, setWeek] = useState<number | null>(Number(sp.get('week')) >= 1 ? Math.floor(Number(sp.get('week'))) : null);
   const first = pairs.data?.pairs[0];
   const sel = pick === 'other' ? (a.length === 3 && b.length === 3 ? [a, b] : null) : pick ? pick.split('-') : first ? [first.a, first.b] : null;
   const wk = week ?? (pairs.data ? pairs.data.week + 6 : null);
@@ -326,6 +332,15 @@ function Airlines({ d }: { d: DataBankRoute }) {
               <Kpi label="Saver fare" value={x.fares.saver == null ? '–' : inr(x.fares.saver)} note={x.seat_value.economy == null ? undefined : `seat value ${inr(x.seat_value.economy)}`} />
             </div>
             <Split v={{ business: x.booked.business_in_economy + x.booked.business_cabin, leisure: x.booked.leisure, budget: x.booked.budget }} />
+            {x.score && x.score.share != null && (
+              <div className="grid4-d">
+                <Kpi label="Earned of what it could" value={pct(x.score.share)} note={`${inr(x.score.earned)} of ${inr(x.score.could)}${x.score.whole ? '' : ` · since week ${x.score.since_week}`}`} />
+                <Kpi label="RASK" value={x.score.rask == null ? '–' : unit(x.score.rask, 2)} note={x.score.rask_could == null ? undefined : `could be ${unit(x.score.rask_could, 2)}`} />
+                <Kpi label="Seats flown empty" value={inr(x.score.spoil)} note={`${num(x.score.carried)} carried · ${num(x.score.could_carry)} could be`} />
+                <Kpi label="Sold too cheaply" value={inr(x.score.spill)} note={x.score.seat_worth > 0 ? `a seat was worth ${inr(x.score.seat_worth)}` : 'seats to spare'} />
+              </div>
+            )}
+            {x.score && x.score.more_seats > 0 && <div className="tiny muted">With seats to spare the market would have paid {inr(x.score.more_seats)} more · {num(x.score.wanted)} wanted {num(x.score.seats)} seats</div>}
             {curve.some((v) => v != null) && <>
               <Lines n={curve.length} yMax={Math.max(x.seats_economy, ...curve.map((v) => v ?? 0), 1)} fmt={(v) => num(v)} label="Economy seats sold by weeks out" series={[{ color: '#0B7A69', pts: curve }]} />
               <Lines n={fares.length} yMax={Math.max(...fares.map((v) => v ?? 0), 1)} fmt={(v) => inr(v)} label="Saver fare by weeks out" series={[{ color: '#13201E', pts: fares }]} />

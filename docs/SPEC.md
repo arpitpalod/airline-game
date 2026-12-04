@@ -1355,6 +1355,57 @@ So the two worlds settle near 200 MB of the 500 MB with what is there today, and
 
 **Live, 4 Dec 02:37 IST (0053 and 0054).** Both applied by the database workflow; all 207 live functions match the local test database (md5). A rolled-back live week wrote 2,521 history rows for 49 routes in 10.6 seconds; the real week at 02:45 wrote the same number in 10.5 seconds (the weeks before took 10.7 to 11.5). The data bank answered for a Test World sector in 0.24 seconds.
 
+### 14.44 The score (migration 0056, 4 Dec 2026)
+
+The pricing rebuild of section 21, stage 1, third merge. Nothing changes for players: no fare, booking or result moves (the 200-day fingerprint is unchanged), and no player screen shows the score yet. Admins see it on the data bank.
+
+**What is scored.** Every route and flown flight week (`route_week_scores`, kept for good; figures each way for the week):
+
+| Kept | Meaning |
+|---|---|
+| Earned | The ticket money the flight week took: local economy travellers, the business cabin, connections |
+| Could earn | The most it could have taken with full knowledge and the same seats |
+| Seats flown empty | The part of the gap from seats that flew empty and could have been sold (spoil) |
+| Sold too cheaply | The rest of the gap: seats sold while dearer travellers were still to come (spill) |
+| With seats to spare | The most the market would have paid had seats not been the limit. Less "could earn", it is what the shortage of seats cost: the supply cause, for the CEO's capacity card |
+| Travellers | Carried, on the best path, with seats to spare, and the seats locals had |
+| A seat's worth | What one more seat was worth on the best path (nothing when there were seats to spare) |
+| Seat-kilometres | To turn any of the money into RASK |
+
+**What "could earn" is.** Each selling day the engine sets the fare that earns the most above what a seat is worth, with the rivals' offers held as they are. It has to guess the seat's worth, because it does not know who is still to come. Looking back, the right worth is one number for the whole sale: the one at which the seats just sell out, or nothing when there are seats to spare. So on every selling day the engine's own rule is run again for ten seat worths (nothing, then 0.1 to 2.1 times the reference fare), with that day's travellers as they really came (hidden demand and the week's swing included) and every rival as it really was, and the travellers and money each would bring are added up (`game.rm_oracle`, running sums in `game.route_week_oracle`). When the flight week has sold its last seat, `game.rm_score` takes the worth that just fills the seats and reads off the money. That is the engine's own pricing with nothing left to guess: the same yardstick stage 2 needs, when autopilot stops being told the truth.
+
+Choices made, each open to change:
+
+| Choice | Why |
+|---|---|
+| Rivals' fares stay exactly as they were (proposed to the owner on 4 Dec; he moved on without objecting) | It answers "what could this airline have done", not "what if everyone had played differently" |
+| The best path earns the most after the cost of carrying each traveller (15% of the reference fare), as the engine does; "could earn" is the money on that path | So the engine with full knowledge scores 100%. A yardstick of money alone would mark the engine down about a fifth in thin markets for refusing to fly travellers below cost |
+| Where an airline took more money than the best path, by pricing below it, "could earn" is set to what it earned (the best path's own money is kept beside it, with the cost per traveller) | The screens speak money and RASK only; a score above 100% would read as a fault |
+| The business cabin is scored the same way on its own seats; connecting travellers are left as they were | The network cause is not split out yet |
+| Far flight weeks (16 weeks out or more) on every other fare; weeks more than three out worked once a week, the last four daily | Time: the full version doubled a selling day |
+| A flight week already on sale when this arrives is scored from then on, against the seats and money it had left, and marked as not the whole sale | Test World's first whole-sale scores come 52 game weeks after the merge |
+
+**Not in this merge: the four pricing causes** (forecast, price sensitivity, rival fares, network). Today the engine is told the truth, so there is nothing to split: what it loses comes from the week's swing and hidden demand, from the selling ways and from rivals' surprises. The split arrives with stage 2, when autopilot prices from what it has learned and each difference from the truth has a name.
+
+**What it shows today.**
+
+| World | Earned of what it could |
+|---|---|
+| No swing, no hidden demand, alone with seats to spare | 99.6% to 99.9% |
+| The same, short of seats, one rival | 91% to 95%, all of it seats sold too cheaply |
+| A fare ceiling set by hand at 60% of the reference fare | 44% that week; the rival, caught by it, 87% |
+| The app test's world (computer-run airlines, swing and hidden demand on) | 87% overall, half the weeks above 94%, the worst 46% |
+| A 200-day season: computer-run airlines | 89% overall; half the weeks above 92%, one in ten below 79% |
+| The same: simulated players | 95% overall; half the weeks above 99.5% (seats to spare in 7 weeks of 10) |
+
+So autopilot today sits near 90%, above the 84% it is meant to reach three months after a route opens: stage 2 has to bring it down by taking knowledge away. In the season, 28% of the simulated players' weeks and 9% of the computer-run airlines' took more money than the best path (they priced below it) and show 100%.
+
+**Time.** 0.66 seconds on a selling day of 2.9 (local), about a quarter more. Live, a Test World week should go from about 10.5 to about 13 seconds.
+
+**The data bank** shows each airline's score for a flown week (earned of what it could, RASK against what it could be, seats flown empty, sold too cheaply, and what seats to spare would have brought), and opens on a chosen week (`/admin/databank?week=18`). Also fixed there: the money taken in each week of selling was shown to six digits only.
+
+**Tested.** `checks_42` (16 checks): running sums for every flight week on sale; each flown week scored once; earned ties to the flight week's money and travellers; could earn never below earned nor above seats to spare; the gap is empty seats plus seats sold too cheaply; the engine against the yardstick with seats to spare and short of seats; the rival on the same market; a bad setting and the rival it caught; a flight week scored part-way; picking the seat worth; who may read; the data bank. The app test opens a flown week's score on the data bank on a phone. The 200-day fingerprint is unchanged.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -1654,7 +1705,7 @@ A button never fails and is never dead (the rule of 14.27): it names the first w
 
 **The truth must stop being public.** Today every player's app can read `markets` (travellers by type, reference fare) and the traveller types' price values in `game_params`, and the sheet for putting an aircraft on a route shows travellers a week for free (14.27), which is why nobody needs a study. With the redesign those are for admins only; players' screens show autopilot's estimate with its range (owner agreed, 3 Dec: otherwise the route study is useless).
 
-**The build, change by change** (proposed 3 Dec 2026; the owner said to start coding on 4 Dec, 00:18 IST; stage 1 is built as three merges, the first being 14.41 and the second 14.42; moving old detail to files, 14.43, comes before the third).
+**The build, change by change** (proposed 3 Dec 2026; the owner said to start coding on 4 Dec, 00:18 IST; stage 1 is built as three merges, the first being 14.41, the second 14.42, then moving old detail to files, 14.43, and the third, the score, 14.44; the split of the gap by the four pricing causes comes with stage 2).
 
 Rules. Added: a hidden true price sensitivity per city pair and world; autopilot's knowledge per airline and sector (forecast, price estimate, rivals seen), learned from its own flown weeks and started from the region's average or a study; the score per sector and week (what it could earn with full knowledge and that airline's seats; revenue and RASK lost by the five causes and as spill or spoil); the four pricing levers for chosen flight weeks; the capacity lever (a round trip on free hours or moved from another route, booked travellers moved, flying cost shown); the lead times above; autopilot's skill as an admin value; feeder and de-feeder sectors kept by name. Changed: autopilot prices from what it has learned and no longer from the true demand, so every airline's results change from that week; a study feeds autopilot; computer-run airlines run the same autopilot with hand settings drawn at random, tuned level with active players; flights may differ by flight week; a new route flies 8 weeks after opening; Removed: the selling way, overbooking, Saver closing and fare floor and ceiling per route and per flight week (all three stay as airline-wide choices).
 

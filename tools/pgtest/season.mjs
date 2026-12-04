@@ -262,6 +262,21 @@ for (let d = 1; d <= DAYS; d++) {
     if (ev.length) console.log('duty-time rules tightened from day', ev[0].starts_day);
   }
 }
+// 0056: the score (earned of what a flight week could have earned), flown weeks scored over their whole sale
+if (await one(`select to_regclass('public.route_week_scores') is not null`)) {
+  const sc = await q(`select case when al.is_ai then 'computer-run' else 'players' end as who, count(*)::int as weeks,
+      round((sum(s.earned) / nullif(sum(s.could), 0))::numeric, 3) as share,
+      round((percentile_cont(0.1) within group (order by s.earned / nullif(s.could, 0)))::numeric, 3) as p10,
+      round((percentile_cont(0.5) within group (order by s.earned / nullif(s.could, 0)))::numeric, 3) as median,
+      round((percentile_cont(0.9) within group (order by s.earned / nullif(s.could, 0)))::numeric, 3) as p90,
+      round((sum(s.spoil) / nullif(sum(s.could - s.earned), 0))::numeric, 2) as spoil_share,
+      round(avg((s.q_free_e <= s.cap_e)::int)::numeric, 2) as seats_to_spare,
+      round(avg((s.earned > s.best_path)::int)::numeric, 3) as over_best_path
+    from public.route_week_scores s join public.routes r on r.id = s.route_id join public.airlines al on al.id = r.airline_id
+    where r.world_id = $1 and s.whole group by 1 order by 1`, [W]);
+  console.log('score: earned of what a flight week could have earned (whole sales only)');
+  for (const r of sc) console.log(' ', JSON.stringify(r));
+}
 if (process.argv.includes('--fingerprint')) {
   const fp = (await q(`with rw as (
       select al.code || ':' || rt.origin || '-' || rt.dest || ':' || w.week || ':' ||
