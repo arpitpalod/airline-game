@@ -2,7 +2,7 @@
 // one airport with its own and connecting travellers. Both cards share one shell (refactor, part 4).
 import { useState, type ReactNode } from 'react';
 import { call } from '../lib/api';
-import { useFinance, useGame, useHubStudies, useStudies, type HubStudy, type RouteStudy } from '../lib/data';
+import { useFinance, useGame, useHubStudies, useMarketsFrom, useStudies, type HubStudy, type RouteStudy } from '../lib/data';
 import { inr, num, pct } from '../lib/format';
 import { pairKey } from '../lib/game';
 import { useAction } from './toast';
@@ -15,6 +15,9 @@ const range = (lo: number | null, hi: number | null, f: (x: number) => string = 
 const wk = (x: number | null) => (x == null ? null : x * 7);   // studies estimate a day; shown by the week
 
 function Findings({ s }: { s: RouteStudy }) {
+  // 0059: a study is what autopilot now knows of the market; shown once autopilot prices from what it has learned
+  const m = useMarketsFrom([s.a]).data?.[pairKey(s.a, s.b)];
+  const fed = m && (m.est_src === 'quick' || m.est_src === 'full') && m.est_hi != null && m.est_lo != null && m.est_hi > m.est_lo * 1.05;
   return (
     <div className="stack">
       {s.flying_lo == null && <p className="small">Nobody flies it now. With one airline flying it twice a day at the reference fare,
@@ -32,6 +35,7 @@ function Findings({ s }: { s: RouteStudy }) {
           <span>Demand next quarter</span><span>{s.next_qtr! >= 1 ? '+' : '−'}{pct(Math.abs(s.next_qtr! - 1))} vs today</span>
         </>}
       </div>
+      {fed && <div className="tiny muted" data-study-autopilot>Autopilot now plans from this study</div>}
     </div>
   );
 }

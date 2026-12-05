@@ -181,7 +181,10 @@ export interface Airport {
   seen_in: string[];     // the regions whose worlds show this airport
 }
 
-export interface Market { a: string; b: string; km: number; intl: boolean; n_biz: number; n_lei: number; n_bud: number; ref_fare: number }
+/** A market as the airline's autopilot sees it (0059, `markets_seen`): the travellers are its estimate, between est_lo and est_hi
+ *  a day; est_src says where the estimate comes from. An autopilot that knows everything gives the truth and no range. */
+export interface Market { a: string; b: string; km: number; intl: boolean; n_biz: number; n_lei: number; n_bud: number; ref_fare: number;
+  est_lo?: number; est_hi?: number; est_src?: 'known' | 'none' | 'quick' | 'full' | 'flown' }
 
 export interface AircraftType {
   id: string; name: string; role: string; econ_abreast: number; biz_abreast: number; biz_kind: 'none' | 'recliner' | 'lieflat';

@@ -55,6 +55,13 @@ export function marketTotal(m: Market) {
   return m.n_biz + m.n_lei + m.n_bud;
 }
 
+/** A market's travellers a week each way, as words: a range when autopilot's estimate has one (0059), else one figure. */
+export function marketWeek(m: Market, scale: number, fmt: (n: number) => string) {
+  const sig = (x: number) => { const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.max(1, x))) - 1)); return Math.round(x / p) * p; };
+  if (m.est_lo != null && m.est_hi != null && m.est_hi > m.est_lo * 1.05) return `${fmt(sig(m.est_lo * scale * 7))} to ${fmt(sig(m.est_hi * scale * 7))}`;
+  return `about ${fmt(marketTotal(m) * scale * 7)}`;
+}
+
 /** Age in years at a game day; aircraft built before the world have negative build days. */
 export function ageYears(ac: Aircraft, day: number) {
   return Math.max(0, (day - ac.built_day) / 364);

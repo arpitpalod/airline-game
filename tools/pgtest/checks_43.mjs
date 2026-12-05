@@ -84,7 +84,7 @@ export async function checks43(t) {
   await run(35);   // five weeks of selling with an autopilot that knows everything
 
   // ---------- what autopilot knows of each route ----------
-  const kn = await q(`select k.*, r.id, (k.prior_err = k.prior_sd * game.hash_normal('lv:' || r.id::text)) as drawn,
+  const kn = await q(`select k.*, r.id, (k.prior_err = k.prior_sd * game.hash_normal('lv:' || r.airline_id::text || least(r.origin, r.dest) || greatest(r.origin, r.dest))) as drawn,   -- (0059: by airline and pair)
       (select count(*) from public.route_weeks x where x.route_id = r.id and x.flown_e is not null and x.seats_e > 0)::int as flew
     from public.routes r left join game.route_knowledge k on k.route_id = r.id where r.world_id = $1`, [W]);
   ok('every route has a record of what autopilot knows: a rough first guess, no study, and the weeks it has flown',

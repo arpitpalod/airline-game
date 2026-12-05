@@ -6,18 +6,20 @@ import type { Aircraft, Airline, Layout, Market, MarketQuote, Rotation, Route, M
 import { useWorldAirlines } from './worlds';
 import { useGame } from './core';
 
-/** Markets touching any of these airports (each airport has at most 161). */
+/** Markets touching any of these airports (each airport has at most 161), as this airline's autopilot sees them (0059):
+ *  the table itself is for admins only. While autopilot knows everything the figures never change; once it prices from
+ *  what it has learned they move with every flown week and every study, so they are read again each game week. */
 export function useMarketsFrom(iatas: string[]) {
+  const { airline, world, ref } = useGame();
   const key = [...new Set(iatas)].sort();
+  const learns = (ref.param.autopilot_skill ?? 1) < (ref.param.ap_skill_top ?? 1);
   return useQuery({
-    queryKey: ['markets', key.join(',')], enabled: key.length > 0, staleTime: Infinity,
+    queryKey: ['a', airline.id, 'markets', key.join(','), learns ? Math.floor(world.game_day / 7) : 0], enabled: key.length > 0,
+    staleTime: learns ? 60_000 : Infinity,
     queryFn: async () => {
-      const [a, b] = await Promise.all([
-        rows<Market>(supabase.from('markets').select('*').in('a', key)),
-        rows<Market>(supabase.from('markets').select('*').in('b', key)),
-      ]);
+      const list = await call<Market[]>('markets_seen', { p_airline: airline.id, p_airports: key });
       const m: Record<string, Market> = {};
-      for (const x of [...a, ...b]) m[pairKey(x.a, x.b)] = x;
+      for (const x of list) m[pairKey(x.a, x.b)] = x;
       return m;
     },
   });
