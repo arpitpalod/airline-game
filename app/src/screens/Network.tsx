@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { call } from '../lib/api';
 import { useBases, useFleet, useGame, useMarketsFrom, useRouteDaily, useRoutes, useStrategies } from '../lib/data';
 import { lfTone, routeStat } from '../lib/derive';
-import { marketTotal, pairKey } from '../lib/game';
+import { marketTotal, marketWeek, pairKey } from '../lib/game';
 import { currentWeek, homeAirport, inr, money, num, pct, weekOf } from '../lib/format';
 import type { Market, StrategyKey } from '../lib/types';
 import { WorldMap } from '../components/WorldMap';
@@ -212,7 +212,7 @@ function OpenRouteSheet({ initial, bases, markets, onClose, flying, airlineId }:
         <div className="stack">
           <div className="kv">
             <span>Distance</span><span>{num(m.km)} km{m.intl ? ' · international' : ''}</span>
-            <span>Potential travellers a week, each way</span><span>about {num(marketTotal(m) * world.demand_scale * 7)}</span>
+            <span>Potential travellers a week, each way</span><span data-market-week>{marketWeek(m, world.demand_scale, num)}</span>
             <span>Of whom on business</span><span>{pct(m.n_biz / marketTotal(m))}</span>
             <span>Reference fare</span><span>{inr(m.ref_fare)}</span>
             {ref.param.route_launch_inr > 0 && <><span>Launch: stations, sales and marketing</span><span>{inr(ref.param.route_launch_inr)}, once</span></>}
@@ -273,7 +273,7 @@ function OpenRouteSheet({ initial, bases, markets, onClose, flying, airlineId }:
                   <div className="num strong" style={{ width: 40 }}>{other}</div>
                   <div className="grow">
                     <div>{ref.airport[other].city}{q && mk.intl && <span className="tiny muted"> · international</span>}</div>
-                    <div className="tiny muted">{num(mk.km)} km · about {num(marketTotal(mk) * world.demand_scale * 7)} a week · {inr(mk.ref_fare)}</div>
+                    <div className="tiny muted">{num(mk.km)} km · {marketWeek(mk, world.demand_scale, num)} a week · {inr(mk.ref_fare)}</div>
                   </div>
                   {ref.airport[other].runway_class === 1 && <Badge tone="warn">ATR only</Badge>}
                   <Icon name="right" />
