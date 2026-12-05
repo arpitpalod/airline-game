@@ -15,6 +15,7 @@ import { MoreMenu } from '../components/home/MoreMenu';
 import { GettingStarted } from '../components/home/GettingStarted';
 import { GetReady, ReadyCard } from '../components/home/Ready';
 import { ComingUp } from '../components/home/ComingUp';
+import { QuickWins } from '../components/home/QuickWins';
 import { RmAlerts } from '../components/Rm';
 
 interface Alert { key: string; tone: 'warn' | 'info' | 'bad'; title: string; body: ReactNode; to?: string; action?: { label: string; run: () => void; busy?: boolean } }
@@ -194,6 +195,7 @@ export function Home() {
           {world.turn_mode === 'ready' && world.status === 'running' && world.game_day >= world.prelaunch_weeks * 7 && <ReadyCard />}
           {flyingIn > 0 && <GetReady ffd={row.first_flight_day} weeksLeft={Math.ceil(flyingIn / 7)} />}
           {!started && flyingIn <= 0 && <GettingStarted hasRoute={routes.length > 0} hasRotation={rots.length > 0} />}
+          {world.selling && world.rm === 'v2' && <QuickWins />}
 
           <section className="stack">
             <h2>Needs your attention {alerts.length > 0 && <Badge tone="warn">{alerts.length}</Badge>}</h2>

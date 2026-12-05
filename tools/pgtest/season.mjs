@@ -96,6 +96,63 @@ if (REGION !== 'india') {
   console.log(`region ${REGION}: demand_scale ${await one(`select demand_scale from public.worlds where id = $1`, [W])}, bases ${[...new Set(players.map((p) => p.base))].join(' ')}`);
 }
 for (const p of players) p.id = await one(`select public.found_airline($1, $2, $3, $4)`, [code, p.name, 'P' + players.indexOf(p), p.base]);
+// 0058: a new airline starts on a price list. The simulated players take the three quick wins at once, as airlines
+// sold before it (so the fingerprint holds); --list N keeps them on the price list for their first N weeks of flying.
+const LIST = +arg('--list', 0);
+const HAS_LIST = await one(`select exists (select 1 from information_schema.columns where table_name = 'airline_rm' and column_name = 'pricing')`);
+const quickWins = (ids) => q(`update public.airline_rm set pricing = 'autopilot', overbook = 'standard', saver_days = 7 where airline_id = any($1::uuid[])`, [ids]);
+if (HAS_LIST && !LIST) await quickWins(players.map((p) => p.id));
+// 0057: --forecast splits the simulated players' routes in four, by the route's id, so every player and way of selling
+// is in each group: (0) the forecast is never touched; (1) every flight week's forecast is set to the market's
+// expected travellers, cancelling autopilot's error; (2) to the travellers that will really come (the week's swing
+// and hidden demand too); (3) the route's forecast is nudged 10% a week from its own score: up when its last three
+// flown weeks were mostly sold too cheaply, down when they mostly flew empty. Needs autopilot's knowledge switched on.
+const FC = process.argv.includes('--forecast');
+// --forecast-all expected | truth | nudge: every simulated player's route the same way (to compare whole runs, route for route)
+const FCALL = { expected: 1, truth: 2, nudge: 3 }[arg('--forecast-all', '')];
+const FCG = FCALL ? `(${FCALL})` : `(abs(hashtext(rt.id::text)) % 4)`;
+const setForecasts = (d) => q(`
+  with v as (select (p.j ->> 'ap_obs_sd')::float8 as so, (p.j ->> 'ap_fc_week_sd')::float8 as fsd, (p.j ->> 'demand_noise_sd')::float8 as nsd,
+                    game.ap_z((p.j ->> 'autopilot_skill')::float8, (p.j ->> 'ap_skill_top')::float8, (p.j ->> 'ap_skill_ref')::float8) as z
+               from (select game.params_for($1::uuid) as j) p),
+  r as (select rt.id, ${FCG} as grp, least(rt.origin, rt.dest) as a, greatest(rt.origin, rt.dest) as b, k.flown, k.prior_err, k.prior_sd, k.obs_sum,
+               m.n_biz::float8 as nb, m.n_lei::float8 as nl, m.n_bud::float8 as nu
+          from public.routes rt join game.route_knowledge k on k.route_id = rt.id
+          join public.markets m on m.a = least(rt.origin, rt.dest) and m.b = greatest(rt.origin, rt.dest)
+         where rt.world_id = $1::uuid and rt.status = 'open' and rt.airline_id = any($2::uuid[]) and ${FCG} in (1, 2)),
+  g as (select r.id, x.week, exp(sum(ln(x.fb))) as fb, exp(sum(ln(x.fl))) as fl, exp(sum(ln(x.fu))) as fu
+          from r cross join lateral game.gem_market($1::uuid, r.a, r.b, $4::int, $4::int + 51) x group by r.id, x.week)
+  insert into public.route_week_plans (route_id, week, demand_pct, set_day)
+  select r.id, w.week, greatest(-50, least(100, round(100 * (tg.t / b.fcm - 1))))::int, $3::int
+    from r cross join v cross join generate_series($4::int, $4::int + 51) w(week)
+    left join g on g.id = r.id and g.week = w.week
+    cross join lateral (select exp(greatest(-3, least(3, game.ap_lvl(least(1, v.z), v.so, r.flown, r.prior_err, r.prior_sd, r.obs_sum)
+                                                       + game.ap_eps(v.z, v.fsd, r.id, w.week)))) as fcm) b
+    cross join lateral (select case when r.grp = 2
+        then exp(v.nsd / sqrt(7) * game.hash_normal($1::uuid::text || r.a || r.b || w.week) - v.nsd ^ 2 / 14)
+             * (r.nb * coalesce(g.fb, 1) + r.nl * coalesce(g.fl, 1) + r.nu * coalesce(g.fu, 1)) / (r.nb + r.nl + r.nu)
+        else 1 end as t) tg
+  on conflict (route_id, week) do update set demand_pct = excluded.demand_pct`, [W, players.map((p) => p.id), d, Math.floor(d / 7) + 1]);
+// group 3: one level per route, moved by its own score
+const nudges = new Map();
+async function nudgeForecasts(d) {
+  const wk = Math.floor(d / 7) + 1;
+  const rows = await q(`select rt.id, x.gap, x.could, x.spoil, x.spill
+      from public.routes rt
+      cross join lateral (select sum(s.could - s.earned)::float8 as gap, sum(s.could)::float8 as could, sum(s.spoil)::float8 as spoil, sum(s.spill)::float8 as spill
+                            from (select * from public.route_week_scores s0 where s0.route_id = rt.id order by s0.week desc limit 3) s) x
+     where rt.world_id = $1 and rt.status = 'open' and rt.airline_id = any($2::uuid[]) and ${FCG} = 3 and x.could > 0`, [W, players.map((p) => p.id)]);
+  for (const r of rows) {
+    let v = nudges.get(r.id) ?? 0;
+    if (r.gap > 0.03 * r.could) { if (r.spill > 0.6 * r.gap) v += 10; else if (r.spoil > 0.6 * r.gap) v -= 10; }
+    v = Math.max(-50, Math.min(100, v));
+    nudges.set(r.id, v);
+  }
+  const set = [...nudges].filter(([, v]) => v !== 0);
+  if (set.length) await q(`insert into public.route_week_plans (route_id, week, demand_pct, set_day)
+    select x.id, w.week, x.v, $2::int from jsonb_to_recordset($1::jsonb) as x(id uuid, v int) cross join generate_series($3::int, $3::int + 51) w(week)
+    on conflict (route_id, week) do update set demand_pct = excluded.demand_pct`, [JSON.stringify(set.map(([id, v]) => ({ id, v }))), d, wk]);
+}
 await q(`update public.game_params set num = 0 where key = 'start_first_week'`);   // the season loop plays every week itself
 await q(`select public.admin_start_world($1)`, [W]);
 console.log(`${players.length} players, demand_scale ${SCALE.toFixed(2)}, ${PLACES} places, pilots ${arg('--pilots', 'on')}, ${DAYS} days`);
@@ -216,6 +273,12 @@ const t0 = Date.now();
 for (let d = 1; d <= DAYS; d++) {
   await q(`select game.run_day($1)`, [W]);
   if (d % 7 === 1) for (const p of players) await act(p, d);
+  if (d % 7 === 0 && FC) { await setForecasts(d); await nudgeForecasts(d); }   // before the next week's selling
+  if (d % 7 === 0 && HAS_LIST && LIST) {          // the quick wins, N weeks after an airline's first flights
+    const due = (await q(`select a.id from public.airlines a join public.airline_rm n on n.airline_id = a.id
+      where a.world_id = $1 and not a.is_ai and n.pricing = 'list' and $2 >= a.first_flight_day + 7 * $3::int`, [W, d, LIST])).map((x) => x.id);
+    if (due.length) await quickWins(due);
+  }
   if (d % 364 === 0 || d === DAYS) {
     console.log(`\n== day ${d} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
     console.table(await q(`
@@ -283,6 +346,10 @@ if (await one(`select to_regclass('public.route_week_scores') is not null`)) {
         round((sum(s.earned) / nullif(sum(s.could), 0))::numeric, 3) as share,
         round((sum(s.earned) filter (where s.q_free_e <= s.cap_e) / nullif(sum(s.could) filter (where s.q_free_e <= s.cap_e), 0))::numeric, 3) as share_seats_to_spare,
         round((sum(s.earned) filter (where s.q_free_e > s.cap_e) / nullif(sum(s.could) filter (where s.q_free_e > s.cap_e), 0))::numeric, 3) as share_short_of_seats,
+        -- what the market would have paid beyond that with seats to spare (the supply cause), against what the flight weeks could earn
+        round((sum(s.could_free - s.could) / nullif(sum(s.could), 0))::numeric, 3) as more_seats,
+        round((sum(s.could_free - s.could) filter (where s.q_free_e > s.cap_e) / nullif(sum(s.could) filter (where s.q_free_e > s.cap_e), 0))::numeric, 3) as more_seats_where_short,
+        round((sum(s.could) filter (where s.q_free_e > s.cap_e) / nullif(sum(s.could), 0))::numeric, 2) as money_short_of_seats,
         round((sum(s.c_fc) / nullif(sum(s.could), 0))::numeric, 3) as forecast, round((sum(s.c_ps) / nullif(sum(s.could), 0))::numeric, 3) as price_estimate,
         round((sum(s.c_rv) / nullif(sum(s.could), 0))::numeric, 3) as rivals, round((sum(s.c_ot) / nullif(sum(s.could), 0))::numeric, 3) as selling_way
       from public.route_week_scores s join public.routes r on r.id = s.route_id join public.airlines al on al.id = r.airline_id
@@ -292,6 +359,19 @@ if (await one(`select to_regclass('public.route_week_scores') is not null`)) {
         round(sum(d.rev_ticket + d.rev_anc - d.c_fuel - d.c_crew - d.c_maint - d.c_airport - d.c_rent - d.c_slots - d.c_dist - d.c_marketing - d.c_overhead - d.c_other - d.c_depr) / 1e7) as operating_cr,
         round((sum(d.rpk) / nullif(sum(d.ask), 0))::numeric, 3) as load
       from public.airline_daily d join public.airlines al on al.id = d.airline_id where al.world_id = $1 and d.game_day > 91 group by 1 order by 1`, [W]);
+    if (FC) {   // the four ways with a route's forecast, side by side on the same players' routes
+      const names = ['never touched', 'set to the expected travellers', 'set to the travellers that come', 'nudged from its own score'];
+      const by = await q(`select ${FCG} as g, count(*)::int as weeks, count(distinct rt.id)::int as routes,
+          round((sum(s.earned) / nullif(sum(s.could), 0))::numeric, 3) as share,
+          round((sum(s.earned) filter (where s.q_free_e > s.cap_e) / nullif(sum(s.could) filter (where s.q_free_e > s.cap_e), 0))::numeric, 3) as short_of_seats,
+          round((sum(s.earned) filter (where s.q_free_e <= s.cap_e) / nullif(sum(s.could) filter (where s.q_free_e <= s.cap_e), 0))::numeric, 3) as seats_to_spare,
+          round((sum(s.could) filter (where s.q_free_e > s.cap_e) / nullif(sum(s.could), 0))::numeric, 2) as money_short_of_seats,
+          round((sum(s.earned) / nullif(sum(s.ask), 0))::numeric, 3) as rask, round((sum(s.could) / nullif(sum(s.ask), 0))::numeric, 3) as rask_could
+        from public.route_week_scores s join public.routes rt on rt.id = s.route_id join public.airlines al on al.id = rt.airline_id
+        where rt.world_id = $1 and not al.is_ai and s.whole and s.flown >= 13 group by 1 order by 1`, [W]);
+      for (const x of by) console.log(`  forecast ${names[x.g]}: ` + JSON.stringify(x));
+      console.log('  nudges in force: ' + JSON.stringify([...nudges.values()].reduce((o, v) => { o[v] = (o[v] ?? 0) + 1; return o; }, {})));
+    }
     console.log('money since the first flights (Rs crore): ' + money.map((r) => `${r.who} tickets ${r.tickets_cr}, operating result ${r.operating_cr}, load ${r.load}`).join('; '));
   }
 }

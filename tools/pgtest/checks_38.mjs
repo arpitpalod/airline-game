@@ -69,7 +69,7 @@ export async function checks38(t) {
   await fails('weeks beyond the sale are refused', `select public.set_rm_weeks('${A}', '${R}', ${v1}, ${v1 + 52}, '{"overbook": "off"}')`, /Levers can be set for weeks/);
   await fails('an unknown lever is refused', `select public.set_rm_weeks('${A}', '${R}', ${wk}, ${wk}, '{"price": 1}')`, /Unknown lever/);
   await fails('a ceiling below the floor is refused', `select public.set_rm_weeks('${A}', '${R}', ${wk}, ${wk}, '{"fare_max": 100}')`, /ceiling/);
-  await fails('only Saver closing days of 3, 7, 14 or 21', `select public.set_rm_network('${A}', null, null, 5)`, /Saver can close/);
+  await fails('only Saver closing days of 3, 7, 14 or 21 (or, from 0058, to the last day)', `select public.set_rm_network('${A}', null, null, 5)`, /Saver can (close|stay on sale)/);
   await as(P2);
   await fails('a player sets only their own airline\'s levers', `select public.set_rm_weeks('${A}', '${R}', ${wk}, ${wk}, '{"overbook": "off"}')`, /Not your|not your/i);
   await as(null);

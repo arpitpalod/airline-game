@@ -1477,6 +1477,49 @@ Not in this merge: studies feeding autopilot and the app no longer reading the r
 
 Checks: `checks_43.mjs` (23: the pieces, each market's own price sensitivity, what autopilot knows of a route, a week of selling tried under different settings and rolled back (the forecast is the expected travellers times the error; an estimate below the market's own prices higher; rivals seen late change nothing far out; every error size at nothing sells exactly as the top skill; a computer-run airline at its own level), the gap by cause, a flown week teaching, the data bank, the admin value, and that players cannot read any of it). The older checks set the three values to "off" themselves (`run.mjs`), so they keep running the game before 0057 when it is switched on. `season.mjs` prints the score by weeks flown, seats short or to spare, the gap by cause, and the money. The app test sets the skill on the Admin card.
 
+### 14.46 A new airline starts on a price list (migration 0058, 5 Dec 2026)
+
+The owner's decision of 5 Dec (section 21): a new airline starts low, and its first quick wins are simple choices across its whole network.
+
+**Who starts how.**
+
+| Airline | From this merge |
+|---|---|
+| Founded after it | On the price list: every route sells at the market's reference fare, at the world's fare level, for the whole sale. Saver is on sale to the last day. One booking a seat |
+| Already flying (Test World's Air World) | As it sells today: autopilot, its own overbooking and Saver closing |
+| In a world that has not started (World 1: the owner's) | As a new one |
+| Computer-run | Autopilot, always |
+
+**The three quick wins**, one card at a time at the top of Home, in order of size. Each card is a headline, one line from the airline's own last four flown weeks (`public.quick_wins`), and one button:
+
+| Card | Its line | What the button sets |
+|---|---|---|
+| Let autopilot move fares | Your last 4 weeks of flights took Rs X · up to Rs Y more was there (before the first flights: Every route sells at one fare until you do) | `airline_rm.pricing` = autopilot (`public.set_pricing`) |
+| Close Saver a week before departure | N business travellers bought Saver in their last fortnight · Rs X below Flexi | Saver closes 7 days out |
+| Sell a few more seats than you have | N seats flew empty on full flights: travellers who did not show | Standard overbooking |
+
+Measured (14.45): the first is worth 13% of ticket money where seats are short and 1.5% where there are seats to spare; the second 0.2 to 0.3%; the third 1.1 to 1.5%. In this merge's check world (one market very short of seats, a daily flight each): the price list earned 40% of what it could, autopilot beside it 93%.
+
+Rules:
+
+- Fares are never set by hand (owner, 3 Dec): the list fare is the reference fare, and it moves with the world's fare level.
+- On the price list a seat's worth is still worked out each day; only the fare ignores it. The score puts the loss under the way of selling (`c_ot`).
+- An airline may go back to the price list, and to Saver sold to the last day ("Never" on the Selling across the network card, which also gets Fares: Price list or Autopilot).
+- Each choice counts from the next week of selling.
+
+Choices made, each open to change:
+
+| Choice | Why |
+|---|---|
+| One card at a time, biggest first | The first is nearly the whole win; the other two teach fences and no-shows with real numbers from the airline's own flights |
+| One tap sets Saver to 7 days and overbooking to Standard | The same values every airline had before this merge; the network card changes them |
+| "Up to Rs Y more" is the yardstick's figure | It is the only figure the airline's own flights give; autopilot takes most of it, not all |
+| The owner's airline in World 1 starts on the price list | So every colleague who joins starts the same way |
+
+Not in this merge: the wider score scale (section 21), and anything that makes the RM fight bigger.
+
+Checks: `checks_44.mjs` (14: how a new airline starts, the price list's fares week by week, Saver to the last day and no overbooking, the score, the quick wins' figures against the airline's own rows, the three taps, going back, the computer-run airlines, who may call what). The older checks found their airlines as airlines started before it (`run.mjs`). `season.mjs`: the simulated players take the three wins at once, so the fingerprint is unchanged; `--list N` keeps them on the price list for their first N weeks of flying; `--forecast` (with autopilot's knowledge switched on) splits them in three: never touches a forecast, sets it to the expected travellers, sets it to the travellers that come. The app test takes the three wins on Home.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -1773,6 +1816,23 @@ A button never fails and is never dead (the rule of 14.27): it names the first w
 | A player's whole network | 96 | 105 | 9 |
 
 The network figure is a mix of the two: about 47% of the ticket money is on flight weeks short of seats, and at a little over half it passes 10. In ticket money the part up to 100 alone is 12% for players. Not measured: how much of the part above 100 hand work can win (the week's swing, hidden demand, rivals' moves, and the engine's own caution on tight flights); a simulated player who sets the forecast right is to measure it. Claude's advice: do not reach the figure with more noise in autopilot (it would have to forecast wrong by a factor of two); let it come from seats being short, from a forecast lever that can beat autopilot, and if still short from a less predictable world the player is told about first (festivals autopilot has not flown yet, a bigger weekly swing, more hidden demand).
+
+*Agreed, 5 Dec (01:42 IST):* no more noise in autopilot; the three ways in that order, measuring after each. *Measured the same morning.* Three whole seasons of 290 days, the same world route for route, autopilot's knowledge switched on (players 0.84, computer-run 0.87); only the simulated players' forecasts differ. Routes flown 13 weeks or more:
+
+| Every player route's forecast | Short of seats | Seats to spare | All flight weeks | Players' ticket money |
+|---|---|---|---|---|
+| Never touched | 85.2% | 97.0% | 91.5% | Rs 4,904 crore |
+| Set to the market's expected travellers (cancels autopilot's error) | 87.2% | 97.6% | 92.6% | Rs 5,093 crore (3.9% more) |
+| Set to the travellers that really come (the week's swing and hidden demand too) | 87.0% | 97.6% | 92.6% | Rs 5,274 crore (7.5% more) |
+| For comparison: every airline's autopilot knowing everything (14.45) | 89.8% | 99.0% | 94.6% | Rs 5,577 crore (13.7% more) |
+
+| Way | Measured |
+|---|---|
+| 1. More flight weeks short of seats | 47% of players' ticket money is on flight weeks short of seats (both runs). What seats are worth: with seats to spare the market would have paid 29% more than players' flight weeks could earn on routes flown 13 weeks or more (58% more on the weeks short of seats), 32% more for the computer-run airlines (a 200-day season, today's game) |
+| 2. A forecast lever that can beat autopilot | Used perfectly it is worth 2 points of score where seats are short and 1 over a network, and 4 to 7.5% of ticket money. It does not reach an autopilot that knows everything, let alone pass it: the 11 points between that level and the yardstick on tight flights are not a fight a forecast can win. Claude's 16 was the ceiling, not the fight |
+| 3. A less predictable world | Not measured. A bigger weekly swing (±15% in place of ±4%) was tried only inside a season split four ways by route, which was too noisy to read: groups treated alike differed by 4 points. Compare whole runs |
+
+So the pricing fight is worth about 14% of a player's ticket money (the forecast about half of it) and 2 to 5 points of score; the money that more seats would bring is twice that. Capacity first (owner, 3 Dec) is where the figures point.
 
 **Computer-run airlines** stay level with active players (owner, 3 Dec): they may know the truth and apply it with randomness, tuned so they are neither easy prey nor unbeatable. The level is a game value, to be set with the width of the gap.
 
