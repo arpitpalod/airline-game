@@ -13,4 +13,5 @@
 # Switched on, the hashes change; record them here when the values are set for good.
 # Migration 0058 kept it: the simulated players take the three quick wins at once, as airlines sold before it.
 # Migration 0059 kept it: with autopilot's knowledge off, a study feeds nothing and every market is seen as it is.
+# Migration 0060 kept it: the CEO's chair only reads; the owner check of markets_seen and the scheduler's single hourly call change no result.
 fingerprint weeks c465cb527032092e3ce091819e2be076 (10444) days 0b432c87eb9e2f65eb69f8808679ae1e (4800)

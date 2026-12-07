@@ -447,6 +447,24 @@ with sync_playwright() as p:
     n_sc, lo_sc, hi_sc = scored.split(',')
     assert int(n_sc) > 50 and 0.3 < float(lo_sc) <= float(hi_sc) <= 1.0, f'scores: {scored}'
     print(f'  {n_sc} flown flight weeks scored, from {lo_sc} to {hi_sc} of what they could earn')
+    print("the CEO's chair on the route page: capacity, the score of the last four flown weeks, where the gap went (migration 0060)")
+    crid = sql(f"select s.route_id from route_week_scores s join routes r on r.id = s.route_id join airlines a on a.id = r.airline_id "
+               f"where r.world_id = '{WORLD}' and not a.is_ai and r.status = 'open' group by 1 order by count(*) desc, 1 limit 1")
+    go(page, f'/route/{crid}'); page.reload(); page.wait_for_load_state('networkidle')
+    capc = page.locator('[data-chair="capacity"]'); capc.wait_for()
+    expect(capc).to_contain_text('Seats a week'); expect(capc).to_contain_text('Share of seats'); expect(capc).to_contain_text('RASK here')
+    scc = page.locator('[data-chair="score"]'); scc.wait_for()
+    expect(scc).to_contain_text('of what this market could earn'); expect(scc).to_contain_text('RASK possible')
+    want = sql(f"select round(100 * least(1, sum(earned::float8) / sum(could::float8)))::int from (select s.* from route_week_scores s "
+               f"where s.route_id = '{crid}' and s.week in (select distinct x.week from route_week_scores x join routes r on r.id = x.route_id "
+               f"where r.airline_id = (select airline_id from routes where id = '{crid}') order by 1 desc limit 4)) y")
+    shown = page.locator('[data-chair-share]').inner_text().strip()
+    assert shown == f'{want}%', f"the chair's score {shown} against the table's {want}%"
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, "the route page with the CEO's chair is wider than the phone"
+    assert page.evaluate("[...document.querySelectorAll('[data-chair]')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a chair card is wider than its card'
+    assert page.locator('[data-chair] p').evaluate_all('els => els.every(e => e.innerText.length < 90)'), 'a line on the chair is a paragraph'
+    print(f'  score {shown}; causes shown: ' + ', '.join(page.locator('[data-chair-cause]').evaluate_all('els => els.map(e => e.dataset.chairCause)')))
+    shot(page, 'p11g-ceo-chair')
     print('move the leased aircraft to BOM, then refit it')
     go(page, '/fleet')
     expect(page.locator('.card.link', has_text='Wet lease').first).to_contain_text('Result last week')
@@ -696,6 +714,20 @@ assert as_user('00000000-0000-0000-0000-00000000dead', 'select count(*) from mar
 was_admin = sql(f"select coalesce((select is_admin from profiles where user_id = '{PLAYER}'), false)")
 sql(f"update profiles set is_admin = false where user_id = '{PLAYER}'")
 assert as_user(PLAYER, 'select count(*) from markets') == '0', 'a player who is not an admin can read the markets table'
+# 0060: the score table stays closed to a player; the chair gives the player's own market and refuses another airline's
+assert as_user(PLAYER, 'select count(*) from route_week_scores') == '0', 'a player who is not an admin can read the score table'
+pr = sql(f"select r.airline_id || ',' || r.id from routes r join airlines a on a.id = r.airline_id where a.user_id = '{PLAYER}' order by r.status desc, r.id limit 1")
+assert ',' in pr, f"the player has no route to sit in the chair of: {pr}"
+p_al, p_rt = pr.split(',')
+own_chair = as_user(PLAYER, f"select public.chair('{p_al}', '{p_rt}') ->> 'weeks'")
+assert own_chair.isdigit(), f"a player's own chair: {own_chair}"
+ot = sql("select r.airline_id || ',' || r.id from routes r join airlines a on a.id = r.airline_id where a.is_ai limit 1")
+o_al, o_rt = ot.split(',')
+other_chair = as_user(PLAYER, f"select public.chair('{o_al}', '{o_rt}')")
+assert other_chair.startswith('ERROR') and 'Not your airline' in other_chair, f"another airline's chair: {other_chair[:120]}"
+cross = as_user(PLAYER, f"select public.chair('{p_al}', '{o_rt}')")
+assert cross.startswith('ERROR') and 'Not your route' in cross, f"a rival's route in the player's chair: {cross[:120]}"
+print("  the CEO's chair (0060): a player reads the own market's, not a rival's; the score table stays closed")
 sql(f"update profiles set is_admin = true where user_id = '{PLAYER}'")
 assert int(as_user(PLAYER, 'select count(*) from markets')) > 20000, 'an admin cannot read the markets table'
 sql(f"update profiles set is_admin = {'true' if was_admin == 't' else 'false'} where user_id = '{PLAYER}'")

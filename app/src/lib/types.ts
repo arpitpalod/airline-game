@@ -103,6 +103,14 @@ export interface AirlineRm { airline_id: string; policy: StrategyKey; overbook: 
 /** 0058: a new airline's quick wins, with what each is worth from its last four flown weeks (each way for the week). */
 export interface QuickWinsData { pricing: 'list' | 'autopilot'; overbook: Overbook; saver_days: number; routes: number; weeks: number; took: number; could: number;
   business_on_saver: number; below_flexi: number; no_show_seats: number; denied: number }
+/** 0060: the CEO's chair for one market (public.chair): the standing schedule, and the last four flown flight weeks' capacity,
+ *  score and gap by cause. Money in the engine's unit; seats and travellers each way for a week, as route_weeks counts them. */
+export interface ChairData { weeks: number; week_from: number | null; week_to: number | null;
+  capacity: { seats_week: number; trips_week: number; seats_all: number; rivals: { name: string; seats: number }[]; seats: number; flew: number;
+    turned_away: number; connecting: number; more_seats: number };
+  score: { ask: number; earned: number; could: number; spill: number; spoil: number; others_earned: number; others_could: number;
+    network_earned: number; network_ask: number };
+  why: { forecast: number; price: number; rivals: number; ways: number } }
 export interface WeekPlan { route_id: string; week: number; policy: StrategyKey | null; overbook: Overbook | null; saver_days: number | null;
   fare_min: number | null; fare_max: number | null; demand_pct: number | null; set_day: number }
 export interface WeekLevers { policy?: StrategyKey | null; overbook?: Overbook | null; saver_days?: number | null; fare_min?: number | null;

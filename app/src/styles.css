@@ -142,6 +142,7 @@ input, select { font: inherit; color: inherit; }
 
 .kpi .label { font-size: 12px; color: var(--muted); font-weight: 500; }
 .kpi .value { font-family: var(--display); font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.chair-score { font-family: var(--display); font-size: 40px; font-weight: 600; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .kpi .note { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
 /* ---------- Lists ---------- */
