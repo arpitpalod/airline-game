@@ -138,13 +138,29 @@ with sync_playwright() as p:
     page.get_by_role('button', name='Save disruptions').click()
     toast_ok(page, 'Disruptions saved')
 
-    print('open a route and assign the aircraft')
+    print('open a route and assign the aircraft; with autopilot pricing from what it has learned, a market is a range that a study narrows (migration 0059)')
+    sql("update game_params set num = 0.84 where key = 'autopilot_skill'")
+    page.reload()
     go(page, '/network')
     page.get_by_role('button', name='Open route').first.click()
     page.locator('.sheet .item', has_text='BOM').first.click()
+    guess = page.locator('.sheet [data-market-week]').inner_text()
+    assert ' to ' in guess, f'no range on a market nobody has studied: {guess}'
     page.locator('.sheet').get_by_role('button', name='Quick study').click()
     toast_ok(page, 'Study done')
     expect(page.locator('.sheet')).to_contain_text('Nobody flies it now')
+    expect(page.locator('.sheet')).to_contain_text('Autopilot now plans from this study')
+    studied = page.locator('.sheet [data-market-week]').inner_text()
+    span = lambda t: (lambda lo, hi: hi / lo)(*[float(x.replace(',', '')) for x in t.split(' to ')])
+    assert ' to ' in studied and span(studied) < span(guess), f'the study did not narrow the range: {guess} then {studied}'
+    shot(page, 'p05a-market-range')
+    assert sql("select src from game.market_knowledge") == 'quick'
+    sql("update game_params set num = 1 where key = 'autopilot_skill'")
+    page.reload()
+    go(page, '/network')
+    page.get_by_role('button', name='Open route').first.click()
+    page.locator('.sheet .item', has_text='BOM').first.click()
+    assert ' to ' not in page.locator('.sheet [data-market-week]').inner_text(), 'a range while autopilot knows everything'
     shot(page, 'p05a-study')
     page.locator('.sheet .choice', has_text='Top fares').click()
     expect(page.locator('.sheet')).to_contain_text('the first flight is in week 14')
@@ -675,6 +691,14 @@ mine, others = [int(x) for x in own.split(',')]
 assert 0 < mine < all_rows and others == 0, f'history rows seen by a player: {own} of {all_rows}'
 nobody = as_user('00000000-0000-0000-0000-00000000dead', 'select count(*) from route_week_history')
 assert nobody == '0', f'a stranger sees history rows: {nobody}'
+print('markets (migration 0059): the table is for admins only; players see each market through markets_seen')
+assert as_user('00000000-0000-0000-0000-00000000dead', 'select count(*) from markets') == '0', 'a player can read the markets table'
+was_admin = sql(f"select coalesce((select is_admin from profiles where user_id = '{PLAYER}'), false)")
+sql(f"update profiles set is_admin = false where user_id = '{PLAYER}'")
+assert as_user(PLAYER, 'select count(*) from markets') == '0', 'a player who is not an admin can read the markets table'
+sql(f"update profiles set is_admin = true where user_id = '{PLAYER}'")
+assert int(as_user(PLAYER, 'select count(*) from markets')) > 20000, 'an admin cannot read the markets table'
+sql(f"update profiles set is_admin = {'true' if was_admin == 't' else 'false'} where user_id = '{PLAYER}'")
 wr = as_user(PLAYER, 'delete from route_week_history')
 assert wr.startswith('ERROR') and 'permission denied' in wr, f'a player could write history: {wr}'
 print(f'  a player sees {mine} of {all_rows} rows, a stranger none, and cannot delete')
