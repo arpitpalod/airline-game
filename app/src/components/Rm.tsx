@@ -144,7 +144,7 @@ function WeeksCalendar({ on, own, start, onPick }: { on: RouteWeek[]; own: Set<n
 
 /** A line chart against weeks before departure (left: a year out, right: departure). One axis; series told apart by
  *  line style and named in the legend. */
-function CurveChart({ series, max, rules = [], label, fmt }: {
+export function CurveChart({ series, max, rules = [], label, fmt }: {
   series: { name: string; v: (number | null)[]; dash?: string; color?: string }[]; max: number;
   rules?: { v: number; name: string }[]; label: string; fmt: (v: number) => string;
 }) {

@@ -25,6 +25,12 @@ errors = []
 def watch(page):
     page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
     page.on('console', lambda m: m.type == 'error' and errors.append(f'console: {m.text}'))
+    def bad(r):   # say which request a "Failed to load resource" was, and what the server answered
+        if r.status >= 400:
+            try: body = r.text()[:200]
+            except Exception: body = ''
+            print(f'  HTTP {r.status} {r.request.method} {r.url.split("/")[-1][:60]} {(r.request.post_data or "")[:160]} -> {body}')
+    page.on('response', bad)
 
 def toast_ok(page, expect_text, timeout=10000):
     """Waits for the action's own toast; fails at once if an error toast appears instead."""
@@ -271,7 +277,7 @@ with sync_playwright() as p:
     print('RM, second engine (0052): the four ways compared by the engine, a year on sale, a week and its levers')
     hs = page.locator('.card', has_text='How it sells')
     hs.get_by_role('button', name='Compare the 4 ways').click()
-    expect(hs).to_contain_text('Turned away (spill)')
+    expect(hs).to_contain_text('Turned away (spill)', timeout=30000)   # eight flight weeks sold forward four times: 4 seconds and more
     expect(hs).to_contain_text('Flew empty (spoil)')
     expect(page.locator('.card', has_text='Seats on sale')).to_contain_text('a year ahead')
     assert int(sql(f"select max(week) - min(week) from route_weeks where airline_id = (select id from airlines where name = 'Tarang Air') and flown_e is null")) >= 50, 'not a year on sale'
@@ -465,6 +471,47 @@ with sync_playwright() as p:
     assert page.locator('[data-chair] p').evaluate_all('els => els.every(e => e.innerText.length < 90)'), 'a line on the chair is a paragraph'
     print(f'  score {shown}; causes shown: ' + ', '.join(page.locator('[data-chair-cause]').evaluate_all('els => els.map(e => e.dataset.chairCause)')))
     shot(page, 'p11g-ceo-chair')
+
+    print("the chair's flight weeks: two picked on the calendar, their picture, the forecast moved with the money both ways (migration 0061)")
+    c_al = sql(f"select airline_id from routes where id = '{crid}'")
+    sql(f"update airline_rm set pricing = 'autopilot' where airline_id = '{c_al}'")
+    sql(f"delete from route_week_plans where route_id = '{crid}'")
+    page.reload(); page.wait_for_load_state('networkidle')
+    wkc = page.locator('[data-chair="weeks"]'); wkc.wait_for()
+    cells = wkc.locator('[data-chair-week]')
+    assert cells.count() >= 10, f'the calendar shows {cells.count()} flight weeks'
+    for _ in range(12):   # clear whatever the chair picked by itself
+        on = wkc.locator('[data-chair-week][aria-pressed="true"]')
+        if on.count() == 0: break
+        on.first.click()
+    assert page.locator('[data-chair="call"]').count() == 0, 'a call is shown with no week picked'
+    picked = [int(cells.nth(i).get_attribute('data-chair-week')) for i in (4, 5)]
+    for w in picked: wkc.locator(f'[data-chair-week="{w}"]').click()
+    picc = page.locator('[data-chair="picture"]'); picc.wait_for()
+    expect(picc).to_contain_text(f'Weeks {picked[0]} to {picked[1]}'); expect(picc).to_contain_text('weeks out'); expect(picc).to_contain_text('sold')
+    callc = page.locator('[data-chair="call"]'); callc.wait_for()
+    expect(callc).to_contain_text(re.compile('Forecast for these weeks|the forecast for these weeks')); expect(callc).to_contain_text('Acts from next week')
+    start_pct = callc.locator('.stepper .val').inner_text()
+    assert start_pct in ('+10%', '+20%', '+30%', '−10%', '−20%', '−30%'), f'the stepper starts at {start_pct}'
+    callc.get_by_role('button', name='More forecast').click()
+    assert callc.get_by_role('button', name=re.compile('^(Raise it|Lower it)$')).count() == 0, 'the forecast can be set before its money is shown both ways'
+    callc.get_by_role('button', name='See both ways').click()
+    quote = callc.locator('[data-chair-quote]'); quote.wait_for(timeout=90000)
+    qt = quote.inner_text()
+    assert qt.count('RASK') == 2 and qt.count('If ') == 2, f'the money both ways: {qt}'
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, "the route page with the chair's weeks is wider than the phone"
+    assert page.evaluate("[...document.querySelectorAll('[data-chair]')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a chair card is wider than its card'
+    shot(page, 'p11h-ceo-call')
+    want_pct = int(callc.locator('.stepper .val').inner_text().replace('+', '').replace('−', '-').replace('%', ''))
+    callc.get_by_role('button', name=re.compile('^(Raise it|Lower it)$')).click()
+    expect(page.locator('[data-chair-hand]')).to_contain_text('Set by hand', timeout=20000)
+    got = sql(f"select string_agg(week || ':' || demand_pct, ',' order by week) from route_week_plans where route_id = '{crid}'")
+    assert got == f'{picked[0]}:{want_pct},{picked[1]}:{want_pct}', f'the forecast set: {got}'
+    assert ('+' if want_pct > 0 else '−') + f'{abs(want_pct)}%' in wkc.locator(f'[data-chair-week="{picked[0]}"]').inner_text(), 'the calendar does not show the week as set by hand'
+    callc.get_by_role('button', name='Back to autopilot').click()
+    page.wait_for_function("document.querySelector('[data-chair-hand]') === null", timeout=20000)
+    assert sql(f"select count(*) from route_week_plans where route_id = '{crid}'") == '0', 'the weeks did not go back to autopilot'
+    print(f'  weeks {picked}: forecast {want_pct}% quoted both ways ({" | ".join(qt.split(chr(10))[:6])}), set, and put back')
     print('move the leased aircraft to BOM, then refit it')
     go(page, '/fleet')
     expect(page.locator('.card.link', has_text='Wet lease').first).to_contain_text('Result last week')

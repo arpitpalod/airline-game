@@ -1,7 +1,7 @@
 // Selling ahead (migration 0019): strategies, each route's plan, network selling, where it sells, its flight weeks.
 import { useQuery } from '@tanstack/react-query';
 import { call, rows, supabase } from '../api';
-import type { AirlineRm, ChairData, NetPlan, Overbook, PosKey, PosOption, QuickWinsData, RmAlert, RmWeek, RoutePlan, RouteWeek, Strategy, WeekPlan } from '../types';
+import type { AirlineRm, ChairData, ChairPoint, ChairWeeks, NetPlan, Overbook, PosKey, PosOption, QuickWinsData, RmAlert, RmWeek, RoutePlan, RouteWeek, Strategy, WeekPlan } from '../types';
 import { useGame } from './core';
 
 export function useStrategies() {
@@ -124,6 +124,24 @@ export function useChair(routeId: string | undefined) {
   return useQuery({
     queryKey: ['a', airline.id, 'chair', routeId ?? null, world.game_day], enabled: !!routeId && world.rm === 'v2' && world.selling,
     queryFn: () => call<ChairData>('chair', { p_airline: airline.id, p_route: routeId }),
+  });
+}
+
+/** 0061: the flight weeks on sale for one market, as the chair's calendar shows them. */
+export function useChairWeeks(routeId: string | undefined) {
+  const { airline, world } = useGame();
+  return useQuery({
+    queryKey: ['a', airline.id, 'chairWeeks', routeId ?? null, world.game_day], enabled: !!routeId && world.rm === 'v2' && world.selling,
+    queryFn: () => call<ChairWeeks>('chair_weeks', { p_airline: airline.id, p_route: routeId }),
+  });
+}
+
+/** 0061: the chosen flight weeks' bookings and fare by weeks before they fly. */
+export function useChairPicture(routeId: string | undefined, weeks: number[]) {
+  const { airline, world } = useGame();
+  return useQuery({
+    queryKey: ['a', airline.id, 'chairPicture', routeId ?? null, weeks.join(','), world.game_day], enabled: !!routeId && weeks.length > 0,
+    queryFn: () => call<ChairPoint[]>('chair_picture', { p_airline: airline.id, p_route: routeId, p_weeks: weeks }),
   });
 }
 

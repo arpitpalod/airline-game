@@ -1581,6 +1581,66 @@ With autopilot's knowledge switched off (as it is live), the gap is almost all F
 
 Checks: `checks_46.mjs` (17: the empty chair before a flight; the schedule and the rival's seats; the sums against the tables; the causes adding up to the gap; the other markets and the network; who may sit in it, a computer-run airline's included; the score table still closed; the scheduler's single call). The app test opens the chair on a flown route, compares its score with the table's, checks the width on a phone and that no line is a paragraph, and reads it as a player (own market yes, a rival's and the score table no).
 
+### 14.49 The CEO's chair: flight weeks, the picture and the call (migration 0061, 9 Dec 2026)
+
+The pricing rebuild of section 21, stage 3, second merge. **No rule changes**: the forecast lever is 0052's (`route_week_plans.demand_pct`, the forecast for a flight week moved by a percentage). New are three reads, one way to set the lever for several weeks at once, and three cards on the route page.
+
+| Function | What it does |
+|---|---|
+| `public.chair_weeks(airline, route)` | Read only. The flight weeks on sale: seats, bookings, the fare, weeks to go, the share usually sold by now (the route's last 13 flown weeks, from the week-by-week history), whether the week is worth a look (0052's rules: sold out early, ahead of the usual by 15 points, behind by 15), and any forecast set by hand. A closed route has none |
+| `public.chair_picture(airline, route, weeks)` | Read only. The chosen weeks' share of seats sold and fare by weeks before they fly, over the stretch every one of them has been on sale |
+| `public.lever_quote(airline, route, weeks, pct)` | The money both ways. Changes nothing. One to twelve weeks on sale; refused on the price list |
+| `public.set_forecast(airline, route, weeks, pct)` | Sets the forecast for those weeks (through `set_rm_weeks`, which checks the owner and the weeks); 0 puts them back on autopilot |
+
+**The money both ways** (principle 10). The engine sells the chosen flight weeks forward to departure in four cases:
+
+| | The forecast left as it stands | The forecast moved |
+|---|---|---|
+| The travellers still to come are as autopilot expects | `as_expected.hold` | `as_expected.set` |
+| They are the percentage more (or fewer) the moved forecast says | `as_set.hold` | `as_set.set` |
+
+The card shows moved less left in each row, as money and as RASK (over the seat-km of those weeks, both ways). In both rows every airline believes what it believed: the rivals do not learn of the extra travellers. `lever_quote` is built from `rm_preview`'s own definition (`tools/patches/0061_forecast_call.py`): the selling is the same code, and with the travellers as expected it gives the older preview's money to the rupee (a check).
+
+The four cases sell side by side in one run of the engine, each on flight-week numbers of its own (the week plus 1,000 times the case: the engine's selling steps use a flight week only as a key). Run one after another, as the older preview runs its choices, a quote took three times as long:
+
+| Quote (local database, another job on the second processor) | Four runs | One run |
+|---|---|---|
+| One week, 2 weeks out | 0.9 s | 0.3 s |
+| One week, 17 weeks out | 7.5 s | 2.2 s |
+| One week, 46 weeks out | 13.8 s | 4.2 s |
+| Twelve weeks, 5 to 16 out | 14.2 s | 8.3 s |
+
+**A player's call is cut off after 8 seconds live** (the `authenticated` role's `statement_timeout`; found here, 9 Dec). `lever_quote` carries its own 30 seconds in its definition, which PostgREST applies in place of the role's. The older comparison of the four ways (`rm_preview`: 4 seconds and more locally, so close to the limit live) is given the same room until it goes with the old screens.
+
+**App** (`components/Chair.tsx`, under the first three cards, for an open route off the price list):
+
+- **Flight weeks**: a calendar, fifteen weeks and then the whole year. Tap one or several (twelve at most). A week worth a look is outlined; a week set by hand shows its percentage. The first run of neighbouring weeks flagged for the same reason is picked when the page opens.
+- **The picture** of the chosen weeks: seats sold so far against the usual, by weeks before departure, and "62% sold · usually 48% by now".
+- **The call**: "Raise the forecast for these weeks?" (or Lower, or plain "Forecast for these weeks"), a stepper in tens that starts at what the bookings suggest, See both ways, then the two outcomes and Raise it or Lower it; Hold; Back to autopilot for weeks set by hand. "Acts from next week."
+
+Measured by the checks (a market short of seats with two airlines, a flight week four weeks out, no swing):
+
+| Forecast moved | If the travellers come as expected | If they come as the moved forecast says |
+|---|---|---|
+| +30% | 5.0% less ticket money | 1.0% more |
+| -20% | 0.6% less | 4.4% more |
+
+So where autopilot's forecast is right, raising it costs five times what it can win, and lowering it for slow bookings is the better bet. It fits the season runs of section 21 (a perfect forecast: about 2 points).
+
+Choices made, each open to change:
+
+| Choice | Why |
+|---|---|
+| The quote is worked out when the player asks (See both ways), and the forecast can be set only from a quote on the card | It takes seconds of the engine; asked on every page view, and again after every action on the page, it would load the server for nothing |
+| The stepper starts no further than 30% either way | Early on, a few bookings are a large share of the usual few |
+| Any week can be picked, not only the flagged ones | The calendar lives on the CEO's chair until the analyst's chair is built |
+
+Known and left for the next merge: a week is "worth a look" against the route's own usual weeks, not against what autopilot expects for that week, so a festival week autopilot already knows about is flagged all the same (the analyst's chair compares bookings with the forecast). The time a quote takes live is not measured: no world is running.
+
+To settle before autopilot's knowledge is switched on: the quote, like the older preview it is built from, sells forward with the travellers the market truly expects, not with what the airline's autopilot believes. With knowledge off the two are the same. With it on, the quote would tell a player how far autopilot's belief is from the truth, which is the very thing a study is paid for.
+
+Checks: `checks_47.mjs` (30: the calendar against the tables and the older flags; the usual curve; the picture; the quote against the older preview, several weeks as the sum of each, a forecast moved down, nothing changed by asking; setting, the calendar showing it, "left alone" meaning the forecast as it stands, back to autopilot; every refusal, a computer-run airline's included; the price list; a closed route). The app test picks two weeks, checks that the forecast cannot be set before the money is shown, asks, sets, sees the week marked and puts it back, on a phone's width.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -1787,7 +1847,7 @@ Every lever shows, before it is set, the expected revenue, load, spill, spoil an
 
 Tuning targets (to check in the season simulation): world load factors 75 to 88%, fares within the range of the first engine's, spill and spoil each under about 10% of capacity for Balanced, and no price war below the per-traveller cost.
 
-## 21. Pricing: one market, two chairs (design agreed 3 Dec 2026; being built from 4 Dec, see 14.41 onward; stage 1 live, stage 2's first merge is 14.45, the price-list start 14.46, stage 2's second merge 14.47; stage 3's first merge, the CEO's chair, 14.48)
+## 21. Pricing: one market, two chairs (design agreed 3 Dec 2026; being built from 4 Dec, see 14.41 onward; stage 1 live, stage 2's first merge is 14.45, the price-list start 14.46, stage 2's second merge 14.47; stage 3's first merge, the CEO's chair, 14.48, its second, the weeks, the picture and the call, 14.49)
 
 The owner and Claude are re-deriving how a player meets revenue management. This section records what is agreed so far, so it survives between sessions. Mockups only: the Design canvas "Airline game: dynamic pricing mockups" (`ChairCEO`, `ChairAnalyst`). No game code until the owner says so.
 
