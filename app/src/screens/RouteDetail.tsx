@@ -10,6 +10,7 @@ import { LoadChart } from '../components/charts';
 import { StudyCard } from '../components/Study';
 import { LastFlights, MarketMoves, RouteAudit, SeatsOnSale, StrategyCard } from '../components/Selling';
 import { RmWeeks } from '../components/Rm';
+import { ChairCeo } from '../components/Chair';
 import { useAction } from '../components/toast';
 import { useCutGuard } from '../components/CutCheck';
 import { Badge, Button, Empty, Kpi, Loading, PageHeader, Sheet, Stepper } from '../components/ui';
@@ -85,6 +86,7 @@ export function RouteDetail() {
 
       <div className="split">
         <div className="stack-lg">
+          {world.selling && world.rm === 'v2' && <ChairCeo route={route} />}
           {world.selling && (world.rm === 'v2' ? <RmWeeks route={route} /> : <SeatsOnSale route={route} />)}
           {world.selling && <LastFlights route={route} />}
           <div className="card">

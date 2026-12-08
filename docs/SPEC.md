@@ -1349,7 +1349,7 @@ So the two worlds settle near 200 MB of the 500 MB with what is there today, and
 
 **Tested.** `checks_41` (21 checks): nothing ready with a game year kept; ready weeks oldest first with their counts; the text's heading, line count and values; a wrong count, a week too young or a file without a size remove nothing; the right count removes exactly that flight week and records the file; the flight week's own row stays; only the service role may call; the scheduler's hourly call; the Admin figures; the data bank still answers for a moved week. The app test runs the real edge function (under Deno) against a local file store: nothing moves with a game year kept; with three weeks kept the first call moves a batch of two, the files hold a heading and one line per row, the record and the files agree in rows and size, the rest follows a batch at a time, and a call with nothing ready changes nothing.
 
-**Live, 4 Dec 18:09 IST (0055).** Applied by the database workflow; all 212 live functions match the local test database (md5). The edge function `archive` is deployed (version 1, no sign-in check). A rolled-back live run with nothing kept took Test World's week 303 (47 rows, 11,869 characters, 140 ms) and removed exactly those rows; a real call through the scheduler's route came back with nothing to move, as it should with a game year kept. The first real file is due when Test World reaches week 356. **Checked 6 Dec 2026, 08:15 IST: no file was written.** Test World's season ended on 5 Dec (13:46 IST) at week 338, and its oldest kept flight week (303) was due to move only at week 356. Nothing is wrong with the step, but the real path (the function writing to the bucket, then the rows removed) has not run live. It can be proven on the ended world by lowering `history_keep_weeks` for one hourly run (a game value: the owner's say), or it waits for a world that runs past 52 flown weeks. A slip found on the way: `game.tick` holds the hourly call twice. It is harmless (a second run takes the same rows, writes the same file and is refused by `history_done` because the rows are gone); one goes with the next change to `game.tick`.
+**Live, 4 Dec 18:09 IST (0055).** Applied by the database workflow; all 212 live functions match the local test database (md5). The edge function `archive` is deployed (version 1, no sign-in check). A rolled-back live run with nothing kept took Test World's week 303 (47 rows, 11,869 characters, 140 ms) and removed exactly those rows; a real call through the scheduler's route came back with nothing to move, as it should with a game year kept. The first real file is due when Test World reaches week 356. **Checked 6 Dec 2026, 08:15 IST: no file was written.** Test World's season ended on 5 Dec (13:46 IST) at week 338, and its oldest kept flight week (303) was due to move only at week 356. Nothing is wrong with the step, but the real path (the function writing to the bucket, then the rows removed) has not run live. It can be proven on the ended world by lowering `history_keep_weeks` for one hourly run (a game value: the owner's say), or it waits for a world that runs past 52 flown weeks. A slip found on the way: `game.tick` holds the hourly call twice. It is harmless (a second run takes the same rows, writes the same file and is refused by `history_done` because the rows are gone); one goes with the next change to `game.tick`. **Proven live, 7 Dec 2026, 23:53 IST** (the owner's yes): `history_keep_weeks` was set to 30 for one hourly run and back to 52. The scheduler's own call (minute 23 of the hour by the database's clock, UTC, so minute 53 in India) moved flight weeks 303 to 307 of the ended Test World: 5 files in the bucket, 705 rows and 66,811 bytes in 4.3 seconds, exactly those rows gone from the table (91,514 to 90,809), a row each in `history_files`. The second, doubled call answered 500 with nothing removed, as expected; 0060 takes the doubled line out.
 
 **Owner's decision (4 Dec, 18:09 IST).** World 1 stays on hold until the whole pricing rebuild is built. The 6 pm start planned for that day was not made: only the owner's airline had joined.
 
@@ -1549,6 +1549,37 @@ Choices made, each open to change:
 | The study's figure that feeds autopilot is travellers flying the pair (or who would fly it, if nobody does) | It is the study's one statement about how many people there are |
 
 Checks: `checks_45.mjs` (12: switched off every market is seen as it is; the table's policy; a guess, a quick and a full study and what each does to the range and the mix; a less sure study never replaces a surer one; a route starts from the study or from the guess shown; a study bought later; a flown route's narrower range; who may read what). The app test switches autopilot's knowledge on for one sheet (a range, a study narrowing it, the card's line), reads the table as a player (nothing) and as an admin (everything).
+
+### 14.48 The CEO's chair: capacity, score and why (migration 0060, 7 Dec 2026)
+
+The pricing rebuild of section 21, stage 3, first merge. **No rule changes and nothing an airline earns changes**: one new read, one new group of cards on the route page. It is the first time a player sees the score (0056 kept it for admins until the chairs were built).
+
+**`public.chair(airline, route)`**, read only, for the airline's owner, the server or an admin. From what is already kept:
+
+| Part | What it gives | From |
+|---|---|---|
+| Capacity | Seats a week and flights each way; the share of the city pair's seats and each rival's; over the last four flown flight weeks the seats, the travellers who flew, those turned away and those connecting; what seats to spare would have brought | The standing schedule (`rotations`), `route_weeks`, `route_week_scores.could_free` |
+| Score | Earned and what the market could have earned with the same seats, spill and spoil, seat-km; the same for the airline's other markets and its whole network | `route_week_scores` (14.44) |
+| Why | The gap by cause: forecast, price sensitivity, rival fares, the selling way | `route_week_scores.c_fc`, `c_ps`, `c_rv`, `c_ot` (14.45) |
+
+The four flight weeks are the airline's last four with a score, on all its routes, so a market and the airline's others are compared over the same weeks. The score table stays for admins only: the chair leaves out the workings (a seat's worth on the best path, the travellers at each fare).
+
+**App** (`components/Chair.tsx`, on the route page above Seats on sale): Capacity (seats a week, share of seats with the biggest rival named, load factor, travellers who wanted every 100 seats, RASK here against the network, "Up to ₹X more with seats to spare"), Score (the share of what the market could earn, RASK now and possible, spill, spoil, the other markets' average) and Where the ₹X went (a row per cause with its money and RASK, biggest first). A headline and a line each (principle 9); revenue and RASK only.
+
+**Two faults fixed in the same migration:**
+
+| Fault | Effect | Fix |
+|---|---|---|
+| `markets_seen` (0059) compared the caller with the airline's owner, and a computer-run airline has none: the comparison was null and "not null" let any signed-in player through | A player could ask for a computer-run airline's view of the markets. With autopilot's knowledge off that view is the truth the player's own call returns too, so nothing was exposed in the hours it was live; switched on it would have been their estimates | The check is wrapped in `coalesce(..., false)`, there and in `chair`. Found by the app test (a player asking for a rival's chair got it). Every older function uses `is distinct from` and was never open |
+| `game.tick` held 0055's hourly file call twice | Seen live on 7 Dec: one call moved the five flight weeks, the other lost the race and answered 500 with nothing removed. Harmless, but an error logged at every move | One line taken out |
+
+Left for the next merges of stage 3 (Claude's split, not yet agreed): the picture and the call on the CEO's chair with the calendar of flight weeks and the forecast lever for chosen weeks (money and RASK both ways); the analyst's chair with the price test, the rivals lever and who gets the seat; the result of each hand setting in the feed, and the removals (the week sheet, Compare the ways, the selling way, What works where, the practice flight) with the price values in `game_params` closed.
+
+Known and left as it is until those removals: the route page's older cards show RASK with extras for last week, the chair shows ticket RASK for four weeks, so two RASK figures stand on one page. The network cause (who gets the seat) has no row yet: it is not split out of the score.
+
+With autopilot's knowledge switched off (as it is live), the gap is almost all Forecast (the week's swing and hidden demand, which nobody could know) and the selling way; the price and rivals rows appear once knowledge is switched on.
+
+Checks: `checks_46.mjs` (17: the empty chair before a flight; the schedule and the rival's seats; the sums against the tables; the causes adding up to the gap; the other markets and the network; who may sit in it, a computer-run airline's included; the score table still closed; the scheduler's single call). The app test opens the chair on a flown route, compares its score with the table's, checks the width on a phone and that no line is a paragraph, and reads it as a player (own market yes, a rival's and the score table no).
 
 ## 15. Screens
 
@@ -1756,7 +1787,7 @@ Every lever shows, before it is set, the expected revenue, load, spill, spoil an
 
 Tuning targets (to check in the season simulation): world load factors 75 to 88%, fares within the range of the first engine's, spill and spoil each under about 10% of capacity for Balanced, and no price war below the per-traveller cost.
 
-## 21. Pricing: one market, two chairs (design agreed 3 Dec 2026; being built from 4 Dec, see 14.41 onward; stage 1 live, stage 2's first merge is 14.45, the price-list start 14.46, stage 2's second merge 14.47)
+## 21. Pricing: one market, two chairs (design agreed 3 Dec 2026; being built from 4 Dec, see 14.41 onward; stage 1 live, stage 2's first merge is 14.45, the price-list start 14.46, stage 2's second merge 14.47; stage 3's first merge, the CEO's chair, 14.48)
 
 The owner and Claude are re-deriving how a player meets revenue management. This section records what is agreed so far, so it survives between sessions. Mockups only: the Design canvas "Airline game: dynamic pricing mockups" (`ChairCEO`, `ChairAnalyst`). No game code until the owner says so.
 
@@ -1794,9 +1825,9 @@ Overbooking and Saver closing stay airline-wide (principle 10).
 | Business, leisure and budget mix (full study) | The booking curve by traveller type; where the price estimate starts |
 | Next quarter's demand against today (full study) | The calendar's weeks worth a look; the forecast for coming weeks |
 | Something unusual coming (gems, section 14.33) | The calendar's weeks worth a look |
+| Connecting travellers at a hub (hub study, section 14.32) | Who gets the seat |
 
 Built so far (14.47, 5 Dec): the first row. The other rows land with the chairs and the calendar (stages 3 and 5).
-| Connecting travellers at a hub (hub study, section 14.32) | Who gets the seat |
 
 **The data bank** is a route's truth: what the database holds about a city pair and a flight week, the same whether or not any airline flies it (owner, 3 Dec: nothing on it depends on an airline). It is what "could earn" is measured against. The owner wants it on its own page under Admin, for every home region (the tables below cover all nine already). On the page, for a pair and a flight week:
 
@@ -1864,7 +1895,7 @@ The network figure is a mix of the two: about 47% of the ticket money is on flig
 | 2. A forecast lever that can beat autopilot | Used perfectly it is worth 2 points of score where seats are short and 1 over a network, and 4 to 7.5% of ticket money. It does not reach an autopilot that knows everything, let alone pass it: the 11 points between that level and the yardstick on tight flights are not a fight a forecast can win. Claude's 16 was the ceiling, not the fight |
 | 3. A less predictable world | Half measured (5 Dec, whole 290-day runs, the settings of the table above with the weekly swing at ±15% in place of ±4%, `demand_noise_sd` 0.4). Autopilot left alone: 83.2% where seats are short, 96.6% with seats to spare, 90.0% over all, players' ticket money Rs 5,044 crore. Every player route's forecast set to the travellers that really come: 85.5%, 97.6%, 91.6%, Rs 5,294 crore (5.0% more). So the swing costs autopilot 1.5 to 2 points and a perfect forecast wins back 1.6 to 2.3: no bigger a fight than in the calm world (1.1 to 1.8 points, 7.5% of ticket money). Near departure the fare already follows the seats left day by day, so a swing nobody could know ahead is absorbed as it arrives. Not built, not measured: the other half of this way, what the player is told first and autopilot is not (a festival it does not know of, more hidden demand). One run each; the spread between runs of the same settings is not measured |
 
-So the pricing fight is worth about 14% of a player's ticket money (the forecast about half of it) and 2 to 5 points of score; the money that more seats would bring is twice that. A bigger weekly swing does not change either figure. Capacity first (owner, 3 Dec) is where the figures point.
+So the pricing fight is worth about 14% of a player's ticket money (the forecast about half of it) and 2 to 5 points of score; the money that more seats would bring is twice that. A bigger weekly swing does not change either figure. Asked on 5 Dec whether to count the fight in ticket money or to build the told-first half of way 3 first, the owner said to go on (7 Dec) without choosing: stage 3 was started on Claude's advice (count it in ticket money and RASK, as the chairs do); the told-first half stays unbuilt and unmeasured, and the question stays open. Capacity first (owner, 3 Dec) is where the figures point.
 
 **Computer-run airlines** stay level with active players (owner, 3 Dec): they may know the truth and apply it with randomness, tuned so they are neither easy prey nor unbeatable. The level is a game value, to be set with the width of the gap.
 

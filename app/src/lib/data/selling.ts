@@ -1,7 +1,7 @@
 // Selling ahead (migration 0019): strategies, each route's plan, network selling, where it sells, its flight weeks.
 import { useQuery } from '@tanstack/react-query';
 import { call, rows, supabase } from '../api';
-import type { AirlineRm, NetPlan, Overbook, PosKey, PosOption, QuickWinsData, RmAlert, RmWeek, RoutePlan, RouteWeek, Strategy, WeekPlan } from '../types';
+import type { AirlineRm, ChairData, NetPlan, Overbook, PosKey, PosOption, QuickWinsData, RmAlert, RmWeek, RoutePlan, RouteWeek, Strategy, WeekPlan } from '../types';
 import { useGame } from './core';
 
 export function useStrategies() {
@@ -115,6 +115,15 @@ export function useQuickWins() {
   return useQuery({
     queryKey: ['a', airline.id, 'quick_wins', world.game_day], enabled: world.rm === 'v2' && world.selling,
     queryFn: () => call<QuickWinsData>('quick_wins', { p_airline: airline.id }),
+  });
+}
+
+/** 0060: the CEO's chair for one of the airline's markets. */
+export function useChair(routeId: string | undefined) {
+  const { airline, world } = useGame();
+  return useQuery({
+    queryKey: ['a', airline.id, 'chair', routeId ?? null, world.game_day], enabled: !!routeId && world.rm === 'v2' && world.selling,
+    queryFn: () => call<ChairData>('chair', { p_airline: airline.id, p_route: routeId }),
   });
 }
 
