@@ -1710,6 +1710,17 @@ Live 9 Dec 2026 (23:45 IST) through the database workflow; all 241 live function
 
 If none measures big enough, the button goes and autopilot runs every test itself.
 
+**The owner's answer (9 Dec, 23:59 IST): the button is not kept.** In its place he asks, none of it designed in detail, agreed or built:
+
+| He asks | Today | Claude's proposal, put to him |
+|---|---|---|
+| Tell the player that autopilot is getting to know the market, and what it is doing on the route | The engine tracks it per route (`game.route_knowledge`: the first guess and where it came from, flown weeks; `price_tests`) | An Autopilot card on the route page in place of "Test prices here?": a headline and up to three short lines (counting travellers, so many weeks flown; testing prices, week 2 of 4) |
+| Autopilot's health on the route in colour, red through orange to green: how much it knows the route; moving with the weeks, the years and with an event or festival on the route | Not shown. And autopilot's forecast starts from the market's own expected week, festivals included, so nothing new ever surprises it | Health from what autopilot is unsure of (traveller numbers, what travellers pay, weeks of a kind it has never flown), never from the true answer, so it gives nothing away. For it to dip at a festival, a new rule: autopilot knows a festival only once it has flown through one (the "told the player first" half of way 3, never built) |
+| Pay to make autopilot know a market sooner | The price test costs ticket money, not cash; the route study (cash) already gives autopilot its travellers figure (14.47) | Principle 11: not paying keeps the cash and autopilot gets there in its own time. That is true only once autopilot does get there alone; today its price figure stays 70% of the way off without a test. So first: autopilot tests its routes by itself, one at a time, as the computer-run airlines do; paying moves a route to the front. Close to the paid pricing desk dropped on 3 Dec (principle 10); the difference is that it buys time, not permission |
+| Markets that grow fast or slowly, which changes the learning | Every home market grows 7% a year and every international one 12% (`growth_year`, `growth_year_intl`) | A new market rule (a growth rate per city pair; what autopilot learned ages faster where a market grows fast). It touches the market model and its calibration: last |
+
+All of it shows only where autopilot's knowledge is switched on; live it is off, and every route would be green. Claude's order: the card with health and autopilot testing by itself (the button removed); paying; festivals; growth.
+
 Also seen: rivals read a running test in the news as a fare rise of 8% at its start and a fall at its end (the fare they watch is the one four weeks ahead at the week's end, `watch_ahead_weeks`); a computer-run airline follows a cut of 10% or more (`bot_follow_cut`), so a test's end alone does not set one off.
 
 Known and open: the previews that sell forward (`lever_quote`, `rm_preview`) keep a running test's swing for every week they look ahead, not just its remaining weeks; a finished test is not yet in the feed (stage 3's last merge); the test's cost has no row of its own in the score (it counts under the selling way).
