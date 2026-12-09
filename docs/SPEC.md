@@ -1641,6 +1641,29 @@ To settle before autopilot's knowledge is switched on: the quote, like the older
 
 Checks: `checks_47.mjs` (30: the calendar against the tables and the older flags; the usual curve; the picture; the quote against the older preview, several weeks as the sum of each, a forecast moved down, nothing changed by asking; setting, the calendar showing it, "left alone" meaning the forecast as it stands, back to autopilot; every refusal, a computer-run airline's included; the price list; a closed route). The app test picks two weeks, checks that the forecast cannot be set before the money is shown, asks, sets, sees the week marked and puts it back, on a phone's width.
 
+### 14.50 A fresh Test World (migration 0062, 9 Dec 2026)
+
+The owner's yes of 9 Dec ("I want to see how it looks and feels"). The playtest world ended with its season on 5 Dec, so the chairs' calendar, picture and call could not be seen live, and nothing could be timed live.
+
+`game.open_test_world()` (the server only) opens the next one whenever none is open or running, and the migration calls it once:
+
+| | |
+|---|---|
+| The ended world | Keeps everything, renamed "Test World 1" (the next would be 2) |
+| The new "Test World" | Made by `public.create_world`, as a founded world is, so it has every rule value a world has (47 on the day): India, a game week an hour, 25 places, the computer-run airlines, the defaults for the rest |
+| Its start | By itself, the minute its first player has founded an airline (`min_players` 1): the first week is played at once, then the 13-week pre-launch passes in an hour and a game week takes an hour |
+| Its end | With its season, about two weeks later. It has no closing date before that (a founded world closes if nobody joins in a week) |
+| Joining it | A game admin is set as its founder, so the Worlds screen lists it with a Join button while it waits (a world with no founder takes players by typed code only). Once it has started it is by invite again |
+| Its invite code | Made in the database; never returned by the function nor printed, because the repository and its workflow logs are public |
+
+Checked on the live database before the merge, in a block that was rolled back: the new world came out as above, the old one was renamed, the one game admin became its founder and the join by tap gave the code.
+
+The owner's part: on the Worlds screen tap Join on Test World, found an airline, open routes in the first hour. The chair's Score appears after four flown weeks (about five hours after the start); the calendar as soon as flight weeks are on sale.
+
+Not decided: whether "Test World 1" is deleted to free its 60 MB. The database is at 86 MB of 500; the new world adds about 17 MB a real day until old detail starts moving to files (after 52 flown weeks, under three days).
+
+Checks: `checks_48.mjs` (9: none opened while one runs; the ended one renamed; the new world's clock, places, rules and founder; the same rule values as a founded world of the same choices; the code; the join by tap; a second call; the start with the first airline; closed to players).
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
