@@ -107,6 +107,11 @@ if (HAS_LIST && !LIST) await quickWins(players.map((p) => p.id));
 // expected travellers, cancelling autopilot's error; (2) to the travellers that will really come (the week's swing
 // and hidden demand too); (3) the route's forecast is nudged 10% a week from its own score: up when its last three
 // flown weeks were mostly sold too cheaply, down when they mostly flew empty. Needs autopilot's knowledge switched on.
+// 0063: --ptest all | pays: every week, each simulated player starts a price test on every route that can have one (all),
+// or only where eight weeks of what its price guesses cost are more than the test (pays, as the computer-run airlines).
+// --dump file writes each route's ticket money by week of selling and the tests, to compare two runs route for route.
+const PTEST = arg('--ptest', '');
+const DUMP = arg('--dump', '');
 const FC = process.argv.includes('--forecast');
 // --forecast-all expected | truth | nudge: every simulated player's route the same way (to compare whole runs, route for route)
 const FCALL = { expected: 1, truth: 2, nudge: 3 }[arg('--forecast-all', '')];
@@ -274,6 +279,12 @@ for (let d = 1; d <= DAYS; d++) {
   await q(`select game.run_day($1)`, [W]);
   if (d % 7 === 1) for (const p of players) await act(p, d);
   if (d % 7 === 0 && FC) { await setForecasts(d); await nudgeForecasts(d); }   // before the next week's selling
+  if (d % 7 === 0 && PTEST) {
+    await q(`select public.start_price_test(al.id, x.route_id)
+      from public.airlines al cross join lateral game.ptest_routes(al.id) x
+     where al.world_id = $1 and not al.is_ai and al.status = 'active' and x.state = 'open'
+       and ($2 = 'all' or x.lost / greatest(1, x.weeks) * 8 > x.cost)`, [W, PTEST]);
+  }
   if (d % 7 === 0 && HAS_LIST && LIST) {          // the quick wins, N weeks after an airline's first flights
     const due = (await q(`select a.id from public.airlines a join public.airline_rm n on n.airline_id = a.id
       where a.world_id = $1 and not a.is_ai and n.pricing = 'list' and $2 >= a.first_flight_day + 7 * $3::int`, [W, d, LIST])).map((x) => x.id);
@@ -325,6 +336,60 @@ for (let d = 1; d <= DAYS; d++) {
     if (ev.length) console.log('duty-time rules tightened from day', ev[0].starts_day);
   }
 }
+// 0063: --ptest-trial: from the season's last day, four more weeks sold three ways, each rolled back, with nothing random
+// and no simulated player acting, so the only difference is the test: as it is; every player's route that can have a
+// price test running one; and every such route already tested. Prints what a test costs and what it brings.
+if (process.argv.includes('--ptest-trial')) {
+  const nxt = Number(await one(`select (game_day + 6) / 7 + 1 from public.worlds where id = $1`, [W]));
+  const can = await q(`select x.route_id, x.cost::float8 as cost, (x.lost / greatest(1, x.weeks))::float8 as lost_week, (x.earned / greatest(1, x.weeks))::float8 as earned_week
+    from public.airlines al cross join lateral game.ptest_routes(al.id) x where al.world_id = $1 and not al.is_ai and al.status = 'active' and x.state = 'open'`, [W]);
+  const INS = (from, to) => `insert into public.price_tests (world_id, airline_id, route_id, a, b, start_week, end_week)
+    select al.world_id, al.id, x.route_id, x.a, x.b, ${from}, ${to}
+      from public.airlines al cross join lateral game.ptest_routes(al.id) x
+     where al.world_id = '${W}' and not al.is_ai and al.status = 'active' and x.state = 'open'`;
+  const arm = async (pre) => {
+    await db.exec('begin');
+    try {
+      await db.exec(`update public.game_params set num = 0 where key in ('demand_noise_sd', 'event_fuel_prob_day', 'event_fx_prob_day',
+        'event_engine_prob_day', 'ground_prob_day', 'event_duty_prob_day', 'event_airport_prob_day', 'event_airspace_prob_day', 'late_delivery_prob');
+        delete from public.world_params where world_id = '${W}' and key like 'event_%';`);
+      if (pre) await db.exec(pre);
+      await db.exec(`select setseed(0.31)`);
+      for (let i = 0; i < 28; i++) await q(`select game.run_day($1)`, [W]);
+      return await q(`select h.route_id, sum(h.rev_e + h.rev_f + h.rev_b + h.rev_cx)::float8 as rev,
+          sum(h.rev_e + h.rev_f + h.rev_b + h.rev_cx) filter (where h.week - h.sell_week < 16)::float8 as near
+        from public.route_week_history h join public.routes r on r.id = h.route_id join public.airlines al on al.id = r.airline_id
+        where r.world_id = $1 and not al.is_ai and h.sell_week between $2 and $2 + 3 group by 1`, [W, nxt]);
+    } finally { await db.exec('rollback'); }
+  };
+  const base = await arm(null), test = await arm(INS(nxt, nxt + 4)), known = await arm(INS(nxt - 4, nxt));
+  const by = (l) => new Map(l.map((x) => [x.route_id, x]));
+  const B = by(base), T = by(test), K = by(known);
+  const rows = can.filter((c) => B.has(c.route_id) && T.has(c.route_id) && K.has(c.route_id) && B.get(c.route_id).rev > 0)
+    .map((c) => ({ ...c, base: B.get(c.route_id).rev, cost4: B.get(c.route_id).rev - T.get(c.route_id).rev, gain4: K.get(c.route_id).rev - B.get(c.route_id).rev }));
+  const sum = (l, f) => l.reduce((a, x) => a + f(x), 0), pc = (x) => (100 * x).toFixed(2) + '%';
+  const qt = (l, f, p) => { const v = l.map(f).sort((a, b) => a - b); return v[Math.round(p * (v.length - 1))]; };
+  const line = (name, l) => {
+    if (!l.length) return;
+    const b = sum(l, (x) => x.base), c = sum(l, (x) => x.cost4), g = sum(l, (x) => x.gain4);
+    console.log(`  ${name}: ${l.length} routes, ticket money ${(b / 4e7).toFixed(1)} cr a week; the test costs ${pc(c / b)} of its four weeks' money (${(c / 1e7).toFixed(2)} cr); `
+      + `knowing brings ${pc(g / b)} a week (${(g / 4e7).toFixed(2)} cr); pays back in ${g > 0 ? (c / (g / 4)).toFixed(1) : 'never'} weeks; `
+      + `shown before starting: cost ${(sum(l, (x) => x.cost) / 1e7).toFixed(2)} cr, price guesses cost ${(sum(l, (x) => x.lost_week) / 1e7).toFixed(2)} cr a week`);
+  };
+  console.log(`price test, tried from week ${nxt} on the same four weeks of selling (nothing random, nobody acting):`);
+  line('every route that can be tested', rows);
+  line('where 8 weeks of the price guesses\' cost beat the cost shown', rows.filter((x) => x.lost_week * 8 > x.cost));
+  line('the rest', rows.filter((x) => x.lost_week * 8 <= x.cost));
+  if (rows.length) {
+    console.log(`  by route, the test's cost as a share of its four weeks: p10 ${pc(qt(rows, (x) => x.cost4 / x.base, 0.1))}, median ${pc(qt(rows, (x) => x.cost4 / x.base, 0.5))}, p90 ${pc(qt(rows, (x) => x.cost4 / x.base, 0.9))}`);
+    console.log(`  by route, what knowing brings a week: p10 ${pc(qt(rows, (x) => x.gain4 / x.base, 0.1))}, median ${pc(qt(rows, (x) => x.gain4 / x.base, 0.5))}, p90 ${pc(qt(rows, (x) => x.gain4 / x.base, 0.9))}`);
+    const n = rows.length, mx = sum(rows, (x) => x.lost_week / x.earned_week) / n, my = sum(rows, (x) => x.gain4 / x.base) / n;
+    const cov = sum(rows, (x) => (x.lost_week / x.earned_week - mx) * (x.gain4 / x.base - my)), vx = sum(rows, (x) => (x.lost_week / x.earned_week - mx) ** 2), vy = sum(rows, (x) => (x.gain4 / x.base - my) ** 2);
+    console.log(`  the loss shown and the gain measured move together, by route: correlation ${(cov / Math.sqrt(vx * vy)).toFixed(2)}`);
+    const others = base.filter((x) => !rows.some((r) => r.route_id === x.route_id));
+    console.log(`  players' other routes (not testable): ${others.length}, their money ${pc(sum(others, (x) => (T.get(x.route_id)?.rev ?? 0) - x.rev) / Math.max(1, sum(others, (x) => x.rev)))} under the tests`);
+  }
+}
 // 0056: the score (earned of what a flight week could have earned), flown weeks scored over their whole sale
 if (await one(`select to_regclass('public.route_week_scores') is not null`)) {
   const sc = await q(`select case when al.is_ai then 'computer-run' else 'players' end as who, count(*)::int as weeks,
@@ -374,6 +439,24 @@ if (await one(`select to_regclass('public.route_week_scores') is not null`)) {
     }
     console.log('money since the first flights (Rs crore): ' + money.map((r) => `${r.who} tickets ${r.tickets_cr}, operating result ${r.operating_cr}, load ${r.load}`).join('; '));
   }
+}
+if (await one(`select to_regclass('public.price_tests') is not null`)) {
+  const pt = await q(`select case when al.is_ai then 'computer-run' else 'players' end as who, count(*)::int as tests,
+      round(sum(t.cost_est) / 1e7, 1) as cost_shown_cr, round(sum(t.lost_week) / 1e7, 2) as lost_a_week_cr
+    from public.price_tests t join public.airlines al on al.id = t.airline_id where t.world_id = $1 group by 1 order by 1`, [W]);
+  if (pt.length) console.log('price tests: ' + JSON.stringify(pt));
+}
+if (DUMP) {
+  const rev = await q(`select h.route_id, h.sell_week, round(sum(h.rev_e + h.rev_f + h.rev_b + h.rev_cx)::numeric) as rev,
+      round(sum(h.rev_e + h.rev_f + h.rev_b + h.rev_cx) filter (where h.week - h.sell_week < 16)::numeric) as rev_near
+    from public.route_week_history h join public.routes r on r.id = h.route_id join public.airlines al on al.id = r.airline_id
+    where r.world_id = $1 and not al.is_ai group by 1, 2`, [W]);
+  const tests = (await one(`select to_regclass('public.price_tests') is not null`))
+    ? await q(`select t.route_id, t.start_week, t.end_week, t.cost_est, t.lost_week, al.is_ai from public.price_tests t join public.airlines al on al.id = t.airline_id where t.world_id = $1`, [W]) : [];
+  const scores = await q(`select s.route_id, s.week, round(s.earned::numeric) as earned, round(s.could::numeric) as could, round(coalesce(s.c_ps, 0)::numeric) as c_ps
+    from public.route_week_scores s join public.routes r on r.id = s.route_id join public.airlines al on al.id = r.airline_id where r.world_id = $1 and not al.is_ai`, [W]);
+  (await import('node:fs')).writeFileSync(DUMP, JSON.stringify({ rev, tests, scores }));
+  console.log(`dumped ${rev.length} route-weeks of selling, ${tests.length} tests to ${DUMP}`);
 }
 if (process.argv.includes('--fingerprint')) {
   const fp = (await q(`with rw as (

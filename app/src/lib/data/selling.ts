@@ -1,7 +1,7 @@
 // Selling ahead (migration 0019): strategies, each route's plan, network selling, where it sells, its flight weeks.
 import { useQuery } from '@tanstack/react-query';
 import { call, rows, supabase } from '../api';
-import type { AirlineRm, ChairData, ChairPoint, ChairWeeks, NetPlan, Overbook, PosKey, PosOption, QuickWinsData, RmAlert, RmWeek, RoutePlan, RouteWeek, Strategy, WeekPlan } from '../types';
+import type { AirlineRm, ChairData, ChairPoint, ChairWeeks, NetPlan, Overbook, PosKey, PosOption, PriceTest, QuickWinsData, RmAlert, RmWeek, RoutePlan, RouteWeek, Strategy, WeekPlan } from '../types';
 import { useGame } from './core';
 
 export function useStrategies() {
@@ -142,6 +142,15 @@ export function useChairPicture(routeId: string | undefined, weeks: number[]) {
   return useQuery({
     queryKey: ['a', airline.id, 'chairPicture', routeId ?? null, weeks.join(','), world.game_day], enabled: !!routeId && weeks.length > 0,
     queryFn: () => call<ChairPoint[]>('chair_picture', { p_airline: airline.id, p_route: routeId, p_weeks: weeks }),
+  });
+}
+
+/** 0063: where one route stands with a price test, and what one would cost. */
+export function usePriceTest(routeId: string | undefined) {
+  const { airline, world } = useGame();
+  return useQuery({
+    queryKey: ['a', airline.id, 'priceTest', routeId ?? null, world.game_day], enabled: !!routeId && world.rm === 'v2' && world.selling,
+    queryFn: () => call<PriceTest>('price_test', { p_airline: airline.id, p_route: routeId }),
   });
 }
 

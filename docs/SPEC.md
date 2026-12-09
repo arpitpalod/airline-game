@@ -1664,6 +1664,45 @@ Not decided: whether "Test World 1" is deleted to free its 60 MB. The database i
 
 Checks: `checks_48.mjs` (9: none opened while one runs; the ended one renamed; the new world's clock, places, rules and founder; the same rule values as a founded world of the same choices; the code; the join by tap; a second call; the start with the first airline; closed to players).
 
+### 14.51 The price test (migration 0063, 9 Dec 2026; section 21, stage 3, third merge)
+
+The owner's yes of 9 Dec (15:47 IST): build rule A of the two put to him (section 21), and "allow computer airlines the same ability".
+
+**What it is for.** Autopilot guesses how much each city pair's travellers mind the price (14.45). Its guess starts at the region's figure; the pair's own lies between 0.4 and 2.5 times that; flying the route teaches autopilot at most 30% of the difference (`ap_ps_floor`). The price test finds the pair's own figure.
+
+| | |
+|---|---|
+| Who can start one | An airline on a route of its own that is open, with four flown flight weeks (`ptest_min_flown`), while autopilot moves its fares (not on the price list, 14.46). One per airline and city pair in a season. `public.start_price_test(airline, route)` |
+| While it runs | Four weeks of selling (`ptest_weeks`), from the next one. On the flight weeks priced day by day (less than 16 weeks out, `rm_near_weeks`) the Saver fare is autopilot's fare plus 8% one day and minus 8% the next (`ptest_pct`); the days swap each week. Flexi keeps its distance above Saver; the business cabin, flight weeks further out, the price list and every other route are untouched |
+| Autopilot's own fare | Is worked out each morning from its own fare of the day before, not from the test's (`_r2.ps0`, `pf0`; `game.rm_price` puts it back and works out the travellers' choice again before pricing). Without that the fare rule chased the test: built first without it, the swing came out near 20% and a week cost 10% of a route's ticket money |
+| Afterwards | From the week after, autopilot prices that city pair with the pair's own figure to within about 10% (`ptest_err` 0.05, one standard deviation in logs, capped at two; `game.pt_psb`), for the rest of the season, on that airline only |
+| Shown before it is started | What the test costs: `ptest_cost_rate` of the route's ticket money over the four weeks (a measured rate, below). And what the price guesses cost a week now: the Price sensitivity row of the chair's "Where the money went" (14.48), a quarter of its four weeks. Both with RASK |
+| A test that cannot finish | Its route closes, or its airline goes back to the price list, before the end: the test is dropped and teaches nothing (`game.ptest_week`, the first step of each week of selling) |
+| Computer-run airlines | The same ability, through the same function: each tests one route at a time, the one where its price guesses cost the most, when eight weeks of that loss are more than the test's cost (`bot_ptest_payback`; 0 = never). A failed start never stops the world's day (as 14.35) |
+| While autopilot's knowledge is off | Nothing: autopilot knows every market as the engine does, no test can be started ("Autopilot already knows what this market pays") and the card does not show. This is how it is live today (`autopilot_skill` 1) |
+
+**The engine.** Table `price_tests` (read-own; the activity log records each start). `game.rm_setup` marks the flight weeks under a test (`_r2.ptest`), gives a tested pair its figure (`psb`) and takes the test's last move back out of the fare the week starts from; `game.rm_price` applies the test's move after autopilot's fare is set; `game.rm_sell` calls `game.ptest_week` first; `game.ap_belief` (the data bank) shows the figure a tested pair has. Without a test the new steps touch no row: the 200-day fingerprint is unchanged.
+
+**The app.** On the route page, under "Where the money went": "Test prices here?" with the two figures and Start the test; then "Price test, week 2 of 4"; then "Prices tested". On the cause list the test's cost sits with the selling way ("Price test, selling way") for the flight weeks sold under it. The card belongs to the analyst's chair once that exists.
+
+**Measured (9 Dec 2026).** A 203-day season with autopilot's knowledge on (0.84, the computer-run airlines 0.87, `ps_market_sd` 0.5), then the same four weeks of selling from week 30 sold three ways, each rolled back, with nothing random and no simulated player acting (`season.mjs --ptest-trial`): as it is; with a test running on every player's route that can have one (97 routes); and with every such route already tested.
+
+| | |
+|---|---|
+| The test costs | 0.42% of the routes' ticket money over its four weeks (by route: 0.22% at the low tenth, 0.48% in the middle, 1.08% at the high tenth). `ptest_cost_rate` is 0.005 from it (the proposal's guess was 1%) |
+| Being tested brings | 1.99% of ticket money a week from the week after (by route: -1.5% at the low tenth, +0.6% in the middle, +5.3% at the high tenth) |
+| So | On average a test pays for itself in under a week. On the 54 routes where eight weeks of the loss shown beat the cost shown: cost 0.32%, gain 3.49% a week. On the other 43: cost 0.52%, gain 0.38% a week (five to six weeks to pay back) |
+| The figure shown before starting | "Price guesses cost now" added up to Rs 1.41 crore a week over the 97 routes; the gain measured was 2.67. Route by route it is a weak guide (correlation 0.18): it sorts routes into the two groups above, not one route from the next. Some routes take less ticket money once tested: autopilot earns the most after the cost of carrying each traveller, not the most ticket money |
+| Whole seasons | Two 290-day seasons from the same seed, without tests and with every player's route tested as soon as it could be (126 tests): players' score 91.2% to 92.2%; on routes flown 13 weeks or more the price estimate's share of the gap 1.5% to 0.4%; players' ticket money +1.6%. The two runs' fleets drift apart, so the last figure is rough and the runs cannot be compared route for route (tried: the noise is 1 to 2%, more than the test's cost) |
+
+**What that means (Claude; for the owner to decide).** At these values the test is hardly a decision: it is cheap everywhere and pays nearly everywhere, so a player presses it once on every route. Principle 10 wants a setting per route only where the right setting depends on the market. Ways out: (1) one switch for the whole airline, a fourth quick win: autopilot then tests each route by itself once it has four flown weeks, as the computer-run airlines do; (2) a dearer test, so that it is a bet (the cost grows with the square of the swing: at 25% about ten times as much); (3) leave it per route. Claude's advice: (1). Not decided; the values are in `game_params` and (1) is a small merge on top of this one.
+
+Also seen: rivals read a running test in the news as a fare rise of 8% at its start and a fall at its end (the fare they watch is the one four weeks ahead at the week's end, `watch_ahead_weeks`); a computer-run airline follows a cut of 10% or more (`bot_follow_cut`), so a test's end alone does not set one off.
+
+Known and open: the previews that sell forward (`lever_quote`, `rm_preview`) keep a running test's swing for every week they look ahead, not just its remaining weeks; a finished test is not yet in the feed (stage 3's last merge); the test's cost has no row of its own in the score (it counts under the selling way).
+
+Checks: `checks_49.mjs` (29: the figure a test leaves; what a route shows before one; who may start it and when not; the start; the fares under it, 8% either side, against the same week without it; Flexi, the business cabin, far flight weeks and other routes untouched; that it costs money; the four weeks; what autopilot knows after, and that the engine prices with it exactly as an autopilot that knows the market; tests dropped with the price list or a closed route; a computer-run airline's own; reads and rights). The app test starts one on a phone.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -1870,7 +1909,7 @@ Every lever shows, before it is set, the expected revenue, load, spill, spoil an
 
 Tuning targets (to check in the season simulation): world load factors 75 to 88%, fares within the range of the first engine's, spill and spoil each under about 10% of capacity for Balanced, and no price war below the per-traveller cost.
 
-## 21. Pricing: one market, two chairs (design agreed 3 Dec 2026; being built from 4 Dec, see 14.41 onward; stage 1 live, stage 2's first merge is 14.45, the price-list start 14.46, stage 2's second merge 14.47; stage 3's first merge, the CEO's chair, 14.48, its second, the weeks, the picture and the call, 14.49)
+## 21. Pricing: one market, two chairs (design agreed 3 Dec 2026; being built from 4 Dec, see 14.41 onward; stage 1 live, stage 2's first merge is 14.45, the price-list start 14.46, stage 2's second merge 14.47; stage 3's first merge, the CEO's chair, 14.48, its second, the weeks, the picture and the call, 14.49; its third, the price test, 14.51)
 
 The owner and Claude are re-deriving how a player meets revenue management. This section records what is agreed so far, so it survives between sessions. Mockups only: the Design canvas "Airline game: dynamic pricing mockups" (`ChairCEO`, `ChairAnalyst`). No game code until the owner says so.
 
@@ -2012,9 +2051,9 @@ Not in this build: the consultant (owner, 3 Dec: dealt with separately, a lot to
 
 **Open.** Whether World 1 starts on today's game or waits; the sectors and data bank pages (not drawn); the rival and capacity levers on the server; the other regions' screens; the same pattern for other departments.
 
-### Two rules proposed for the analyst's chair (9 Dec 2026; proposed, not agreed)
+### Two rules for the analyst's chair (9 Dec 2026; A agreed and built, 14.51; B to be measured in a season before it is built)
 
-Put to the owner on 9 Dec; he asked for them in full. Nothing here is built, and neither is to be built before he says so.
+Put to the owner on 9 Dec; he asked for them in full, then (15:47 IST) said: "Okay go ahead. Allow computer airlines the same ability", in answer to "Shall I build A now, and test B this way before building it?". So: A is built (14.51), with the computer-run airlines able to run it too; B is measured in a practice season first, with the same lowest fare for the computer-run airlines, and built only after he has seen the result. The table below is the proposal as it was put; where 14.51 differs (what the test costs is measured there), 14.51 is right.
 
 What each leak costs, measured (14.45: a 290-day season, players at 0.84, routes flown 13 weeks or more), in points of what a market could earn: the forecast 6.1, the price estimate 1.5, a selling way chosen by hand 0.8, rivals' fares seen late 0.2. More seats would have brought 29% on another scale. So both rules below work on the two smallest leaks.
 
