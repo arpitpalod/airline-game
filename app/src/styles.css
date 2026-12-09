@@ -362,5 +362,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
   border-radius: 8px; background: var(--card, transparent); cursor: pointer; overflow: hidden; text-align: left; min-height: 56px; }
 .rm-cell i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); }
 .rm-cell.full i { background: var(--warn-ink); }
+.rm-cell.look { border-color: var(--warn-ink); }
+.rm-cell.on { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .rm-alert { display: block; width: 100%; text-align: left; font-size: 13px; line-height: 1.4; padding: 8px 10px; border-radius: 8px;
   border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }

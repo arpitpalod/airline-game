@@ -111,6 +111,14 @@ export interface ChairData { weeks: number; week_from: number | null; week_to: n
   score: { ask: number; earned: number; could: number; spill: number; spoil: number; others_earned: number; others_could: number;
     network_earned: number; network_ask: number };
   why: { forecast: number; price: number; rivals: number; ways: number } }
+/** 0061: the flight weeks on sale for one market (public.chair_weeks), the chosen weeks' bookings by weeks before they fly
+ *  (public.chair_picture) and the forecast lever's money both ways (public.lever_quote). */
+export interface ChairWeek { week: number; n: number; seats: number; sold: number; fare: number | null; usual: number | null; pct: number | null;
+  kind: 'sold_out_early' | 'ahead' | 'behind' | null }
+export interface ChairWeeks { week_now: number; pricing: 'list' | 'autopilot'; usual: { n: number; share: number }[]; weeks: ChairWeek[] }
+export interface ChairPoint { n: number; share: number | null; fare: number | null }
+export interface LeverQuote { weeks: number[]; pct: number; seats: number; ask: number;
+  as_expected: { hold: number; set: number }; as_set: { hold: number; set: number } }
 export interface WeekPlan { route_id: string; week: number; policy: StrategyKey | null; overbook: Overbook | null; saver_days: number | null;
   fare_min: number | null; fare_max: number | null; demand_pct: number | null; set_day: number }
 export interface WeekLevers { policy?: StrategyKey | null; overbook?: Overbook | null; saver_days?: number | null; fare_min?: number | null;

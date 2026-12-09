@@ -1,10 +1,14 @@
 // The CEO's chair for one market, its first three parts (migration 0060, spec 14.48; section 21): capacity first, then
 // the score of the last four flown flight weeks, then where the gap went, by cause. Revenue and RASK only; a headline
 // and a line, nothing to read up on (principle 9). The picture, the call and the analyst's chair follow in later merges.
-import { useChair } from '../lib/data';
-import { inr, num, pct, plural, unit } from '../lib/format';
-import type { Route } from '../lib/types';
-import { Bar, Kpi } from './ui';
+import { useEffect, useMemo, useState } from 'react';
+import { call } from '../lib/api';
+import { useChair, useChairPicture, useChairWeeks, useGame } from '../lib/data';
+import { calDate, inr, num, pct, plural, unit, weekStart } from '../lib/format';
+import type { ChairWeek, LeverQuote, Route } from '../lib/types';
+import { CurveChart } from './Rm';
+import { useAction } from './toast';
+import { Bar, Button, Kpi, Loading, Stepper } from './ui';
 
 const CAUSES: { key: 'forecast' | 'price' | 'rivals' | 'ways'; name: string }[] = [
   { key: 'forecast', name: 'Forecast' },
@@ -76,6 +80,161 @@ export function ChairCeo({ route }: { route: Route }) {
               <Bar value={x.amount / gap} />
             </div>
           ))}
+        </div>
+      )}
+
+      {route.status === 'open' && <ChairWeeksCards route={route} />}
+    </>
+  );
+}
+
+const signed = (x: number, f: (v: number) => string) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${f(Math.abs(x))}`;
+const signedPct = (p: number) => `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p)}%`;
+const SHOWN = 15;   // three rows of the calendar before "The whole year"
+
+/** The flight weeks on a calendar (several picked at once), their picture, and the call: the forecast for them moved by
+ *  hand, with the money both ways worked out by the engine before it is set (0061, spec 14.49). */
+function ChairWeeksCards({ route }: { route: Route }) {
+  const { airline, world } = useGame();
+  const q = useChairWeeks(route.id);
+  const d = q.data;
+  const [sel, setSel] = useState<number[]>([]);
+  const [pctSet, setPctSet] = useState(0);
+  const [touched, setTouched] = useState(false);
+  const [all, setAll] = useState(false);
+  const { run, busy } = useAction();
+
+  const weeks = d?.weeks ?? [];
+  const byWeek = useMemo(() => new Map(weeks.map((w) => [w.week, w])), [weeks]);
+  const flagged = weeks.filter((w) => w.kind);
+  // the first run of neighbouring weeks flagged for the same reason
+  const first = useMemo(() => {
+    const out: ChairWeek[] = [];
+    for (const w of flagged) {
+      if (out.length === 0 || (w.week === out[out.length - 1].week + 1 && w.kind === out[0].kind && out.length < 12)) out.push(w);
+      else break;
+    }
+    return out.map((w) => w.week);
+  }, [flagged]);
+  const chosen = sel.map((w) => byWeek.get(w)).filter((w): w is ChairWeek => !!w);
+  const seats = chosen.reduce((a, w) => a + w.seats, 0), sold = chosen.reduce((a, w) => a + w.sold, 0);
+  const usualSeats = chosen.every((w) => w.usual != null) ? chosen.reduce((a, w) => a + (w.usual ?? 0) * w.seats, 0) : null;
+  const kind = chosen.length > 0 && chosen.every((w) => w.kind === chosen[0].kind) ? chosen[0].kind : null;
+  const hand = chosen.length > 0 && chosen.every((w) => w.pct === chosen[0].pct) ? chosen[0].pct : null;
+  const anyHand = chosen.some((w) => w.pct != null);
+  // where the stepper starts: what the bookings suggest, in steps of ten and no further than 30 either way (early on a
+  // few bookings are a large share of the usual few; the player steps further by hand)
+  const suggest = () => {
+    if (hand != null) return hand;
+    const pace = usualSeats && usualSeats > 0 ? Math.round(((sold / usualSeats) - 1) * 10) * 10 : 0;
+    const p = Math.max(-30, Math.min(30, pace));
+    return p !== 0 ? p : kind === 'behind' ? -10 : 10;
+  };
+  useEffect(() => { if (!touched && sel.length === 0 && first.length > 0) setSel(first); }, [first.join(','), touched]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setPctSet(sel.length > 0 ? suggest() : 0); }, [sel.join(',')]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pic = useChairPicture(route.id, sel);
+  const moved = pctSet !== 0 && pctSet !== hand;
+  // The money both ways is four runs of the engine, so it is worked out when asked for, once per choice, and a setting
+  // can only be made from a quote that is on the card (principle 10).
+  const key = `${sel.join(',')}|${pctSet}`;
+  const [quote, setQuote] = useState<{ key: string; data?: LeverQuote; error?: string; busy?: boolean } | null>(null);
+  const ask = async () => {
+    setQuote({ key, busy: true });
+    try {
+      const data = await call<LeverQuote>('lever_quote', { p_airline: airline.id, p_route: route.id, p_weeks: sel, p_pct: pctSet });
+      setQuote((x) => (x && x.key === key ? { key, data } : x));
+    } catch (e) {
+      setQuote((x) => (x && x.key === key ? { key, error: (e as Error).message } : x));
+    }
+  };
+  if (!d || d.pricing === 'list' || weeks.length === 0) return null;
+
+  const toggle = (w: number) => { setTouched(true); setSel((s) => (s.includes(w) ? s.filter((x) => x !== w) : s.length >= 12 ? s : [...s, w].sort((a, b) => a - b))); };
+  const shown = all ? weeks : weeks.filter((w, i) => i < SHOWN || sel.includes(w.week));
+  const months: { label: string; weeks: ChairWeek[] }[] = [];
+  for (const w of shown) {
+    const c = calDate(weekStart(w.week), world.start_date);
+    const label = `${c.m} ${c.y}`;
+    if (months.length === 0 || months[months.length - 1].label !== label) months.push({ label, weeks: [] });
+    months[months.length - 1].weeks.push(w);
+  }
+  const name = sel.length === 1 ? `Week ${sel[0]}` : sel[sel.length - 1] - sel[0] === sel.length - 1 ? `Weeks ${sel[0]} to ${sel[sel.length - 1]}` : plural(sel.length, 'week');
+  const out = chosen.length > 0 ? chosen[0].n : 0;
+  const soFar: (number | null)[] = Array(52).fill(null), usual: (number | null)[] = Array(52).fill(null);
+  for (const p of pic.data ?? []) if (p.n >= 0 && p.n < 52) soFar[p.n] = p.share;
+  for (const u of d.usual) if (u.n >= 0 && u.n < 52) usual[u.n] = u.share;
+  const up = pctSet > 0;
+  const mine = quote && quote.key === key ? quote : null;
+  const qd = mine?.data;
+  const good = qd ? qd.as_set.set - qd.as_set.hold : null, bad = qd ? qd.as_expected.set - qd.as_expected.hold : null;
+  const labelGood = up ? (kind === 'ahead' || kind === 'sold_out_early' ? 'If the pace holds' : 'If that many more come') : kind === 'behind' ? 'If bookings stay slow' : 'If that many fewer come';
+  const labelBad = kind === 'ahead' || kind === 'sold_out_early' ? (up ? 'If it fades' : 'If they come as usual') : kind === 'behind' ? (up ? 'If they come as usual' : 'If they catch up') : 'If they come as usual';
+  const set = (p: number) => run('forecast', () => call('set_forecast', { p_airline: airline.id, p_route: route.id, p_weeks: sel, p_pct: p }),
+    p === 0 ? `${name}: back on autopilot` : `${name}: forecast ${signedPct(p)} from the next week of selling`);
+
+  return (
+    <>
+      <div className="card stack" data-chair="weeks">
+        <div className="card-title" style={{ marginBottom: 0 }}><h2>Flight weeks</h2>
+          <span className="small muted" data-chair-flagged>{flagged.length > 0 ? `${num(flagged.length)} worth a look` : 'on sale'}</span></div>
+        <div className="rm-cal">
+          {months.map((m) => (
+            <div key={m.label} className="rm-month">
+              <div className="tiny muted">{m.label}</div>
+              <div className="rm-cells">
+                {m.weeks.map((w) => {
+                  const f = w.seats > 0 ? Math.min(1, w.sold / w.seats) : 0;
+                  const on = sel.includes(w.week);
+                  return (
+                    <button key={w.week} type="button" data-chair-week={w.week} aria-pressed={on}
+                      className={`rm-cell${f >= 0.98 ? ' full' : ''}${on ? ' on' : ''}${w.kind ? ' look' : ''}`} onClick={() => toggle(w.week)}
+                      aria-label={`Week ${w.week}, ${pct(f)} sold${w.kind ? ', worth a look' : ''}${w.pct != null ? `, forecast ${signedPct(w.pct)} by hand` : ''}`}>
+                      <span className="tiny muted">Wk {w.week}</span>
+                      <span className="small num"><b>{pct(f)}</b></span>
+                      <span className="tiny num">{w.pct != null ? signedPct(w.pct) : w.kind ? 'look' : '\u00a0'}</span>
+                      <i style={{ width: `${Math.round(f * 100)}%` }} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        {weeks.length > SHOWN && <Button kind="ghost" size="sm" onClick={() => setAll(!all)}>{all ? 'Fewer weeks' : 'The whole year'}</Button>}
+      </div>
+
+      {chosen.length > 0 && (
+        <div className="card stack" data-chair="picture">
+          <div className="card-title" style={{ marginBottom: 0 }}><h2>{name}</h2><span className="small muted">{plural(out, 'week')} out</span></div>
+          <CurveChart label={`${name}: seats sold by weeks before departure`} max={1} fmt={(v) => pct(v)}
+            series={[{ name: 'So far', v: soFar }, { name: 'Usual', v: usual, dash: '4 3', color: 'var(--muted)' }]} />
+          <p className="small" data-chair-pace>{pct(seats > 0 ? sold / seats : 0)} sold{usualSeats != null && seats > 0 ? ` · usually ${pct(usualSeats / seats)} by now` : ''}</p>
+        </div>
+      )}
+
+      {chosen.length > 0 && (
+        <div className="card accent stack" data-chair="call">
+          <h2>{kind === 'behind' ? 'Lower the forecast for these weeks?' : kind ? 'Raise the forecast for these weeks?' : 'Forecast for these weeks'}</h2>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <Stepper value={pctSet} onChange={setPctSet} step={10} min={-50} max={100} format={signedPct} label="forecast" />
+            {hand != null && <span className="small muted" data-chair-hand>Set by hand: {signedPct(hand)}</span>}
+          </div>
+          {moved && (mine?.busy ? <Loading h={64} /> : mine?.error ? <p className="small bad-ink">{mine.error}</p> : qd && good != null && bad != null && (
+            <div className="grid2" data-chair-quote>
+              <Kpi label={labelGood} value={signed(good, inr)} tone={good > 0 ? 'good' : good < 0 ? 'bad' : undefined}
+                note={qd.ask > 0 ? `RASK ${signed(good / qd.ask, (v) => unit(v, 2))}` : undefined} />
+              <Kpi label={labelBad} value={signed(bad, inr)} tone={bad > 0 ? 'good' : bad < 0 ? 'bad' : undefined}
+                note={qd.ask > 0 ? `RASK ${signed(bad / qd.ask, (v) => unit(v, 2))}` : undefined} />
+            </div>
+          ))}
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {qd ? <Button busy={busy === 'forecast'} disabled={!moved} onClick={() => set(pctSet)}>{up ? 'Raise it' : 'Lower it'}</Button>
+              : <Button busy={!!mine?.busy} disabled={!moved} onClick={ask}>See both ways</Button>}
+            <Button kind="ghost" onClick={() => { setTouched(true); setSel([]); }}>Hold</Button>
+            {anyHand && <Button kind="ghost" busy={busy === 'forecast'} onClick={() => set(0)}>Back to autopilot</Button>}
+          </div>
+          <p className="tiny muted">Acts from next week</p>
         </div>
       )}
     </>
