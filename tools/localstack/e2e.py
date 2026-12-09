@@ -512,6 +512,30 @@ with sync_playwright() as p:
     page.wait_for_function("document.querySelector('[data-chair-hand]') === null", timeout=20000)
     assert sql(f"select count(*) from route_week_plans where route_id = '{crid}'") == '0', 'the weeks did not go back to autopilot'
     print(f'  weeks {picked}: forecast {want_pct}% quoted both ways ({" | ".join(qt.split(chr(10))[:6])}), set, and put back')
+    print('the price test: not offered while autopilot knows every market; with its knowledge on, the cost and the loss now, then started (migration 0063)')
+    assert page.locator('[data-chair="ptest"]').count() == 0, 'a price test is offered while autopilot knows every market'
+    sql("update game_params set num = 0.84 where key = 'autopilot_skill'")
+    page.reload(); page.wait_for_load_state('networkidle')
+    ptc = page.locator('[data-chair="ptest"]'); ptc.wait_for(timeout=20000)
+    expect(ptc).to_contain_text('Test prices here?')
+    expect(ptc).to_contain_text('8% up one day, 8% down the next, for 4 weeks')
+    expect(ptc).to_contain_text('The test costs about')
+    expect(ptc).to_contain_text('a week')
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the route page with the price test is wider than the phone'
+    assert page.evaluate("[...document.querySelectorAll('[data-chair]')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a chair card is wider than its card'
+    assert page.locator('[data-chair] p').evaluate_all('els => els.every(e => e.innerText.length < 90)'), 'a line on the chair is a paragraph'
+    ptc.scroll_into_view_if_needed()
+    shot(page, 'p11i-price-test')
+    ptc.get_by_role('button', name='Start the test').click()
+    toast_ok(page, 'Price test starts')
+    expect(page.locator('[data-ptest="running"]')).to_contain_text('starts next week', timeout=20000)
+    got = sql(f"select (t.start_week - (w.game_day + 6) / 7) || ',' || (t.end_week - t.start_week) from price_tests t join worlds w on w.id = t.world_id where t.route_id = '{crid}'")
+    assert got == '1,4', f'the price test started: {got}'
+    shot(page, 'p11j-price-test-running')
+    print('  ' + ptc.inner_text().replace(chr(10), ' | ')[:160])
+    sql(f"delete from price_tests where route_id = '{crid}'")   # the rest plays as before it
+    sql("update game_params set num = 1 where key = 'autopilot_skill'")
+    page.reload()
     print('move the leased aircraft to BOM, then refit it')
     go(page, '/fleet')
     expect(page.locator('.card.link', has_text='Wet lease').first).to_contain_text('Result last week')
@@ -775,6 +799,16 @@ assert other_chair.startswith('ERROR') and 'Not your airline' in other_chair, f"
 cross = as_user(PLAYER, f"select public.chair('{p_al}', '{o_rt}')")
 assert cross.startswith('ERROR') and 'Not your route' in cross, f"a rival's route in the player's chair: {cross[:120]}"
 print("  the CEO's chair (0060): a player reads the own market's, not a rival's; the score table stays closed")
+# 0063: the price test: a player reads and starts the own, never a rival's, and cannot write the table
+own_pt = as_user(PLAYER, f"select public.price_test('{p_al}', '{p_rt}') ->> 'state'")
+assert own_pt in ('open', 'running', 'known', 'list', 'knows', 'early', 'closed'), f"a player's own price test: {own_pt}"
+other_pt = as_user(PLAYER, f"select public.price_test('{o_al}', '{o_rt}')")
+assert other_pt.startswith('ERROR') and 'Not your airline' in other_pt, f"another airline's price test: {other_pt[:120]}"
+start_pt = as_user(PLAYER, f"select public.start_price_test('{o_al}', '{o_rt}')")
+assert start_pt.startswith('ERROR') and 'not your airline' in start_pt, f"starting another airline's price test: {start_pt[:120]}"
+write_pt = as_user(PLAYER, f"insert into price_tests (world_id, airline_id, route_id, a, b, start_week, end_week) select world_id, airline_id, id, least(origin, dest), greatest(origin, dest), 1, 2 from routes where id = '{p_rt}'")
+assert write_pt.startswith('ERROR') and 'permission denied' in write_pt, f"a player writing a price test directly: {write_pt[:120]}"
+print("  the price test (0063): a player reads the own, not a rival's, and cannot write the table")
 sql(f"update profiles set is_admin = true where user_id = '{PLAYER}'")
 assert int(as_user(PLAYER, 'select count(*) from markets')) > 20000, 'an admin cannot read the markets table'
 sql(f"update profiles set is_admin = {'true' if was_admin == 't' else 'false'} where user_id = '{PLAYER}'")

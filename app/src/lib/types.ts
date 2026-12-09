@@ -119,6 +119,10 @@ export interface ChairWeeks { week_now: number; pricing: 'list' | 'autopilot'; u
 export interface ChairPoint { n: number; share: number | null; fare: number | null }
 export interface LeverQuote { weeks: number[]; pct: number; seats: number; ask: number;
   as_expected: { hold: number; set: number }; as_set: { hold: number; set: number } }
+/** 0063: a route's price test (public.price_test). open: one can be started (its cost, and what the price guesses cost a week
+ *  now); running; known: tested; list, knows, early, closed: nothing to show. */
+export interface PriceTest { state: 'open' | 'running' | 'known' | 'list' | 'knows' | 'early' | 'closed'; pct: number; weeks: number; near_weeks: number;
+  start_week: number | null; end_week: number | null; done: number | null; cost: number | null; lost_week: number | null; ask_week: number | null }
 export interface WeekPlan { route_id: string; week: number; policy: StrategyKey | null; overbook: Overbook | null; saver_days: number | null;
   fare_min: number | null; fare_max: number | null; demand_pct: number | null; set_day: number }
 export interface WeekLevers { policy?: StrategyKey | null; overbook?: Overbook | null; saver_days?: number | null; fare_min?: number | null;

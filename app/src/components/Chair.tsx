@@ -1,9 +1,9 @@
 // The CEO's chair for one market, its first three parts (migration 0060, spec 14.48; section 21): capacity first, then
 // the score of the last four flown flight weeks, then where the gap went, by cause. Revenue and RASK only; a headline
-// and a line, nothing to read up on (principle 9). The picture, the call and the analyst's chair follow in later merges.
+// and a line, nothing to read up on (principle 9). Then the price test (0063), the flight weeks, their picture and the call.
 import { useEffect, useMemo, useState } from 'react';
 import { call } from '../lib/api';
-import { useChair, useChairPicture, useChairWeeks, useGame } from '../lib/data';
+import { useChair, useChairPicture, useChairWeeks, useGame, usePriceTest } from '../lib/data';
 import { calDate, inr, num, pct, plural, unit, weekStart } from '../lib/format';
 import type { ChairWeek, LeverQuote, Route } from '../lib/types';
 import { CurveChart } from './Rm';
@@ -19,6 +19,7 @@ const CAUSES: { key: 'forecast' | 'price' | 'rivals' | 'ways'; name: string }[] 
 
 export function ChairCeo({ route }: { route: Route }) {
   const c = useChair(route.id);
+  const pt = usePriceTest(route.id).data;
   const d = c.data;
   if (!d) return null;
   const cap = d.capacity, s = d.score;
@@ -30,7 +31,10 @@ export function ChairCeo({ route }: { route: Route }) {
   const gap = Math.max(0, s.could - s.earned);
   const share = s.could > 0 ? Math.min(1, s.earned / s.could) : null;
   const others = s.others_could > 0 ? Math.min(1, s.others_earned / s.others_could) : null;
-  const rows = CAUSES.map((x) => ({ ...x, amount: Math.max(0, d.why[x.key]) })).filter((x) => x.amount >= 1 && x.amount >= gap * 0.005)
+  // a price test's fares count with the selling way, on the flight weeks that sold under it (0063)
+  const tested = !!pt && pt.start_week != null && pt.end_week != null && d.week_from != null && d.week_to != null
+    && d.week_to >= pt.start_week && d.week_from < pt.end_week + pt.near_weeks;
+  const rows = CAUSES.map((x) => ({ ...x, name: x.key === 'ways' && tested ? 'Price test, selling way' : x.name, amount: Math.max(0, d.why[x.key]) })).filter((x) => x.amount >= 1 && x.amount >= gap * 0.005)
     .sort((a, b) => b.amount - a.amount);
   return (
     <>
@@ -83,8 +87,56 @@ export function ChairCeo({ route }: { route: Route }) {
         </div>
       )}
 
+      {route.status === 'open' && <PriceTestCard route={route} />}
       {route.status === 'open' && <ChairWeeksCards route={route} />}
     </>
+  );
+}
+
+/** The price test (0063, spec 14.51): fares a little above and below autopilot's on alternate days for a few weeks, after
+ *  which autopilot knows what this market pays. Its cost and what the price guesses cost now, before it is started. */
+function PriceTestCard({ route }: { route: Route }) {
+  const { airline } = useGame();
+  const t = usePriceTest(route.id).data;
+  const { busy, run } = useAction();
+  if (!t || (t.state !== 'open' && t.state !== 'running' && t.state !== 'known')) return null;
+  const swing = `Fares ${t.pct}% up one day, ${t.pct}% down the next`;
+  if (t.state === 'known') {
+    return (
+      <div className="card stack" data-chair="ptest" data-ptest="known">
+        <h2>Prices tested</h2>
+        <p className="small">Autopilot knows what this market pays</p>
+      </div>
+    );
+  }
+  if (t.state === 'running') {
+    const done = t.done ?? 0;
+    return (
+      <div className="card stack" data-chair="ptest" data-ptest="running">
+        <div className="card-title" style={{ marginBottom: 0 }}><h2>Price test</h2>
+          <span className="small muted">{done === 0 ? 'starts next week' : `week ${Math.min(done + 1, t.weeks)} of ${t.weeks}`}</span></div>
+        <p className="small">{swing}</p>
+        <Bar value={done / t.weeks} />
+      </div>
+    );
+  }
+  const cost = t.cost ?? 0, lost = t.lost_week ?? 0, ask = t.ask_week ?? 0;
+  return (
+    <div className={`card ${lost * 8 > cost ? 'accent ' : ''}stack`} data-chair="ptest" data-ptest="open">
+      <h2>Test prices here?</h2>
+      <p className="small">{swing}, for {plural(t.weeks, 'week')}</p>
+      <div className="grid2">
+        <Kpi label="The test costs about" value={inr(cost)} tone="bad"
+          note={ask > 0 ? `RASK ${unit(-cost / (ask * t.weeks), 2)} for ${plural(t.weeks, 'week')}` : undefined} />
+        <Kpi label="Price guesses cost now" value={`${inr(lost)} a week`}
+          note={ask > 0 ? `RASK ${unit(-lost / ask, 2)}` : undefined} />
+      </div>
+      <div className="row" style={{ gap: 8 }}>
+        <Button busy={busy === 'ptest'} onClick={() => run('ptest', () => call('start_price_test', { p_airline: airline.id, p_route: route.id }),
+          'Price test starts with the next week of selling')}>Start the test</Button>
+      </div>
+      <p className="tiny muted">Acts from next week</p>
+    </div>
   );
 }
 
