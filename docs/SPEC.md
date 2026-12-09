@@ -2011,3 +2011,23 @@ Order, one merge each: (1) the truth, the score and the data bank page, with not
 Not in this build: the consultant (owner, 3 Dec: dealt with separately, a lot to do there), the other regions' screens (the same cards), the planner's chair, the two chairs for other departments.
 
 **Open.** Whether World 1 starts on today's game or waits; the sectors and data bank pages (not drawn); the rival and capacity levers on the server; the other regions' screens; the same pattern for other departments.
+
+### Two rules proposed for the analyst's chair (9 Dec 2026; proposed, not agreed)
+
+Put to the owner on 9 Dec; he asked for them in full. Nothing here is built, and neither is to be built before he says so.
+
+What each leak costs, measured (14.45: a 290-day season, players at 0.84, routes flown 13 weeks or more), in points of what a market could earn: the forecast 6.1, the price estimate 1.5, a selling way chosen by hand 0.8, rivals' fares seen late 0.2. More seats would have brought 29% on another scale. So both rules below work on the two smallest leaks.
+
+| | A. The price test | B. The response to a rival |
+|---|---|---|
+| Why | Autopilot takes every market to react to fares as the region does. Each market's own reaction lies between 0.4 and 2.5 times that; flying teaches autopilot 30% of the difference (half of it in six flown weeks) and 70% stays hidden (`ap_ps_floor`) | Autopilot charges what earns most in the flight week, given the rivals' fares. It never gives up money now to hurt a rival |
+| What the player does | On a route: run a price test, four weeks of selling | On a route and chosen weeks: Hold (as today), Match or Undercut |
+| What the engine does | For flight weeks up to 16 weeks out the fare is 8% above and 8% below autopilot's best on alternate days | Match: autopilot's fare, never above the cheapest rival's. Undercut: never above 5% below it. Never below the cost of carrying a traveller (the floor the computer-run airlines' fights have) |
+| What it costs | About 1% of the route's ticket money in those four weeks (a guess from the fare rule: to be measured) | The weeks earn less than autopilot's best for as long as it runs |
+| What it brings | After the four weeks autopilot knows that market's reaction to within 10% for the rest of the season: about 1 point on a usual route, more on one far from the region's | Only if the rival leaves: the weeks then sell without its seats. A computer-run airline closes a route that loses money at its quarter reviews (14.24); a player decides for themself |
+| The money both ways | If travellers here react as the region does: the cost, nothing gained. If they differ as much as is usual: the gain a quarter | While the rival stays: the cost a week. If it leaves: the gain a week |
+| Catch | It does nothing while autopilot's knowledge is off | Two airlines undercutting each other slide to the floor and both lose; nobody sees how long a rival can last |
+
+Claude's advice: build A (small, a real trade-off, needs knowledge on in the world it is tried in); measure B before deciding, in a season where simulated players undercut (does a computer-run airline leave a route, and does it pay inside a season?). Neither closes the gap to the fight the owner asked for (at least 10%): the forecast and the seats are where the money is.
+
+All numbers above are game values (G).
