@@ -2033,3 +2033,13 @@ Claude's advice: build A (small, a real trade-off, needs knowledge on in the wor
 All numbers above are game values (G).
 
 **The owner on B (9 Dec, 15:33 IST):** no floor at the cost of carrying a traveller. A real airline does sell below cost, far ahead of departure (about 45 weeks), to bring cash in today, and gives up the profit it could have made near departure. In the game cash already comes in when a ticket sells (section 19), so the reason holds here too. The proposal's floor is dropped: the only limit left is the lowest fare the game already allows. It makes a fare war between two players deeper. He also noted, for information and not to be built, that airlines sell cheap seats far ahead to agents and agencies to pick up load. He asked for the two rules again in plain words; neither is agreed yet.
+
+**The owner on B again (9 Dec, 15:43 IST):** one of the players on a market has to stop the undercutting. Keep a floor per market, as a percentage of the cost per traveller; show the player plainly that the market is bleeding money; show it on the CEO's chair as well. Claude's answer, proposed and not agreed:
+
+| Point | Proposal |
+|---|---|
+| The lowest fare | Half of what it costs that airline to fly one seat on the route (G). An airline with lower costs can go lower, which is how a fare war is won |
+| What a floor does not do | It limits how deep a war goes, not how long: two airlines can both sit at the floor. The brake is that the setting lasts only for the flight weeks picked (twelve at most) and ends when they have flown: a war has to be chosen again and again |
+| The warning | On the route's CEO's chair, whenever the airline sells below its cost there: what it loses a week; and on the card before the setting is made: what each ticket loses at that fare. After four weeks of it the chair's call becomes ending the fight, with what that saves |
+| The clash with an agreed rule | Section 21 says these screens show revenue and RASK only, no cost or margin. The warning needs cost. Claude's default: this warning is the one exception, shown only while an airline sells below cost; the owner may say no |
+| Computer-run airlines | Today they never price below a fare that still earns them money (14.18, 14.19). If players may go to half of cost and they may not, a player always wins the fare war: they need the same floor. To be measured in a season before B is built |
