@@ -53,6 +53,7 @@ import { checks46 } from './checks_46.mjs';
 import { checks47 } from './checks_47.mjs';
 import { checks48 } from './checks_48.mjs';
 import { checks49 } from './checks_49.mjs';
+import { checks50 } from './checks_50.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
@@ -154,8 +155,13 @@ await db.exec(`update public.worlds set rm = 'v1'; alter table public.worlds alt
 
 // 0057: the checks written before it run with an autopilot that knows the market as the engine does and every market at
 // the region's price sensitivity (the game before 0057); checks_43 sets its own values.
+// 0064 switches that knowledge on: what the migrations ship is kept for checks_50, and the older checks stay as they were
+// written (knowledge off unless a check sets it; price tests started by hand, ptest_auto 0, as 0063 built them).
+const shipped64 = Object.fromEntries((await db.query(`select key, num::float from public.game_params
+  where key in ('autopilot_skill', 'bot_skill', 'ps_market_sd', 'ptest_auto')`)).rows.map((r) => [r.key, r.num]));
 await db.exec(`update public.game_params set num = case key when 'ps_market_sd' then 0 else 1 end
   where key in ('autopilot_skill', 'bot_skill', 'ps_market_sd')`);
+await db.exec(`update public.game_params set num = 0 where key = 'ptest_auto'`);
 
 // 0058: the airlines of the checks written before it start as airlines did then: on autopilot, with standard
 // overbooking and Saver closing 7 days out; checks_44 founds its own on the price list.
@@ -165,7 +171,7 @@ await db.exec(`alter table public.airline_rm alter column pricing set default 'a
 
 let failed = 0;
 const t = {
-  db, freshTestWorld, weekParams, y1Params, z5Params, w8Params, w9Params, w10Params, w11Params,
+  db, freshTestWorld, weekParams, y1Params, z5Params, w8Params, w9Params, w10Params, w11Params, shipped64,
   q: async (s, p) => (await db.query(s, p)).rows,
   one: async (s, p) => Object.values((await db.query(s, p)).rows[0])[0],
   ok(name, cond, detail = '') { if (!cond) failed++; console.log(cond ? '  pass' : '  FAIL', name, detail); },
@@ -235,5 +241,6 @@ await checks46(t);   // 0060, the CEO's chair: capacity, score and why
 await checks47(t);   // 0061, the CEO's chair: flight weeks, the picture and the forecast call
 await checks48(t);   // 0062, a fresh Test World
 await checks49(t);   // 0063, the price test
+await checks50(t);   // 0064, autopilot's learning switched on
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

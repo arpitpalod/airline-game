@@ -512,26 +512,27 @@ with sync_playwright() as p:
     page.wait_for_function("document.querySelector('[data-chair-hand]') === null", timeout=20000)
     assert sql(f"select count(*) from route_week_plans where route_id = '{crid}'") == '0', 'the weeks did not go back to autopilot'
     print(f'  weeks {picked}: forecast {want_pct}% quoted both ways ({" | ".join(qt.split(chr(10))[:6])}), set, and put back')
-    print('the price test: not offered while autopilot knows every market; with its knowledge on, the cost and the loss now, then started (migration 0063)')
-    assert page.locator('[data-chair="ptest"]').count() == 0, 'a price test is offered while autopilot knows every market'
+    print('price research: nothing while autopilot knows every market; with its learning on, autopilot starts it by itself and the card has no button (migrations 0063, 0064)')
+    assert page.locator('[data-chair="ptest"]').count() == 0, 'price research is shown while autopilot knows every market'
     sql("update game_params set num = 0.84 where key = 'autopilot_skill'")
+    assert sql("select num from game_params where key = 'ptest_auto'") == '1', 'price research does not start by itself'
+    page.reload(); page.wait_for_load_state('networkidle')
+    page.locator('[data-chair="capacity"]').wait_for(timeout=20000)
+    assert page.locator('[data-chair="ptest"]').count() == 0, 'price research is shown before autopilot has started it'
+    sql("select game.ptest_week(id, game_day + 1) from worlds where name = 'World 1'")   # the engine's step at the next week of selling
+    got = sql(f"select (t.start_week - (w.game_day + 6) / 7) || ',' || (t.end_week - t.start_week) from price_tests t join worlds w on w.id = t.world_id where t.route_id = '{crid}'")
+    assert got == '1,4', f'autopilot did not start its price research on the route: {got}'
     page.reload(); page.wait_for_load_state('networkidle')
     ptc = page.locator('[data-chair="ptest"]'); ptc.wait_for(timeout=20000)
-    expect(ptc).to_contain_text('Test prices here?')
-    expect(ptc).to_contain_text('8% up one day, 8% down the next, for 4 weeks')
-    expect(ptc).to_contain_text('The test costs about')
-    expect(ptc).to_contain_text('a week')
-    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the route page with the price test is wider than the phone'
+    expect(ptc).to_contain_text('Trying out fares')
+    expect(ptc).to_contain_text('starts next week')
+    expect(ptc).to_contain_text('8% dearer one day, 8% cheaper the next')
+    assert ptc.get_by_role('button').count() == 0, 'the price research card has a button'
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the route page with price research is wider than the phone'
     assert page.evaluate("[...document.querySelectorAll('[data-chair]')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a chair card is wider than its card'
     assert page.locator('[data-chair] p').evaluate_all('els => els.every(e => e.innerText.length < 90)'), 'a line on the chair is a paragraph'
     ptc.scroll_into_view_if_needed()
-    shot(page, 'p11i-price-test')
-    ptc.get_by_role('button', name='Start the test').click()
-    toast_ok(page, 'Price test starts')
-    expect(page.locator('[data-ptest="running"]')).to_contain_text('starts next week', timeout=20000)
-    got = sql(f"select (t.start_week - (w.game_day + 6) / 7) || ',' || (t.end_week - t.start_week) from price_tests t join worlds w on w.id = t.world_id where t.route_id = '{crid}'")
-    assert got == '1,4', f'the price test started: {got}'
-    shot(page, 'p11j-price-test-running')
+    shot(page, 'p11i-price-research')
     print('  ' + ptc.inner_text().replace(chr(10), ' | ')[:160])
     sql(f"delete from price_tests where route_id = '{crid}'")   # the rest plays as before it
     sql("update game_params set num = 1 where key = 'autopilot_skill'")
@@ -806,9 +807,11 @@ other_pt = as_user(PLAYER, f"select public.price_test('{o_al}', '{o_rt}')")
 assert other_pt.startswith('ERROR') and 'Not your airline' in other_pt, f"another airline's price test: {other_pt[:120]}"
 start_pt = as_user(PLAYER, f"select public.start_price_test('{o_al}', '{o_rt}')")
 assert start_pt.startswith('ERROR') and 'not your airline' in start_pt, f"starting another airline's price test: {start_pt[:120]}"
+own_start = as_user(PLAYER, f"select public.start_price_test('{p_al}', '{p_rt}')")   # 0064: autopilot starts it, never a player
+assert own_start.startswith('ERROR') and 'by itself' in own_start, f"a player starting the own price research: {own_start[:120]}"
 write_pt = as_user(PLAYER, f"insert into price_tests (world_id, airline_id, route_id, a, b, start_week, end_week) select world_id, airline_id, id, least(origin, dest), greatest(origin, dest), 1, 2 from routes where id = '{p_rt}'")
 assert write_pt.startswith('ERROR') and 'permission denied' in write_pt, f"a player writing a price test directly: {write_pt[:120]}"
-print("  the price test (0063): a player reads the own, not a rival's, and cannot write the table")
+print("  price research (0063, 0064): a player reads the own, not a rival's, cannot start it and cannot write the table")
 sql(f"update profiles set is_admin = true where user_id = '{PLAYER}'")
 assert int(as_user(PLAYER, 'select count(*) from markets')) > 20000, 'an admin cannot read the markets table'
 sql(f"update profiles set is_admin = {'true' if was_admin == 't' else 'false'} where user_id = '{PLAYER}'")

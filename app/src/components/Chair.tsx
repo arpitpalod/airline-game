@@ -31,10 +31,10 @@ export function ChairCeo({ route }: { route: Route }) {
   const gap = Math.max(0, s.could - s.earned);
   const share = s.could > 0 ? Math.min(1, s.earned / s.could) : null;
   const others = s.others_could > 0 ? Math.min(1, s.others_earned / s.others_could) : null;
-  // a price test's fares count with the selling way, on the flight weeks that sold under it (0063)
+  // the fares autopilot tried out count with the selling way, on the flight weeks that sold under them (0063, 0064)
   const tested = !!pt && pt.start_week != null && pt.end_week != null && d.week_from != null && d.week_to != null
     && d.week_to >= pt.start_week && d.week_from < pt.end_week + pt.near_weeks;
-  const rows = CAUSES.map((x) => ({ ...x, name: x.key === 'ways' && tested ? 'Price test, selling way' : x.name, amount: Math.max(0, d.why[x.key]) })).filter((x) => x.amount >= 1 && x.amount >= gap * 0.005)
+  const rows = CAUSES.map((x) => ({ ...x, name: x.key === 'ways' && tested ? 'Trying out fares, selling way' : x.name, amount: Math.max(0, d.why[x.key]) })).filter((x) => x.amount >= 1 && x.amount >= gap * 0.005)
     .sort((a, b) => b.amount - a.amount);
   return (
     <>
@@ -93,49 +93,27 @@ export function ChairCeo({ route }: { route: Route }) {
   );
 }
 
-/** The price test (0063, spec 14.51): fares a little above and below autopilot's on alternate days for a few weeks, after
- *  which autopilot knows what this market pays. Its cost and what the price guesses cost now, before it is started. */
+/** Autopilot's price research on a route (spec 14.51, 14.52): fares a little above and below its own on alternate days for
+ *  a few weeks, after which it knows what this market pays. Autopilot starts it by itself on every route (0064): the card
+ *  says what it is doing, and has no button. */
 function PriceTestCard({ route }: { route: Route }) {
-  const { airline } = useGame();
   const t = usePriceTest(route.id).data;
-  const { busy, run } = useAction();
-  if (!t || (t.state !== 'open' && t.state !== 'running' && t.state !== 'known')) return null;
-  const swing = `Fares ${t.pct}% up one day, ${t.pct}% down the next`;
+  if (!t || (t.state !== 'running' && t.state !== 'known')) return null;
   if (t.state === 'known') {
     return (
       <div className="card stack" data-chair="ptest" data-ptest="known">
-        <h2>Prices tested</h2>
-        <p className="small">Autopilot knows what this market pays</p>
+        <h2>Fares tried out</h2>
+        <p className="small">Autopilot knows better what this market pays</p>
       </div>
     );
   }
-  if (t.state === 'running') {
-    const done = t.done ?? 0;
-    return (
-      <div className="card stack" data-chair="ptest" data-ptest="running">
-        <div className="card-title" style={{ marginBottom: 0 }}><h2>Price test</h2>
-          <span className="small muted">{done === 0 ? 'starts next week' : `week ${Math.min(done + 1, t.weeks)} of ${t.weeks}`}</span></div>
-        <p className="small">{swing}</p>
-        <Bar value={done / t.weeks} />
-      </div>
-    );
-  }
-  const cost = t.cost ?? 0, lost = t.lost_week ?? 0, ask = t.ask_week ?? 0;
+  const done = t.done ?? 0;
   return (
-    <div className={`card ${lost * 8 > cost ? 'accent ' : ''}stack`} data-chair="ptest" data-ptest="open">
-      <h2>Test prices here?</h2>
-      <p className="small">{swing}, for {plural(t.weeks, 'week')}</p>
-      <div className="grid2">
-        <Kpi label="The test costs about" value={inr(cost)} tone="bad"
-          note={ask > 0 ? `RASK ${unit(-cost / (ask * t.weeks), 2)} for ${plural(t.weeks, 'week')}` : undefined} />
-        <Kpi label="Price guesses cost now" value={`${inr(lost)} a week`}
-          note={ask > 0 ? `RASK ${unit(-lost / ask, 2)}` : undefined} />
-      </div>
-      <div className="row" style={{ gap: 8 }}>
-        <Button busy={busy === 'ptest'} onClick={() => run('ptest', () => call('start_price_test', { p_airline: airline.id, p_route: route.id }),
-          'Price test starts with the next week of selling')}>Start the test</Button>
-      </div>
-      <p className="tiny muted">Acts from next week</p>
+    <div className="card stack" data-chair="ptest" data-ptest="running">
+      <div className="card-title" style={{ marginBottom: 0 }}><h2>Trying out fares</h2>
+        <span className="small muted">{done === 0 ? 'starts next week' : `week ${Math.min(done + 1, t.weeks)} of ${t.weeks}`}</span></div>
+      <p className="small">Autopilot sells {t.pct}% dearer one day, {t.pct}% cheaper the next</p>
+      <Bar value={done / t.weeks} />
     </div>
   );
 }
