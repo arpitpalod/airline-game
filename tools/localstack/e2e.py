@@ -592,7 +592,7 @@ with sync_playwright() as p:
     # the whole conversation is kept for admins (migration 0050): both turns, the look-ups as sent, the raw report
     tr = json.loads(sql("select trace::text from consultant_traces"))
     t1, t2 = tr['turns']
-    assert tr['fn_version'] == 3 and tr['end']['ok'] and tr['opening'].startswith("Write this week's report"), tr.get('end')
+    assert tr['fn_version'] == 4 and tr['end']['ok'] and tr['opening'].startswith("Write this week's report"), tr.get('end')
     assert [b['type'] for b in t1['content']] == ['text', 'tool_use', 'tool_use', 'tool_use'] and t1['stop_reason'] == 'tool_use'
     assert [r['name'] for r in t1['results']] == ['overview', 'routes', 'fleet'] and all(r['content'] and r['chars'] > 0 for r in t1['results'])
     assert t1['attempts'][0]['status'] == 200 and t1['usage']['cache_creation_input_tokens'] == 2600
@@ -807,6 +807,10 @@ other_pt = as_user(PLAYER, f"select public.price_test('{o_al}', '{o_rt}')")
 assert other_pt.startswith('ERROR') and 'Not your airline' in other_pt, f"another airline's price test: {other_pt[:120]}"
 start_pt = as_user(PLAYER, f"select public.start_price_test('{o_al}', '{o_rt}')")
 assert start_pt.startswith('ERROR') and 'not your airline' in start_pt, f"starting another airline's price test: {start_pt[:120]}"
+reg_n = as_user(PLAYER, "select count(*) from player_actions")   # 0065: the register is read by players, never written
+as_user(PLAYER, "update player_actions set consultant = false, why_not = 'x' where fn = 'borrow'")
+assert int(reg_n) >= 42 and sql("select consultant::text from player_actions where fn = 'borrow'") == 'true', f"the register: {reg_n} rows read, or a player wrote it"
+assert sql("select count(*) from game.register_gaps()") == '0', "a player's function has no row in the register"
 own_start = as_user(PLAYER, f"select public.start_price_test('{p_al}', '{p_rt}')")   # 0064: autopilot starts it, never a player
 assert own_start.startswith('ERROR') and 'by itself' in own_start, f"a player starting the own price research: {own_start[:120]}"
 write_pt = as_user(PLAYER, f"insert into price_tests (world_id, airline_id, route_id, a, b, start_week, end_week) select world_id, airline_id, id, least(origin, dest), greatest(origin, dest), 1, 2 from routes where id = '{p_rt}'")
