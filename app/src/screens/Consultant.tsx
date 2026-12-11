@@ -4,10 +4,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { askConsultant, call, rows, supabase } from '../lib/api';
-import { useFleet, useGame, useInvalidate, useMaintPlans, useOpStyles, usePosOptions, useRoutes } from '../lib/data';
-import { STRAT_SHORT } from '../lib/insights';
+import { useFleet, useGame, useInvalidate, useRoutes } from '../lib/data';
 import { inr, pct, weekOf } from '../lib/format';
-import type { StrategyKey } from '../lib/types';
 import { useAction, useToast } from '../components/toast';
 import { Badge, Button, Empty, Loading, PageHeader, Sheet } from '../components/ui';
 
@@ -16,7 +14,12 @@ export interface ConsultantStatus {
   on?: boolean; fee_share?: number; fee_min_inr?: number;   // the world's rule (0032)
 }
 type Tag = 'Certain' | 'Likely' | 'Guessing';
-export interface ConsultantAction { title: string; fn: string; args: Record<string, string | number>; why: string; effect: string; risk: string; tag: Tag }
+export interface ConsultantAction { title: string; fn: string; args: Record<string, string | number | boolean | number[]>; why: string; effect: string; risk: string; tag: Tag }
+/** One thing a player can do, from the game's register (migration 0065): the sentence to show and how its fields map to the function. */
+interface ActionField { name: string; arg: string; type: string; optional?: boolean; values?: [string | number, string][] }
+interface PlayerAction { fn: string; title: string; say: string | null; fields: ActionField[] }
+const usePlayerActions = () =>
+  useQuery({ queryKey: ['action-list'], queryFn: () => call<PlayerAction[]>('action_list', { p_consultant: true }), staleTime: Infinity });
 export interface ConsultantReport {
   id: string; game_day: number; created_at: string; status: 'working' | 'done' | 'failed'; fee_inr: number; model: string | null;
   tokens_in: number; tokens_cached: number; tokens_out: number; cost_usd: number; error: string | null;
@@ -154,45 +157,27 @@ function ActionRow({ a, reportId, n }: { a: ConsultantAction; reportId: string; 
   const { airline } = useGame();
   const routes = useRoutes();
   const fleet = useFleet();
-  const plans = useMaintPlans();
-  const styles = useOpStyles();
-  const pos = usePosOptions();
+  const reg = usePlayerActions().data?.find((x) => x.fn === a.fn);
   const { run, busy } = useAction();
   const key = `${reportId}:${n}`;
   const [done, setDone] = useState(() => doneSet().has(key));
   const [sure, setSure] = useState(false);
-  const route = routes.data?.routes.find((x) => x.id === a.args.route_id);
-  const reg = fleet.data?.find((x) => x.id === a.args.aircraft_id)?.reg;
-  const rname = route ? `${route.origin}–${route.dest}` : 'a route you no longer fly';
-  const v = a.args;
-  const what: Record<string, string> = {
-    set_strategy: `Sell ${rname} as ${STRAT_SHORT[v.strategy as StrategyKey] ?? v.strategy}`,
-    set_rotation: `Fly ${reg ?? 'an aircraft'} ${v.round_trips_a_week} round trips a week on ${rname}`,
-    open_route: `Open ${v.from}–${v.to}`,
-    close_route: `Close ${rname} (tickets sold are refunded, with compensation for flights soon)`,
-    set_sell_where: `Sell ${rname}: ${pos.data?.find((x) => x.key === v.where)?.name ?? v.where}`,
-    return_aircraft: `Return ${reg ?? 'an aircraft'}`,
-    set_hedge: `Hedge ${pct(Number(v.share))} of fuel`,
-    set_usd_hedge: `Hedge ${pct(Number(v.share))} of dollars`,
-    set_maint_plan: `Maintenance: ${plans.data?.find((x) => x.key === v.plan)?.name ?? v.plan}`,
-    set_op_style: `Operating style: ${styles.data?.find((x) => x.key === v.style)?.name ?? v.style}`,
-    set_marketing: `Marketing ${inr(Number(v.inr_day))} a day`,
-    borrow: `Borrow ${inr(Number(v.amount_inr))}`,
-    repay: `Repay ${inr(Number(v.amount_inr))}`,
+  // a field's value in plain words: a route by its airports, an aircraft by its registration, a choice by its name
+  const show = (f: ActionField): string => {
+    const v = a.args[f.name];
+    if (v === undefined || v === null) return 'as it is';
+    if (f.type === 'route') { const r = routes.data?.routes.find((x) => x.id === v); return r ? `${r.origin}–${r.dest}` : 'a route you no longer fly'; }
+    if (f.type === 'aircraft') return fleet.data?.find((x) => x.id === v)?.reg ?? 'an aircraft';
+    if (f.type === 'enum') return String(f.values?.find((o) => String(o[0]) === String(v))?.[1] ?? v);
+    if (f.type === 'inr') return inr(Number(v));
+    if (f.type === 'bool') return v ? 'on' : 'off';
+    if (f.type === 'weeks') return (v as number[]).join(', ');
+    return String(v);
   };
-  const args: Record<string, Record<string, unknown>> = {
-    set_strategy: { p_route: v.route_id, p_strategy: v.strategy },
-    set_rotation: { p_aircraft: v.aircraft_id, p_route: v.route_id, p_weekly_trips: v.round_trips_a_week },
-    open_route: { p_origin: v.from, p_dest: v.to },
-    close_route: { p_route: v.route_id },
-    set_sell_where: { p_route: v.route_id, p_where: v.where },
-    return_aircraft: { p_aircraft: v.aircraft_id },
-    set_hedge: { p_share: v.share }, set_usd_hedge: { p_share: v.share },
-    set_maint_plan: { p_plan: v.plan }, set_op_style: { p_style: v.style },
-    set_marketing: { p_inr_day: v.inr_day }, borrow: { p_amount: v.amount_inr }, repay: { p_amount: v.amount_inr },
-  };
+  const what = reg?.say ? reg.say.replace(/\{(\w+)\}/g, (_, k: string) => { const f = reg.fields.find((x) => x.name === k); return f ? show(f) : ''; }) : a.title;
+  const params = Object.fromEntries((reg?.fields ?? []).filter((f) => a.args[f.name] !== undefined && a.args[f.name] !== null).map((f) => [f.arg, a.args[f.name]]));
   async function doIt() {
-    const r = await run(key, () => call(a.fn, { p_airline: airline.id, ...args[a.fn] }), `Done: ${what[a.fn]}`);
+    const r = await run(key, () => call(a.fn, { p_airline: airline.id, ...params }), `Done: ${what}`);
     if (r !== undefined) {
       const s = doneSet(); s.add(key);
       try { localStorage.setItem(DONE_KEY, JSON.stringify([...s].slice(-60))); } catch { /* private mode */ }
@@ -206,11 +191,11 @@ function ActionRow({ a, reportId, n }: { a: ConsultantAction; reportId: string; 
       <div className="small"><span className="muted">Should change:</span> {a.effect}</div>
       <div className="small"><span className="muted">Could go wrong:</span> {a.risk}</div>
       {done ? <div className="small good">Done</div>
-        : <div><Button size="sm" kind="secondary" onClick={() => setSure(true)}>Do it</Button></div>}
+        : reg && <div><Button size="sm" kind="secondary" onClick={() => setSure(true)}>Do it</Button></div>}
       {sure && (
         <Sheet title="Do this?" onClose={() => setSure(false)}>
           <div className="stack">
-            <p><strong>{what[a.fn]}</strong></p>
+            <p><strong>{what}</strong></p>
             <p className="small muted">It runs exactly as if you made the change on its own screen, and you can change it back there.</p>
             <Button block busy={busy === key} onClick={doIt}>Do it</Button>
           </div>

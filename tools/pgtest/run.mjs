@@ -54,6 +54,7 @@ import { checks47 } from './checks_47.mjs';
 import { checks48 } from './checks_48.mjs';
 import { checks49 } from './checks_49.mjs';
 import { checks50 } from './checks_50.mjs';
+import { checks51 } from './checks_51.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
@@ -242,5 +243,6 @@ await checks47(t);   // 0061, the CEO's chair: flight weeks, the picture and the
 await checks48(t);   // 0062, a fresh Test World
 await checks49(t);   // 0063, the price test
 await checks50(t);   // 0064, autopilot's learning switched on
+await checks51(t);   // 0065, the register of what a player can do, read by the consultant
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

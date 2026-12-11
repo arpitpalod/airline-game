@@ -35,7 +35,7 @@ export async function checks35(t) {
   ok('route weeks count the overbooked apart from travellers on cut flights', Array.isArray(rw) && rw.every((x) => 'on_cancelled_flights' in x && 'denied_boarding' in x));
   ok('and ASK and RPK by quarter', (ov.quarters ?? []).some((x) => x.quarter === 2 && x.ask > 0 && x.rpk > 0));
   const pb = (await q(`select version, body from public.consultant_playbook where active order by version desc limit 1`))[0];
-  ok('playbook version 3 names the measures and the delay rules', pb.version === 3 && pb.body.includes('## 8. The airline measures') && pb.body.includes('## 9. Delays and brand'),
+  ok('the playbook names the measures and the delay rules (version 3; rewritten as version 4 by 0065)', pb.version >= 3 && pb.body.includes('The airline measures') && pb.body.includes('Delays and brand'),
     `version ${pb.version}`);
   await q(`delete from public.consultant_reports where id = $1`, [rep]);
 }
