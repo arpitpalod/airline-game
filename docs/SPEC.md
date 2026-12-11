@@ -1865,6 +1865,32 @@ The closing list's fourth merge, first half (section 23, 4a). The list is sectio
 
 **Checks.** `checks_53` (what is gone; the forecast by itself; a new route's way; who reads What works where; the register; the playbook). Older checks that used the dropped functions now set the airline's way (`set_rm_network`), or write the row themselves where they test the engine reading a route's or a week's own setting (`checks_9`, `10`, `15`, `37`, `38`, `39`, `40`, `42`, `47`, `51`, `20`); the week sheet's and the alerts' own checks went with them. `season.mjs`: a simulated player sets its way for the whole airline.
 
+### 14.56 The result of a forecast set by hand (migration 0068, 11 Dec 2026)
+
+The closing list's fourth merge, second part (section 23, 4b, its first half; section 21: "the result of each hand setting in the feed once its week has flown"). **No game rule changes:** the engine only writes down what happened; nothing here is read back by it.
+
+**The rule.** When a flight week flies with a forecast set by hand on it (`set_forecast`), three figures are counted for that city pair and week, each as a multiple of the market's expected travellers:
+
+| Figure | What is counted |
+|---|---|
+| What came | The travellers who came that week, by type: expected × hidden demand × the week's swing. The same count autopilot itself learns from (`game.rm_learn`) |
+| Autopilot's forecast | Its own forecast as the week flew (`pg_temp._r2.fcm`; 1 where it knows every market) |
+| The player's forecast | Autopilot's forecast × the hand setting (1 + pct/100): what the engine priced with |
+
+`public.forecast_calls` (one row per route and flight week; read by its airline only) keeps `pct`, `came_pct` (what came against autopilot's forecast, in percent), `closer` (the player's forecast was nearer to what came than autopilot's, on a ratio scale) and the flight week's score as scored (`earned`, `could`, `c_fc`). Written by `game.rm_calls`, the step after `game.rm_score` in `game.rm_sell`. A week handed back to autopilot before it flies has no row.
+
+**The feed.** One private line to the airline (news kind `call`, badge "Your forecast"): "Mumbai – Delhi, week 30: you forecast 30% more travellers than autopilot; 14% more came than it expected. Your forecast was closer. The week earned 92 in every 100 it could." No money sign in it (a world's money may not be rupees). Nothing compares the player with autopilot in one total (the owner, 3 Dec): each line is one week.
+
+**The chair.** `chair_weeks` gives `calls` (how many of the route's own forecasts have flown, how many were closer); the forecast card says "Your forecasts here so far: 2 of 3 closer than autopilot's" once one has flown.
+
+**The consultant** (principle 14). The look-up `selling` gives each route's `own_forecasts_flown` (`n`, `closer_than_autopilot`); playbook version 7 (section 13) says what to make of it: most not closer, hand the weeks ahead back; fewer than three prove nothing.
+
+**Seen while checking it.** Autopilot's forecast for one flight week is often far from what comes. Over eight runs of the check (23 flown weeks; a new route against one rival), in 20 weeks what came was between 57% fewer and 194% more than autopilot expected, typically 30 to 50% off either way; in one run a new route's first three weeks brought 4 to 13 times what it expected (by the sizes of 0057 about one run in a few thousand; seen once, not again in six more runs, so its parts were never recorded). That is 0057's rule as shipped (`ap_fc_week_sd` 0.5 and `ap_prior_sd` 0.6 on a log scale, cut at e^±3), not this merge's. It costs little money where seats are plentiful, which is why a route's health figure stays low beside it. Because the forecast for a week stays fixed while its bookings come in, a player who reads the booking picture can beat it: the room principle 10 asks for. Whether errors of that size are wanted is the owner's to say (put to him with this merge). In this merge's app test one of 374 flown flight weeks (a computer-run airline's) earned 25% of what it could; the test's floor of 30% on a single week moved to all weeks together (above 60%; 83% in the run that passed).
+
+**Principles.** 9: one line in the feed, one line on the card. 11: no button. 12: nothing is learned for good. 13: the rule is above. 14: the consultant reads the same count.
+
+**Checks.** `checks_54` (a row for every flown week set by hand and none for a week handed back; `closer` against the row's own figures; with the market fully known and no swing, exactly as many come as autopilot expects and any hand forecast is the further one; the feed line; who reads the table; the chair's and the consultant's counts).
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -2290,7 +2316,8 @@ The owner, 11 Dec (10:31 IST): "Let's take rm and cco to closure please. I won't
 | 2 | The register and the consultant (14.53) | Principle 14 | Built: his merge |
 | 3 | Autopilot on a route: health (the three knowledge causes over the last four flown weeks; green under 3 lost in 100, orange 3 to 10, red over 10: his yes of 11 Dec), what it is doing, what not knowing costs a week, a study as the paid way to know sooner; every route in a list, least known first | His asks of 9 Dec in place of the price test's button | Built (14.54): his merge |
 | 4a | The old selling screens go (the list of section 21: the week sheet, Compare the ways, the route's own overbooking, Saver closing and way of selling, the Seats on sale graph, What works where, the practice flight, How it compares) and their functions with them. One rule changes: a new route sells the airline's way from its first day | Stage 3 of section 21, the removals | Built (14.55): his merge |
-| 4b | Connections become the chair's second card with its money shown first (the engine must first sell connections forward: today's previews do not); the result of a forecast set by hand comes in the feed once its weeks have flown | Stage 3 of section 21, the rest | His merge |
+| 4b | The result of a forecast set by hand comes in the feed once its week has flown | Stage 3 of section 21 | Built (14.56): his merge |
+| 4c | Connections become the chair's second card with its money shown first (the engine must first sell connections forward: today's previews do not) | Stage 3 of section 21, the rest | His merge |
 | 5 | Rule B, the answer to a rival, measured in a practice season: does a computer-run airline leave, does it pay inside a season | Section 21's last open rule | He sees the figures and says build or drop |
 | 6 | Every route on one page (ASK, RASK, load, health, RASK still to gain), sorted and filtered; several ticked take one forecast with one quote | Stage 4 | His merge |
 | 7 | Real seasons for India's home markets from the DGCA's monthly city-pair counts (reachable from a Claude session: a public copy of its monthly reports on GitHub), each market's own year in place of one for the country | His "most important" of 10 Dec; needed before 8, or a seasonal schedule has nothing to answer | His merge |

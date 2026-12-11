@@ -115,7 +115,9 @@ export interface ChairData { weeks: number; week_from: number | null; week_to: n
  *  (public.chair_picture) and the forecast lever's money both ways (public.lever_quote). */
 export interface ChairWeek { week: number; n: number; seats: number; sold: number; fare: number | null; usual: number | null; pct: number | null;
   kind: 'sold_out_early' | 'ahead' | 'behind' | null }
-export interface ChairWeeks { week_now: number; pricing: 'list' | 'autopilot'; usual: { n: number; share: number }[]; weeks: ChairWeek[] }
+/** `calls` (0068): the airline's own forecasts on this route that have flown, and how many were nearer to what came than autopilot's. */
+export interface ChairWeeks { week_now: number; pricing: 'list' | 'autopilot'; usual: { n: number; share: number }[]; weeks: ChairWeek[];
+  calls?: { n: number; closer: number } }
 export interface ChairPoint { n: number; share: number | null; fare: number | null }
 export interface LeverQuote { weeks: number[]; pct: number; seats: number; ask: number;
   as_expected: { hold: number; set: number }; as_set: { hold: number; set: number } }

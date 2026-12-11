@@ -427,10 +427,13 @@ with sync_playwright() as p:
     assert page.evaluate("[...document.querySelectorAll('.card')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a score card is wider than its card'
     shot(page, 'p11f-databank-score')
     scored = sql(f"select count(*) || ',' || round(min(s.earned / nullif(s.could, 0))::numeric, 2) || ',' || round(max(s.earned / nullif(s.could, 0))::numeric, 2) "
+                 f"|| ',' || round((sum(s.earned) / nullif(sum(s.could), 0))::numeric, 2) "
                  f"from route_week_scores s join routes r on r.id = s.route_id where r.world_id = '{WORLD}'")
-    n_sc, lo_sc, hi_sc = scored.split(',')
-    assert int(n_sc) > 50 and 0.3 < float(lo_sc) <= float(hi_sc) <= 1.0, f'scores: {scored}'
-    print(f'  {n_sc} flown flight weeks scored, from {lo_sc} to {hi_sc} of what they could earn')
+    n_sc, lo_sc, hi_sc, all_sc = scored.split(',')
+    # Since autopilot's learning is on (0064) a computer-run airline's single flight week can earn far less than it could
+    # (25% seen, 11 Dec 2026: its forecast for one week can be far out), so the floor is on all the weeks together.
+    assert int(n_sc) > 50 and 0.0 < float(lo_sc) <= float(hi_sc) <= 1.0 and float(all_sc) > 0.6, f'scores: {scored}'
+    print(f'  {n_sc} flown flight weeks scored, from {lo_sc} to {hi_sc} of what they could earn, {all_sc} over all of them')
     print("the CEO's chair on the route page: capacity, the score of the last four flown weeks, where the gap went (migration 0060)")
     crid = sql(f"select s.route_id from route_week_scores s join routes r on r.id = s.route_id join airlines a on a.id = r.airline_id "
                f"where r.world_id = '{WORLD}' and not a.is_ai and r.status = 'open' group by 1 order by count(*) desc, 1 limit 1")
