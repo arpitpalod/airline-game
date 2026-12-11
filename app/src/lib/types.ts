@@ -121,6 +121,15 @@ export interface LeverQuote { weeks: number[]; pct: number; seats: number; ask: 
   as_expected: { hold: number; set: number }; as_set: { hold: number; set: number } }
 /** 0063: a route's price test (public.price_test). open: one can be started (its cost, and what the price guesses cost a week
  *  now); running; known: tested; list, knows, early, closed: nothing to show. */
+/** 0066: autopilot on a route. `lost`: rupees in every 100 the last four flown flight weeks lost through not knowing the
+ *  market (forecast, price estimate, rivals seen late); `band` from the game's two cut-offs; what it is doing there. */
+export interface AutopilotRoute {
+  route_id: string; origin: string; dest: string; flown: number; started: 'none' | 'quick' | 'full'; weeks: number;
+  lost: number | null; lost_week: number | null; by: { forecast: number; price: number; rivals: number } | null;
+  band: 'green' | 'orange' | 'red' | null; fares: 'early' | 'soon' | 'running' | 'done' | null;
+  fares_done: number | null; fares_weeks: number | null; fares_in: number | null; trend: [number, number][];
+}
+export interface Autopilot { learns: boolean; pricing: 'list' | 'autopilot'; green: number; red: number; routes: AutopilotRoute[] }
 export interface PriceTest { state: 'open' | 'running' | 'known' | 'list' | 'knows' | 'early' | 'closed'; pct: number; weeks: number; near_weeks: number;
   start_week: number | null; end_week: number | null; done: number | null; cost: number | null; lost_week: number | null; ask_week: number | null }
 export interface WeekPlan { route_id: string; week: number; policy: StrategyKey | null; overbook: Overbook | null; saver_days: number | null;

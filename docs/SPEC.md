@@ -1802,6 +1802,35 @@ Known: the per-route way of selling, the route's overbooking and Saver closing a
 Checks: `checks_51.mjs` (19: no gaps, and a new function without a row is named; every row a real function, every field a real parameter, every required parameter of an offered action a field; one meaning per field name; values and choices written in and following the game; who reads and writes; the playbook; a report starting with the offered actions; the three look-ups on a flown route; no airline's name in anything sent; an offered action run from its row). The app test runs the real edge function against the stand-in for Claude and does an action from the register.
 
 
+### 14.54 Autopilot on a route, with its health (migration 0066, 11 Dec 2026)
+
+The closing list's third merge (section 23): the owner's asks of 9 Dec in place of the price test's button. Read only; nothing in the engine changes.
+
+**The rule behind every figure** (principle 13).
+
+| On screen | What it is |
+|---|---|
+| The big figure, "₹4.2 lost in every ₹100" | Over the airline's last four flown flight weeks, the money this route lost to the forecast, the price estimate and rivals' fares seen late (`route_week_scores.c_fc`, `c_ps`, `c_rv`), out of what those weeks could have earned with the market fully known (`could`). Fewer than four flown weeks: those there are. None: no figure |
+| The word, the shape and the colour | Green, a full disc, "Knows it well": under 3 (`health_green`). Orange, a half disc, "Getting there": 3 to 10 (`health_red`). Red, a ring, "Learning": over 10. The owner's "yes okay" of 11 Dec; both are game values |
+| "… a week" | The same loss as money, per flown week |
+| The bar | The three bands from 0 to 20, with a mark at the figure |
+| The small chart | The same figure for each of the last 26 flown weeks, each week taken with the three before it on that route |
+| "Counting travellers · 8 flight weeks flown · started from your full study" | `game.route_knowledge.flown` and `prior_src` (a rough guess, a quick study or a full study: 14.47) |
+| "Trying out fares · …" | 14.52's research: starts after n more flown weeks; starts next week; week n of 4; then "Fares tried out" |
+
+It shows only where autopilot learns in the world and the airline's fares are autopilot's (nothing on the price list: the quick wins card speaks there).
+
+**Server.** `public.autopilot(airline, route)`: one route, or every open route with the most money lost a week first (routes not yet flown last). Own airline, the server or a game admin. `health_green` 3, `health_red` 10.
+
+**App.** `components/Autopilot.tsx`. On the route page the card stands where the price test's card stood (its line about trying out fares is inside it). On the Network screen a card lists the routes that are red or orange, least known first: the band's word, which of the three causes leads, the weeks flown, the money a week; a tap opens the route; "n more routes known well" under them.
+
+**What was drawn on 10 Dec and is not built, and why.** "Its first Diwali here" and "new rival since week 27" as reasons: the engine has no such rule today (a festival or a new rival does not change what autopilot knows), so showing them would be a drawing without logic (principle 13). They come with markets that move (section 23, item 8). "Pay to find the right fare sooner": autopilot now tries out fares on every route by itself (14.52), so there is nothing to bring forward; the paid way to know a market sooner is the route study, whose card is already on the route page, and what a study changes now shows here ("started from your full study", and the figure).
+
+**Principles.** 9: a headline and a line, no explaining text. 11: no button. 12: the figure is always of the last four flown weeks and never "finished" (but a pair whose fares were tried out stays known for the season: item 8). 14: it reads and changes nothing, so the register needs no row; the consultant's `selling` look-up carries each route's figure, band, money a week and what its forecast started from, and playbook version 5 says how to read them (red in a route's first two months is the price of learning; red after three months is a problem; a route that started from a rough guess argues for a study before the next route opens).
+
+Checks: `checks_52.mjs` (13: the figure against the score's own rows; the bands and that they follow the game values; the small chart ending at today's figure; what it is doing; a route not yet flown; one route; nothing on the price list or where autopilot knows every market; who may read; the consultant's look-up and playbook). The app test reads the card against the server's figure, checks it has no button and fits a phone, and opens the list.
+
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -2225,7 +2254,7 @@ The owner, 11 Dec (10:31 IST): "Let's take rm and cco to closure please. I won't
 |---|---|---|---|
 | 1 | Autopilot's learning on (14.52) | The switch | Built: his merge |
 | 2 | The register and the consultant (14.53) | Principle 14 | Built: his merge |
-| 3 | Autopilot on a route: health (the three knowledge causes over the last four flown weeks; green under 3 lost in 100, orange 3 to 10, red over 10: his yes of 11 Dec), what it is doing, what not knowing costs a week, a study as the paid way to know sooner; every route in a list, least known first | His asks of 9 Dec in place of the price test's button | His merge |
+| 3 | Autopilot on a route: health (the three knowledge causes over the last four flown weeks; green under 3 lost in 100, orange 3 to 10, red over 10: his yes of 11 Dec), what it is doing, what not knowing costs a week, a study as the paid way to know sooner; every route in a list, least known first | His asks of 9 Dec in place of the price test's button | Built (14.54): his merge |
 | 4 | The old selling screens go (the list of section 21: the week sheet, Compare the ways, the route's own overbooking, Saver closing and way of selling, the Seats on sale graph, What works where, the practice flight, How it compares) and their functions with them; connections become the chair's second card with its money shown first; the result of a forecast set by hand comes in the feed once its weeks have flown | Stage 3 of section 21 | His merge |
 | 5 | Rule B, the answer to a rival, measured in a practice season: does a computer-run airline leave, does it pay inside a season | Section 21's last open rule | He sees the figures and says build or drop |
 | 6 | Every route on one page (ASK, RASK, load, health, RASK still to gain), sorted and filtered; several ticked take one forecast with one quote | Stage 4 | His merge |

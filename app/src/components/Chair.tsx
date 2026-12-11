@@ -6,6 +6,7 @@ import { call } from '../lib/api';
 import { useChair, useChairPicture, useChairWeeks, useGame, usePriceTest } from '../lib/data';
 import { calDate, inr, num, pct, plural, unit, weekStart } from '../lib/format';
 import type { ChairWeek, LeverQuote, Route } from '../lib/types';
+import { AutopilotCard } from './Autopilot';
 import { CurveChart } from './Rm';
 import { useAction } from './toast';
 import { Bar, Button, Kpi, Loading, Stepper } from './ui';
@@ -87,34 +88,9 @@ export function ChairCeo({ route }: { route: Route }) {
         </div>
       )}
 
-      {route.status === 'open' && <PriceTestCard route={route} />}
+      {route.status === 'open' && <AutopilotCard route={route} />}
       {route.status === 'open' && <ChairWeeksCards route={route} />}
     </>
-  );
-}
-
-/** Autopilot's price research on a route (spec 14.51, 14.52): fares a little above and below its own on alternate days for
- *  a few weeks, after which it knows what this market pays. Autopilot starts it by itself on every route (0064): the card
- *  says what it is doing, and has no button. */
-function PriceTestCard({ route }: { route: Route }) {
-  const t = usePriceTest(route.id).data;
-  if (!t || (t.state !== 'running' && t.state !== 'known')) return null;
-  if (t.state === 'known') {
-    return (
-      <div className="card stack" data-chair="ptest" data-ptest="known">
-        <h2>Fares tried out</h2>
-        <p className="small">Autopilot knows better what this market pays</p>
-      </div>
-    );
-  }
-  const done = t.done ?? 0;
-  return (
-    <div className="card stack" data-chair="ptest" data-ptest="running">
-      <div className="card-title" style={{ marginBottom: 0 }}><h2>Trying out fares</h2>
-        <span className="small muted">{done === 0 ? 'starts next week' : `week ${Math.min(done + 1, t.weeks)} of ${t.weeks}`}</span></div>
-      <p className="small">Autopilot sells {t.pct}% dearer one day, {t.pct}% cheaper the next</p>
-      <Bar value={done / t.weeks} />
-    </div>
   );
 }
 
