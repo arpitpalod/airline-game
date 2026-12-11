@@ -256,6 +256,12 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
 .bar { height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; }
 .bar > div { height: 100%; background: var(--accent); border-radius: 4px; }
 .bar.warn > div { background: #E8891C; }
+/* a difference either side of a centre line (0069): right and green for more, left and red for less; the figure beside it carries the sign */
+.dbar { position: relative; height: 8px; border-radius: 4px; background: var(--bg); margin-top: 6px; }
+.dbar::before { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--line-strong); }
+.dbar > i { position: absolute; top: 0; bottom: 0; border-radius: 4px; min-width: 2px; }
+.dbar > i.up { left: 50%; background: var(--good-ink); }
+.dbar > i.down { right: 50%; background: var(--bad-ink); }
 .divider { height: 1px; background: var(--line); margin: 4px 0; }
 .empty { text-align: center; padding: 28px 16px; color: var(--muted); }
 .empty h3 { color: var(--ink); margin-bottom: 4px; }

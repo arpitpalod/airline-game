@@ -3,10 +3,11 @@
 // and a line, nothing to read up on (principle 9). Then the price test (0063), the flight weeks, their picture and the call.
 import { useEffect, useMemo, useState } from 'react';
 import { call } from '../lib/api';
-import { useChair, useChairPicture, useChairWeeks, useGame, usePriceTest } from '../lib/data';
+import { useChair, useChairPicture, useChairWeeks, useConnOptions, useGame, useNetPlans, usePriceTest, useRoutes } from '../lib/data';
 import { calDate, inr, num, pct, plural, unit, weekStart } from '../lib/format';
-import type { ChairWeek, LeverQuote, Route } from '../lib/types';
+import type { ChairWeek, ConnOption, ConnQuote, LeverQuote, Route } from '../lib/types';
 import { AutopilotCard } from './Autopilot';
+import { Choices } from './Choices';
 import { CurveChart } from './Rm';
 import { useAction } from './toast';
 import { Bar, Button, Kpi, Loading, Stepper } from './ui';
@@ -56,6 +57,8 @@ export function ChairCeo({ route }: { route: Route }) {
         {flown && cap.more_seats > 0 && <p className="small" data-chair-more>Up to {inr(cap.more_seats)} more with seats to spare</p>}
       </div>
 
+      {route.status === 'open' && <ConnectionsCard route={route} />}
+
       {flown && share != null && (
         <div className="card stack" data-chair="score">
           <div className="card-title" style={{ marginBottom: 0 }}><h2>Score</h2><span className="small muted">{span}</span></div>
@@ -91,6 +94,86 @@ export function ChairCeo({ route }: { route: Route }) {
       {route.status === 'open' && <AutopilotCard route={route} />}
       {route.status === 'open' && <ChairWeeksCards route={route} />}
     </>
+  );
+}
+
+/** Who gets the seat? (migration 0069, spec 14.57): the chair's second card. A route's connections as four named
+ *  settings. Where another of the airline's routes through one of its two airports sells connections, the engine works
+ *  out, when asked, what each setting brings over the next four flight weeks, and a setting is chosen only from those
+ *  figures (principle 10). The rule behind each bar: that setting's ticket money on this route and on the airline's
+ *  other routes together, less the same for the setting in force. */
+export function ConnectionsCard({ route }: { route: Route }) {
+  const { airline } = useGame();
+  const net = useRoutes();
+  const plans = useNetPlans();
+  const opts = useConnOptions();
+  const { run, busy } = useAction();
+  const [pick, setPick] = useState<string | null>(null);
+  const [quote, setQuote] = useState<{ data?: ConnQuote; error?: string; busy?: boolean } | null>(null);
+  const plan = plans.data?.[route.id];
+  if (!plan || !opts.data) return null;
+  const ends = [route.origin, route.dest], through = ends.join(' or ');
+  const partners = (net.data?.routes ?? []).filter((r) => r.id !== route.id && r.status === 'open' && (ends.includes(r.origin) || ends.includes(r.dest)));
+  const partnersOn = partners.filter((r) => plans.data?.[r.id]?.network);
+  const now = opts.data.find((o) => o.network === plan.network && (!o.network || (o.conn_pct === plan.conn_pct && o.conn_share === plan.conn_share)))?.key;
+  const qd = quote?.data && !quote.data.none ? quote.data : null;
+  const rowOf = (k?: string | null) => qd?.options?.find((x) => x.key === k);
+  const base = rowOf(now) ?? rowOf('nonstop');
+  const baseName = opts.data.find((o) => o.key === base?.key)?.name;
+  const span = Math.max(1, ...(qd?.options ?? []).map((x) => Math.abs(x.total - (base?.total ?? 0))));
+  const chosen = opts.data.find((o) => o.key === pick && o.key !== now), row = rowOf(chosen?.key);
+  // every setting sells the four weeks alike (no connecting traveller to win or lose): one line says so, no bars
+  const flat = !!qd?.options?.length && qd.options.every((x) => x.total === qd.options![0].total && x.connecting === qd.options![0].connecting);
+  // nothing to work out while no partner sells connections, or no connection over the route is short enough
+  const idle = partnersOn.length === 0 || !!quote?.data?.none;
+  const ask = async () => {
+    setQuote({ busy: true });
+    try { setQuote({ data: await call<ConnQuote>('connection_quote', { p_airline: airline.id, p_route: route.id }) }); }
+    catch (e) { setQuote({ error: (e as Error).message }); }
+  };
+  const choose = (o: ConnOption) => run('conn', () => call('set_network', { p_airline: airline.id, p_route: route.id, p_on: o.network,
+    p_pct: o.conn_pct ?? plan.conn_pct, p_share: o.conn_share ?? plan.conn_share }), `${o.name}, from next week's selling`).then(() => { setPick(null); setQuote(null); });
+  return (
+    <div className="card stack" data-chair="connections">
+      <div className="card-title" style={{ marginBottom: 0 }}><h2>Who gets the seat?</h2><span className="small muted">connections through {through}</span></div>
+      {partners.length === 0 ? <p className="small muted" style={{ margin: 0 }} data-conn-none>Needs another of your routes through {through}</p> : (
+        <>
+          <Choices label="Connections" now={now} pick={pick ?? now} onPick={setPick} items={opts.data.map((o) => {
+            const r = rowOf(o.key), diff = r && base ? r.total - base.total : null;
+            return { key: o.key, name: o.name, blurb: (
+              <>{o.line}{r && diff != null && !flat && o.key !== base?.key && (
+                <>
+                  <div className="dbar" aria-hidden><i className={diff >= 0 ? 'up' : 'down'} style={{ width: `${(50 * Math.abs(diff)) / span}%` }} /></div>
+                  <div className={`small ${diff > 0 ? 'good' : diff < 0 ? 'bad-ink' : 'muted'}`} data-conn-diff={o.key}>{signed(diff, inr)} · {num(r.connecting)} connecting</div>
+                </>
+              )}</>
+            ) };
+          })} />
+          {quote?.busy && <Loading h={48} />}
+          {quote?.error && <p className="small bad-ink">{quote.error}</p>}
+          {qd?.weeks && <p className="tiny muted" data-conn-rule>Weeks {qd.weeks[0]} to {qd.weeks[1]} · against {baseName} · travellers as autopilot expects</p>}
+          {flat && <p className="small muted" style={{ margin: 0 }} data-conn-flat>No setting changes what these weeks earn</p>}
+          {row && base && chosen && !flat && (
+            <>
+              <div className="grid2" data-conn-quote>
+                <Kpi label="This route" value={signed(row.route - base.route, inr)} tone={row.route > base.route ? 'good' : row.route < base.route ? 'bad' : undefined}
+                  note={qd?.ask ? `RASK ${signed((row.route - base.route) / qd.ask, (v) => unit(v, 2))}` : undefined} />
+                <Kpi label="Your other routes" value={signed(row.others - base.others, inr)} tone={row.others > base.others ? 'good' : row.others < base.others ? 'bad' : undefined} />
+              </div>
+              <p className="small" style={{ margin: 0 }} data-conn-away>Turned away here: {num(row.turned_away)} · {num(base.turned_away)} on {baseName}</p>
+            </>
+          )}
+          {idle && <p className="small muted" style={{ margin: 0 }} data-conn-idle>{partnersOn.length === 0
+            ? `Brings nothing until another route through ${through} sells connections too`
+            : quote?.data?.wait ? 'Nothing flies here in the next four weeks' : 'No connection over this route is short enough to sell'}</p>}
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {idle || qd ? <Button busy={busy === 'conn'} disabled={!chosen} onClick={() => chosen && choose(chosen)}>{chosen ? `Choose ${chosen.name}` : 'Choose a setting'}</Button>
+              : <Button busy={!!quote?.busy} onClick={ask}>See what each brings</Button>}
+          </div>
+          <p className="tiny muted">Acts from next week</p>
+        </>
+      )}
+    </div>
   );
 }
 

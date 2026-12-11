@@ -1891,6 +1891,60 @@ The closing list's fourth merge, second part (section 23, 4b, its first half; se
 
 **Checks.** `checks_54` (a row for every flown week set by hand and none for a week handed back; `closer` against the row's own figures; with the market fully known and no swing, exactly as many come as autopilot expects and any hand forecast is the further one; the feed line; who reads the table; the chair's and the consultant's counts).
 
+### 14.57 Who gets the seat? Connections as the chair's second card (migration 0069, 12 Dec 2026)
+
+The closing list's 4c (section 23; section 21's card "Who gets the seat?"). **No game rule changes:** the engine, `set_network` and what a setting does are as they were; the 200-day fingerprint is unchanged.
+
+**The settings** (`public.conn_options`, G, read by everyone). A route's connections were two switches with five values each and no money shown (the Network selling card of 14.31). They are now four named settings, each a pair of the same two values `set_network` has taken since 0039; the sizes are Claude's and tunable:
+
+| Setting | Connecting travellers pay, of the route's own fare | Seats open to them | |
+|---|---|---|---|
+| Nonstop only | | none | A player's route starts here |
+| Locals first | 90% | 1 in 10 | |
+| Balanced | 80% | 3 in 10 | The pair a route had by default since 0039 |
+| Feed the network | 70% | 6 in 10 | |
+
+**The quote** (`public.connection_quote(airline, route)`; read only, changes nothing; own airline, server or admin; carries its own 30 seconds). The rule:
+
+| | |
+|---|---|
+| Which weeks | The route's next four flight weeks, each sold forward from now until it flies |
+| What is sold | The route's city pair, the airline's other open routes through either of its two airports that sell connections (both routes at least `conn_min_leg_km`), and the city pairs between their far ends (detour within `conn_calc_detour`), with every airline on them |
+| The cases | One per setting, side by side in one run; only this route's setting differs between them |
+| The travellers | Those the asking airline's autopilot expects, who mind the price as it believes (0064, `game.rm_believe`) |
+| What comes back | Per setting: ticket money on this route and on the airline's other routes in the run (both ways, less denied-boarding pay), connecting travellers on the route, travellers turned away on it; the route's seat-km for RASK; the setting in force where it is one of the four |
+| Nothing to quote | `none` where no connection can be made over the route; `none` and `wait` where nothing of the route flies in the four weeks |
+
+It is built by the patch file's BUILD from `public.lever_quote` and the connection step of `game.rm_sell` as they stand (the `_cn2` build, its pricing on a week's first day and `game.rm_connect`), so it sells connections the way the engine does. The older previews (`rm_preview`, `lever_quote`) still sell no connections. Checked against the engine: with Feed the network saved, the four weeks then earned the route's quoted money to within 0.2% and the partner route's to within 1%, and carried 115 connecting travellers against 114 quoted; on the price list the quote and the engine both sold none.
+
+**The card** (`ConnectionsCard` in `components/Chair.tsx`, the chair's second card after Capacity; the Network selling card is gone). A headline, "Who gets the seat?", and the two airports.
+
+| The route | The card |
+|---|---|
+| No other route of the airline through either airport | One line: "Needs another of your routes through HYD or DEL" |
+| Other routes there, none selling connections | The four settings; one can be chosen at once ("Brings nothing until another route through ... sells connections too") |
+| A partner selling connections | The four settings and "See what each brings". Then, for each setting other than the one in force: a bar either side of a centre line (ticket money on this route and the airline's other routes together, less the same for the setting in force), the figure and the connecting travellers; for the one picked, This route (money and RASK), Your other routes, and the travellers turned away. Where every setting sells the four weeks alike, one line says so and no bar is drawn. A setting is chosen only after the quote (principle 10) |
+
+A setting acts from the next week of selling, through `set_network`.
+
+**The button's opposite (principle 11), and what was measured.** In words: connecting travellers fill seats that would fly empty and bring money to the airline's other routes; on a full route they take seats from local travellers who pay more. In money it is close to nothing today:
+
+| Measured | Result |
+|---|---|
+| The four settings on simulated players' routes at day 200 of the test season (`season.mjs --conn-trial`; 34 routes with a partner selling connections) | 2 had no connection to sell; on 24 no setting carried a single connecting traveller; on the other 8 the best setting beat the worst by 0.07% of the four weeks' ticket money at most (0.03% on most) |
+| What connecting travellers bring in all, live (Test World 1, flown weeks of routes selling connections) | 0.63% of ticket money on the owner's 7 routes, 1.80% on the computer-run airlines' 40 (1% and 3.3% of travellers) |
+| The slowest quote in that season | 4.7 seconds locally |
+
+Two reasons. (1) The quote covers the next four flight weeks, and most of their seats were sold in the year before, so a new setting can only move their last weeks of selling; a setting's whole effect shows only once a year of flight weeks has been sold under it. (2) The larger one is below.
+
+**Found while building it: the engine sells a connection only on a city pair somebody flies nonstop.** The second engine (0052) builds its markets from the nonstop routes on sale (`_m2` from `_r2`), and a connection must find its city pair among them (`_cn2` joins `_m2`). The first engine built each market from nonstops, connections and outside airlines together (`_mkt` in `game.sell_demand`), so a connection sold where nobody flew direct, as section 17's assumption for connections had it ("Connections let an airline serve markets it has no nonstop for"). So since 0052 a hub earns nothing from the city pairs it alone connects. At day 200 of the test season the players offered 42 connections and 8 could sell; the computer-run airlines 84 and 55. The pairs left out are the thin ones (13% of the travellers on the pairs offered), and they are the ones where a connection has no nonstop to beat. The hub study (14.32) still counts them. Not changed here: it is a rule change (the fingerprint moves, hubs earn more). **Put to the owner:** restore it, then measure the four settings again.
+
+**The consultant** (principle 14). The register lists `connection_quote` (a quote, not offered) and names the four settings on `set_network`; playbook version 8 (section 14) says how to choose one from the look-up `chair` (connecting travellers carried, local travellers turned away, how full the route flew). No edge function change.
+
+**Principles.** 9: a headline and one line per setting. 10: connections are an agreed per-route lever; the money is shown before a setting is saved, except where there is nothing to work out. 11: above; by the figures it is not yet a real choice. 12: nothing is learned. 13: the bar's rule is in the table. 14: above.
+
+**Checks.** `checks_55` (14: the four settings; nothing to choose without a partner; the quote's shape and time; more connecting travellers the more seats they may have; asking changes nothing; the quote against the engine, on autopilot's fares and on the price list; a route not yet flying; who may ask; the register and the playbook). The app test chooses the first setting with nothing to work out, asks the engine for the second route's quote, and draws the card from a fixed quote (bars pointing the way of the money, the figures, the phone's width) before saving. `season.mjs --conn-trial` prints the two measurements.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -2317,7 +2371,7 @@ The owner, 11 Dec (10:31 IST): "Let's take rm and cco to closure please. I won't
 | 3 | Autopilot on a route: health (the three knowledge causes over the last four flown weeks; green under 3 lost in 100, orange 3 to 10, red over 10: his yes of 11 Dec), what it is doing, what not knowing costs a week, a study as the paid way to know sooner; every route in a list, least known first | His asks of 9 Dec in place of the price test's button | Built (14.54): his merge |
 | 4a | The old selling screens go (the list of section 21: the week sheet, Compare the ways, the route's own overbooking, Saver closing and way of selling, the Seats on sale graph, What works where, the practice flight, How it compares) and their functions with them. One rule changes: a new route sells the airline's way from its first day | Stage 3 of section 21, the removals | Built (14.55): his merge |
 | 4b | The result of a forecast set by hand comes in the feed once its week has flown | Stage 3 of section 21 | Built (14.56): his merge |
-| 4c | Connections become the chair's second card with its money shown first (the engine must first sell connections forward: today's previews do not) | Stage 3 of section 21, the rest | His merge |
+| 4c | Connections become the chair's second card with its money shown first (the engine must first sell connections forward: today's previews do not) | Stage 3 of section 21, the rest | Built (14.57): his merge. Measured: the four settings differ by 0.07% of ticket money at most, because since 0052 a connection sells only where somebody flies the city pair nonstop. His word on restoring that |
 | 5 | Rule B, the answer to a rival, measured in a practice season: does a computer-run airline leave, does it pay inside a season | Section 21's last open rule | He sees the figures and says build or drop |
 | 6 | Every route on one page (ASK, RASK, load, health, RASK still to gain), sorted and filtered; several ticked take one forecast with one quote | Stage 4 | His merge |
 | 7 | Real seasons for India's home markets from the DGCA's monthly city-pair counts (reachable from a Claude session: a public copy of its monthly reports on GitHub), each market's own year in place of one for the country | His "most important" of 10 Dec; needed before 8, or a seasonal schedule has nothing to answer | His merge |
