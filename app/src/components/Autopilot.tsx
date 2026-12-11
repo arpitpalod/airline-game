@@ -72,7 +72,7 @@ export function AutopilotCard({ route }: { route: Route }) {
         {r.band && <span className="row small" style={{ gap: 6, fontWeight: 600 }}><HealthIcon band={r.band} />{WORD[r.band]}</span>}</div>
       {r.lost != null && r.band ? (
         <>
-          <div><div className="chair-score" data-autopilot-lost>{money.symbol}{r.lost.toFixed(1)}</div>
+          <div><div className="chair-score" data-autopilot-lost><span style={{ marginRight: 4 }}>{money.symbol}</span>{r.lost.toFixed(1)}</div>
             <p className="small" style={{ marginTop: 2 }}>lost in every {money.symbol}100 by not knowing this market yet · {inr(r.lost_week)} a week</p></div>
           <Scale a={a} lost={r.lost} />
           <Trend a={a} points={r.trend} />
