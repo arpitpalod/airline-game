@@ -68,7 +68,7 @@ export async function checks20(t) {
   const s2 = await one(`select public.consultant_start($1)`, [A]);
   await as(null);
   const look = {};
-  for (const tool of ['overview', 'routes', 'fleet', 'what_works_where', 'ops_preview']) look[tool] = await one(`select public.consultant_data($1, $2)`, [s2.report_id, tool]);
+  for (const tool of ['overview', 'routes', 'fleet', 'ops_preview']) look[tool] = await one(`select public.consultant_data($1, $2)`, [s2.report_id, tool]);
   look.route_weeks = await one(`select public.consultant_data($1, 'route_weeks', $2)`, [s2.report_id, JSON.stringify({ route_id: R })]);
   look.market = await one(`select public.consultant_data($1, 'market', '{"a": "BOM", "b": "DEL"}')`, [s2.report_id]);
   const other = await one(`select r.id from public.routes r where r.world_id = $1 and r.airline_id <> $2 and r.status = 'open' limit 1`, [W, A]);

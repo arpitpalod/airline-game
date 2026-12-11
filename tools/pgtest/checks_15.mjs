@@ -71,7 +71,7 @@ export async function checks15(t) {
   const far2 = kr.origin === 'DEL' ? kr.dest : kr.origin;
   const pr = await one(`select public.open_route($1, 'DEL', $2)`, [A, far2]);
   await q(`select public.set_rotation($1, (select id from public.aircraft where airline_id = $1 limit 1), $2, 7)`, [A, pr]);
-  await q(`select public.set_strategy($1, $2, 'top')`, [A, pr]);
+  await q(`update public.route_plans set strategy = 'top' where route_id = $1`, [pr]);   // 0067: no player function sets one route's way
   await run(7);
   await q('begin');
   await q(`select setseed(0.4)`);

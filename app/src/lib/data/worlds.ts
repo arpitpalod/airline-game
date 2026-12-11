@@ -1,7 +1,6 @@
 // Reads about the world: its own rules, the list of worlds, seats between countries, the airlines in it, news and events.
 import { useQuery } from '@tanstack/react-query';
 import { call, rows, supabase } from '../api';
-import type { SectorInsight } from '../insights';
 import type { Airline, GameEvent, FounderStatus, News, SeatRoom, Quarterly, World, WorldOption, DemandEvent } from '../types';
 import { useGame } from './core';
 import type { Ref } from './core';
@@ -99,14 +98,5 @@ export function useDemandEvents() {
   return useQuery({
     queryKey: ['demand_events'], staleTime: 600_000,
     queryFn: () => rows<DemandEvent>(supabase.from('demand_events').select('*').order('start_doy')),
-  });
-}
-
-/** What works where: the last 13 flown weeks of the world's routes, by kind of sector, market shape and strategy. */
-export function useSectorInsights() {
-  const { world } = useGame();
-  return useQuery({
-    queryKey: ['w', world.id, 'insights', world.game_day],
-    queryFn: () => rows<SectorInsight>(supabase.from('sector_insights').select('*').eq('world_id', world.id)),
   });
 }

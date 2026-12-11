@@ -19,14 +19,14 @@ export async function checks37(t) {
   // ---------- a player's decision ----------
   await as(P);
   const R = await one(`select public.open_route($1, 'BOM', 'DEL')`, [A]);
-  await q(`select public.set_strategy($1, $2, 'fill')`, [A, R]);
+  await q(`select public.set_rm_network($1, 'fill')`, [A]);   // 0067: the way of selling is the whole airline's
   await as(null);
-  const mine = await log(`airline_id = $1 and action in ('public.open_route', 'public.set_strategy')`, [A]);
+  const mine = await log(`airline_id = $1 and action in ('public.open_route', 'public.set_rm_network')`, [A]);
   const ins = mine.find((x) => x.tbl === 'public.routes' && x.op === 'insert');
   const st = mine.find((x) => x.tbl === 'public.route_plans' && x.op === 'update');
   ok('a player\'s action is recorded: who, the airline, the function, the row and what changed', ins && ins.user_id === P && ins.api_role === 'authenticated'
     && ins.is_bot === false && ins.changes.origin === 'BOM' && ins.changes.dest === 'DEL' && ins.row_key.id === R
-    && st && st.changes.strategy?.[1] === 'fill' && st.via.includes('public.set_strategy'),
+    && st && st.changes.strategy?.[1] === 'fill' && st.via.includes('public.set_rm_network'),
     ins ? `${ins.action}, ${JSON.stringify(st?.changes)}` : 'none');
   ok('the launch fee it paid is recorded with it, in the same transaction', mine.some((x) => x.tbl === 'public.airline_finance' && x.tx === ins?.tx && x.changes.cash_inr));
 
@@ -59,13 +59,13 @@ export async function checks37(t) {
 
   // ---------- what the app saw go wrong ----------
   await as(P);
-  ok('the app records a refused action with the message the player saw', await one(`select public.log_event('refused', 'set_strategy',
+  ok('the app records a refused action with the message the player saw', await one(`select public.log_event('refused', 'set_rm_network',
     $1, 'The world is paused', '{"page": "#/route/x", "build": "b1"}')`, [{ p_airline: A, p_route: R, p_invite: 'test3700', p_password: 'x' }]) === true);
   const ev = (await q(`select * from public.app_events where user_id = $1 order by id desc limit 1`, [P]))[0];
-  ok('with the player, airline, world and page; invite codes and passwords hidden', ev.airline_id === A && ev.world_id === W && ev.fn === 'set_strategy'
+  ok('with the player, airline, world and page; invite codes and passwords hidden', ev.airline_id === A && ev.world_id === W && ev.fn === 'set_rm_network'
     && ev.args.p_invite === '(hidden)' && ev.args.p_password === '(hidden)' && ev.args.p_route === R && ev.detail.page === '#/route/x', JSON.stringify(ev.args));
   const other = await one(`select id from public.airlines where world_id = $1 and is_ai limit 1`, [W]);
-  await q(`select public.log_event('failed', 'set_strategy', $1, 'Failed to fetch')`, [{ p_airline: other }]);
+  await q(`select public.log_event('failed', 'set_rm_network', $1, 'Failed to fetch')`, [{ p_airline: other }]);
   ok('another airline named in the arguments is not taken as the player\'s', (await q(`select airline_id from public.app_events where user_id = $1 order by id desc limit 1`, [P]))[0].airline_id === null);
   await fails('only the join function records join attempts', `select public.log_event('join', 'join', '{}', 'ok')`, /Only the join function/);
   await fails('an unknown kind is refused', `select public.log_event('oops')`, /Unknown kind/);

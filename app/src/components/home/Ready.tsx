@@ -2,7 +2,7 @@
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { call, rows, supabase } from '../../lib/api';
-import { useFleet, useGame, usePilots, useRoutePlans, useRoutes, useStrategies } from '../../lib/data';
+import { useFleet, useGame, usePilots, useRoutes } from '../../lib/data';
 import { clock } from '../../lib/game';
 import { arrivalWeek, currentWeek, dateLabel, plural, realTime, weekOf, weeks } from '../../lib/format';
 import type { Route } from '../../lib/types';
@@ -47,8 +47,6 @@ export function GetReady({ ffd, weeksLeft }: { ffd: number; weeksLeft: number })
   const { world, ref } = useGame();
   const net = useRoutes();
   const fleet = useFleet();
-  const plans = useRoutePlans();
-  const strategies = useStrategies();
   const pilots = usePilots();
   const nav = useNavigate();
   const routes = net.data?.routes ?? [];
@@ -62,17 +60,10 @@ export function GetReady({ ffd, weeksLeft }: { ffd: number; weeksLeft: number })
 
   const withAc = new Set(rots.map((r) => r.route_id));
   const bare = routes.filter((r) => !withAc.has(r.id));
-  if (!routes.length) items.push({ done: false, title: 'No routes yet', to: '/network', body: 'Open a route from your base. It goes on sale at once, for flights up to 26 weeks ahead.' });
+  if (!routes.length) items.push({ done: false, title: 'No routes yet', to: '/network', body: 'Open a route from your base. It goes on sale at once, for flights up to a year ahead.' });
   else items.push({ done: bare.length === 0, to: '/network', title: `${plural(routes.length, 'route')} on sale`,
     body: bare.length ? `${listOf(bare.map(rname))} ${bare.length === 1 ? 'has' : 'have'} no aircraft yet, so nothing sells there.`
-      : `${listOf(routes.map(rname))}: tickets sell for flights up to 26 weeks ahead.` });
-  if (routes.length && plans.data && strategies.data) {
-    const n: Record<string, number> = {};
-    for (const r of routes) { const k = plans.data[r.id] ?? 'balanced'; n[k] = (n[k] ?? 0) + 1; }
-    const used = strategies.data.filter((s) => n[s.key]);
-    const mix = used.length === 1 ? `All on ${used[0].name}` : used.map((s) => `${s.name} on ${plural(n[s.key], 'route')}`).join(', ');
-    items.push({ done: true, to: '/network', title: 'How they sell', body: `${mix}. Change it on each route's page.` });
-  }
+      : `${listOf(routes.map(rname))}: tickets sell for flights up to a year ahead.` });
   const flying = new Set(rots.map((r) => r.aircraft_id));
   const issues: string[] = [];
   for (const a of fl) {

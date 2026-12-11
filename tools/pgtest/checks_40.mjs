@@ -86,7 +86,7 @@ export async function checks40(t) {
 
   // ---------- a setting made by hand shows from the next week of selling ----------
   await as(P1);
-  await q(`select public.set_rm_weeks($1, $2, $3, $3, '{"demand_pct": 20}')`, [A, R, wk + 3]);
+  await q(`select public.set_forecast($1, $2, array[$3::int], 20)`, [A, R, wk + 3]);
   await as(null);
   const before = await one(`select md5(string_agg(h::text, '|' order by h.route_id, h.week, h.sell_week)) from public.route_week_history h
     join public.routes r on r.id = h.route_id where r.world_id = $1 and h.sell_week <= $2`, [W, s3]);

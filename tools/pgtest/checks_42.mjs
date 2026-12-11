@@ -43,7 +43,8 @@ export async function checks42(t) {
   await run(8);   // two weeks of selling
   // a fare ceiling far too low on the tight route for flight week 8, and a flight week whose running sums start late
   await as(P1);
-  await q(`select public.set_rm_weeks($1, $2, 8, 8, $3)`, [A, R, JSON.stringify({ fare_max: Math.round(ref * 0.6) })]);
+  // 0067: no player function sets a fare ceiling any more; the engine still reads one, so the check writes it
+  await q(`insert into public.route_week_plans (route_id, week, fare_max, set_day) values ($1, 8, $2, 0)`, [R, Math.round(ref * 0.6)]);
   await as(null);
   await run(22);  // four weeks of selling
   await q(`delete from game.route_week_oracle where route_id = $1 and week = 9`, [R]);   // as a flight week on sale before the score existed

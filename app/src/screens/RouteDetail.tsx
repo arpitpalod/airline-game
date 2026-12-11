@@ -8,8 +8,7 @@ import { cannotFly, maxWeekly, minTurn, pairKey, STATUS_LABEL, tripHours, weekHo
 import { big, inr, num, pct, plural, unit, weekOf } from '../lib/format';
 import { LoadChart } from '../components/charts';
 import { StudyCard } from '../components/Study';
-import { LastFlights, MarketMoves, RouteAudit, SeatsOnSale, StrategyCard } from '../components/Selling';
-import { RmWeeks } from '../components/Rm';
+import { LastFlights, MarketMoves, NetworkCard, SellWhereCard } from '../components/Selling';
 import { ChairCeo } from '../components/Chair';
 import { useAction } from '../components/toast';
 import { useCutGuard } from '../components/CutCheck';
@@ -63,7 +62,7 @@ export function RouteDetail() {
       <PageHeader back="/network" title={`${A.city} – ${B.city}`}
         sub={`${route.origin}–${route.dest} · ${m ? `${num(m.km)} km` : ''}${m?.intl ? ' · international' : ''} · opened week ${weekOf(route.opened_day)}`} />
       <div className="grid4-d">
-        <Kpi label="Load factor, last week" value={s7.lf != null ? pct(s7.lf) : '–'} note={s7.lf == null ? 'No flights yet' : s7.lf >= 0.95 ? (world.selling ? 'Full: try Top fares' : 'Full: room to raise the fare') : s7.lf < 0.6 ? 'Many empty seats' : 'Healthy is 80 to 88%'} />
+        <Kpi label="Load factor, last week" value={s7.lf != null ? pct(s7.lf) : '–'} note={s7.lf == null ? 'No flights yet' : s7.lf >= 0.95 ? (world.selling ? 'Full' : 'Full: room to raise the fare') : s7.lf < 0.6 ? 'Many empty seats' : 'Healthy is 80 to 88%'} />
         <Kpi label="Passengers a week" value={num(perWeek(s7.pax))} note={`${num(perWeek(s7.spill))} turned away`} />
         <Kpi label="Revenue a week" value={inr(perWeek(s7.revenue))} />
         <Kpi label="Flight profit a week" value={inr(perWeek(s7.revenue - s7.varCost), { sign: true })} tone={s7.revenue - s7.varCost >= 0 ? 'good' : 'bad'}
@@ -87,7 +86,6 @@ export function RouteDetail() {
       <div className="split">
         <div className="stack-lg">
           {world.selling && world.rm === 'v2' && <ChairCeo route={route} />}
-          {world.selling && (world.rm === 'v2' ? <RmWeeks route={route} /> : <SeatsOnSale route={route} />)}
           {world.selling && <LastFlights route={route} />}
           <div className="card">
             <div className="card-title"><h2>How full, last 4 weeks</h2></div>
@@ -120,8 +118,7 @@ export function RouteDetail() {
         </div>
 
         <div className="stack-lg">
-          {world.selling && m && <RouteAudit route={route} km={m.km} intl={m.intl} refFare={m.ref_fare} airlines={comp.filter((x) => x.weekly > 0).length} />}
-          {world.selling ? <StrategyCard route={route} /> : (
+          {world.selling ? <><SellWhereCard route={route} /><NetworkCard route={route} /></> : (
           <div className="card stack">
             <div className="card-title" style={{ marginBottom: 0 }}><h2>Fares</h2></div>
             <div className="field">

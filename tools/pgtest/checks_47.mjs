@@ -50,12 +50,9 @@ export async function checks47(t) {
     cw.week_now === last && cw.weeks.length === on.length && cw.weeks.length > 40 && cw.weeks[0].week === v0 && cw.weeks[0].n === 1
       && cw.weeks.every((w, i) => w.week === on[i].week && Math.abs(w.seats - on[i].seats) <= 0.5 && Math.abs(w.sold - on[i].sold) <= 0.5) && cw.pricing === 'autopilot',
     `${cw.weeks.length} weeks from ${cw.weeks[0].week}`);
-  await as(P1);
-  const al = await one(`select public.rm_alerts($1, $2)`, [A, RA]);
-  await as(null);
-  const kinds = Object.fromEntries(al.map((x) => [x.week, x.kind]));
-  ok('a week worth a look is one the older flight-weeks list flags, for the same reason',
-    cw.weeks.every((w) => (w.kind ?? null) === (kinds[w.week] ?? null)), `${al.length} flagged: ${JSON.stringify(al.slice(0, 3).map((x) => [x.week, x.kind]))}`);
+  // 0067: the older flight-weeks list (rm_alerts) is gone; a flagged week still names one of its three reasons
+  ok('a week worth a look names its reason',
+    cw.weeks.every((w) => w.kind == null || ['sold_out_early', 'ahead', 'behind'].includes(w.kind)), JSON.stringify(cw.weeks.filter((w) => w.kind).slice(0, 3).map((w) => [w.week, w.kind])));
   const us = await q(`select h.week - h.sell_week as n, avg((h.t_be + h.t_l + h.t_u + h.t_b) / nullif(h.seats_e + h.seats_b, 0))::float8 as share
     from public.route_week_history h where h.route_id = $1 and h.week - h.sell_week >= 0
      and h.week in (select x.week from public.route_weeks x where x.route_id = $1 and x.flown_e is not null order by x.week desc limit 13) group by 1 order by 1`, [RA]);

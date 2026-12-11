@@ -10,6 +10,7 @@
 // Every turn is kept for admins with consultant_trace (migration 0050): the API's answers as returned, each look-up result as
 // sent, timings and errors. Headers and keys never go in it.
 // Version 4 (migration 0065): the actions it may recommend are read from the game's register, not listed here.
+// Version 5 (migration 0067): the look-up what_works_where is gone with the screen (no player reads that table any more).
 // Deployed with verify_jwt on (version 2 from 22 Nov 2026: registrations and route codes accepted, dropped actions kept;
 // version 3 from 2 Dec 2026: the trace). ANTHROPIC_API_KEY is a Supabase secret; SUPABASE_URL, SUPABASE_ANON_KEY and
 // SUPABASE_SERVICE_ROLE_KEY are provided by the platform. None of them is ever returned or logged.
@@ -30,9 +31,9 @@ const reply = (status: number, body: unknown) =>
 
 // The function stops at 150 seconds on the Free plan: ask for the report by 85 s, give up on Claude at 140 s.
 const FORCE_AT_MS = 85_000, GIVE_UP_AT_MS = 140_000, MAX_RESULT_CHARS = 40_000;
-const FN_VERSION = 4;   // the tools below belong to this version: a trace names it, so its requests can be rebuilt
+const FN_VERSION = 5;   // the tools below belong to this version: a trace names it, so its requests can be rebuilt
 
-const LOOKUPS = ['actions', 'overview', 'selling', 'routes', 'route_weeks', 'chair', 'fleet', 'market', 'what_works_where', 'ops_preview'] as const;
+const LOOKUPS = ['actions', 'overview', 'selling', 'routes', 'route_weeks', 'chair', 'fleet', 'market', 'ops_preview'] as const;
 // What the consultant may recommend comes from the game's register of what a player can do (migration 0065, table
 // player_actions, handed over by consultant_start): each action with the fields it needs. Nothing is listed here, so an
 // action added to the register is offered without a change to this function.
@@ -50,7 +51,6 @@ const lookupTools = [
   { name: 'route_weeks', description: 'One of the airline\'s routes week by week: 6 flown weeks and 8 on sale (seats, sold, fares now, turned away).', input_schema: { type: 'object', properties: { route_id: { type: 'string' } }, required: ['route_id'] } },
   { name: 'fleet', description: 'Every aircraft: type, base, status, arrival week, age, seats, routes and round trips, block hours last week against its flying day, result last week.', input_schema: { type: 'object', properties: {} } },
   { name: 'market', description: 'A market between two airports (IATA codes): distance, reference fare, the airlines flying it with fares and seats, and the airline\'s own route studies of it.', input_schema: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } }, required: ['a', 'b'] } },
-  { name: 'what_works_where', description: 'Every route in the world over 13 flown weeks, by kind of sector and market shape: load, fare and revenue per seat against the reference fare for each way of selling.', input_schema: { type: 'object', properties: {} } },
   { name: 'ops_preview', description: 'What each fuel hedge, dollar hedge, maintenance strategy and operating style would cost or save this airline.', input_schema: { type: 'object', properties: {} } },
 ];
 
@@ -287,7 +287,7 @@ function check(x: Record<string, unknown>, seen: Set<string>, alias: Map<string,
         v = String(v).trim().toUpperCase();
         if (!/^[A-Z]{3}$/.test(v as string)) return drop(`${f.name} ${shown} is not an airport code`);
       } else if (f.type === 'route' || f.type === 'aircraft') {
-        const key = String(v).trim().toUpperCase().replace(/[\u2013\u2014 ]/g, '-');
+        const key = String(v).trim().toUpperCase().replace(/[–— ]/g, '-');
         if (!seen.has(String(v))) v = alias.get(key) ?? v;
         if (!seen.has(String(v))) return drop(`${f.name} ${shown} was not in the look-ups`);
       } else if (f.type === 'enum') {

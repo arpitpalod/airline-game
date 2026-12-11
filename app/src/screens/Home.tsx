@@ -16,7 +16,7 @@ import { GettingStarted } from '../components/home/GettingStarted';
 import { GetReady, ReadyCard } from '../components/home/Ready';
 import { ComingUp } from '../components/home/ComingUp';
 import { QuickWins } from '../components/home/QuickWins';
-import { RmAlerts } from '../components/Rm';
+import { AutopilotList } from '../components/Autopilot';
 
 interface Alert { key: string; tone: 'warn' | 'info' | 'bad'; title: string; body: ReactNode; to?: string; action?: { label: string; run: () => void; busy?: boolean } }
 
@@ -216,7 +216,7 @@ export function Home() {
               </div>
             ))}
           </section>
-          {world.selling && world.rm === 'v2' && <RmAlerts />}
+          {world.selling && world.rm === 'v2' && <AutopilotList quiet />}
         </div>
 
         <div className="stack-lg">

@@ -125,7 +125,7 @@ export async function checks39(t) {
     && al[0].flights === rw.trips && al[0].seats_economy === rw.se && al[0].fares.saver === rw.pe && al[0].booked.leisure === rw.bl && al[0].revenue === rw.rev
     && al[0].seat_km === Math.round((rw.se + rw.sb) * m.km) && al[0].curve.sold.length === rw.sold_n.length && al[0].flown === null, JSON.stringify(al[0]).slice(0, 260));
   await as(P1);
-  await q(`select public.set_rm_weeks($1, $2, $3, $3, '{"demand_pct": 20}')`, [A, R, wk]);
+  await q(`select public.set_forecast($1, $2, array[$3::int], 20)`, [A, R, wk]);
   await as(ADMIN);
   const h = await one(`select public.data_bank($1, 'BOM', 'DEL', $2)`, [W, wk]);
   const hb = h.airlines.find((x) => x.code === 'TR').by_hand;

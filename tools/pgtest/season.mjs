@@ -245,9 +245,10 @@ async function act(p, day) {
     if (e !== r.fare_econ || b !== r.fare_biz) await tryq(`select public.set_fares('${p.id}', '${r.id}', ${e}, ${b})`);
   }
   // selling worlds (0019): each route sells by the player's strategy (set_fares above is refused there)
-  for (const r of await q(`select r.id from public.routes r join public.route_plans pl on pl.route_id = r.id
-      where r.airline_id = $1 and r.status = 'open' and pl.strategy <> $2`, [p.id, s.rm]))
-    await tryq(`select public.set_strategy('${p.id}', '${r.id}', '${s.rm}')`);
+  // (0067: the way of selling is the whole airline's; before it, each route was set)
+  if ((await q(`select 1 from public.routes r join public.route_plans pl on pl.route_id = r.id
+      where r.airline_id = $1 and r.status = 'open' and pl.strategy <> $2 limit 1`, [p.id, s.rm])).length)
+    await tryq(`select public.set_rm_network('${p.id}', '${s.rm}')`);
   // 0039: hub players sell their routes network-based (--net off: nobody does)
   if (s.net && NET) for (const r of await q(`select r.id from public.routes r join public.route_plans pl on pl.route_id = r.id
       where r.airline_id = $1 and r.status = 'open' and not pl.network`, [p.id]))

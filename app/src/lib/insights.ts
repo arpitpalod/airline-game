@@ -1,19 +1,7 @@
-// Insights (step 3 of spec section 19): sector kinds, the verdict on each flown week, and the practice flight, a small
-// simulation of one flight week selling under each strategy (no database writes; a simplified copy of game.sell_week).
+// A flown week's verdict (too full, too empty, about right), and a small simulation of one flight week selling a given
+// way (no database writes; a simplified copy of the first engine's selling), used to price where an international route
+// sells. The Insights screen and its practice flight went with migration 0067.
 import type { Market, RouteWeek, Strategy, StrategyKey } from './types';
-
-export type Band = 'short' | 'medium' | 'long' | 'intl';
-export type Shape = 'alone' | 'two' | 'few' | 'many';
-export const BAND_LABEL: Record<Band, string> = { short: 'Short (under 800 km)', medium: 'Medium (800 to 1,800 km)', long: 'Long domestic', intl: 'International' };
-export const SHAPE_LABEL: Record<Shape, string> = { alone: 'Alone', two: 'Two airlines', few: 'Three or four', many: 'Five or more' };
-export const STRAT_SHORT: Record<StrategyKey, string> = { fill: 'Fill', balanced: 'Balanced', top: 'Top', follow: 'Follow' };
-export const bandOf = (m: Pick<Market, 'km' | 'intl'>): Band => (m.intl ? 'intl' : m.km < 800 ? 'short' : m.km < 1800 ? 'medium' : 'long');
-export const shapeOf = (airlines: number): Shape => (airlines <= 1 ? 'alone' : airlines === 2 ? 'two' : airlines <= 4 ? 'few' : 'many');
-
-export interface SectorInsight {
-  world_id: string; week: number; band: Band; shape: Shape; strategy: StrategyKey; routes: number; weeks: number;
-  load: number; fare_index: number | null; rev_index: number;
-}
 
 /** A flown week in plain words: too full (travellers turned away), too empty (seats flew empty), or about right. */
 export function verdict(w: RouteWeek) {
@@ -23,15 +11,6 @@ export function verdict(w: RouteWeek) {
   const turned = w.spill;
   const kind: 'full' | 'empty' | 'right' = seats > 0 && turned >= 0.05 * seats ? 'full' : seats > 0 && empty >= 0.2 * seats ? 'empty' : 'right';
   return { seats, flown, empty, turned, kind };
-}
-
-/** The route's own last flown weeks, as revenue per seat over the reference fare (as in sector_insights). */
-export function routeIndex(weeks: RouteWeek[], ref: number) {
-  const f = weeks.filter((w) => w.flown_e != null && w.seats_e + w.seats_b > 0);
-  const seats = f.reduce((s, w) => s + w.seats_e + w.seats_b, 0);
-  const flown = f.reduce((s, w) => s + (w.flown_e ?? 0) + (w.flown_b ?? 0), 0);
-  const rev = f.reduce((s, w) => s + (w.rev_flown_e ?? 0) + (w.rev_flown_b ?? 0), 0);
-  return seats ? { load: flown / seats, rev_index: rev / (seats * ref), weeks: f.length } : null;
 }
 
 // ---------- Practice flight ----------
