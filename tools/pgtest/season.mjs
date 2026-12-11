@@ -437,6 +437,24 @@ if (await one(`select to_regclass('public.route_week_scores') is not null`)) {
       for (const x of by) console.log(`  forecast ${names[x.g]}: ` + JSON.stringify(x));
       console.log('  nudges in force: ' + JSON.stringify([...nudges.values()].reduce((o, v) => { o[v] = (o[v] ?? 0) + 1; return o; }, {})));
     }
+    // 0064: health. For each route and each block of four flown flight weeks: the money lost through not knowing the
+    // market (the forecast, the price estimate and rivals' fares seen late) out of what the weeks could have earned
+    // with full knowledge; its spread by how long the route had flown, and the share of blocks in each band.
+    const hl = await q(`with b as (
+        select case when al.is_ai then 'computer-run' else 'players' end as who, s.route_id, s.flown / 4 as blk, min(s.flown) as flown,
+               sum(coalesce(s.c_fc, 0) + coalesce(s.c_ps, 0) + coalesce(s.c_rv, 0)) / nullif(sum(s.could), 0) as lost
+          from public.route_week_scores s join public.routes r on r.id = s.route_id join public.airlines al on al.id = r.airline_id
+         where r.world_id = $1 and s.whole group by 1, 2, 3 having count(*) = 4 and sum(s.could) > 0)
+      select who, case when flown < 4 then '1: first 4 weeks' when flown < 8 then '2: weeks 5 to 8' when flown < 13 then '3: weeks 9 to 13'
+                       when flown < 26 then '4: weeks 14 to 26' else '5: after 26 weeks' end as flown, count(*)::int as blocks,
+             round((100 * avg(lost))::numeric, 1) as mean, round((100 * percentile_cont(0.1) within group (order by lost))::numeric, 1) as p10,
+             round((100 * percentile_cont(0.5) within group (order by lost))::numeric, 1) as median,
+             round((100 * percentile_cont(0.9) within group (order by lost))::numeric, 1) as p90, round((100 * max(lost))::numeric, 1) as worst,
+             round(avg((lost < 0.03)::int)::numeric, 2) as under_3, round(avg((lost >= 0.03 and lost < 0.10)::int)::numeric, 2) as from_3_to_10,
+             round(avg((lost >= 0.10 and lost < 0.20)::int)::numeric, 2) as from_10_to_20, round(avg((lost >= 0.20)::int)::numeric, 2) as over_20
+        from b group by 1, 2 order by 1, 2`, [W]);
+    console.log('health: rupees in every 100 a route lost through not knowing the market, by blocks of four flown weeks');
+    for (const r of hl) console.log(' ', JSON.stringify(r));
     console.log('money since the first flights (Rs crore): ' + money.map((r) => `${r.who} tickets ${r.tickets_cr}, operating result ${r.operating_cr}, load ${r.load}`).join('; '));
   }
 }
