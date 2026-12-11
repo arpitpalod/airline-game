@@ -132,30 +132,12 @@ export interface AutopilotRoute {
 export interface Autopilot { learns: boolean; pricing: 'list' | 'autopilot'; green: number; red: number; routes: AutopilotRoute[] }
 export interface PriceTest { state: 'open' | 'running' | 'known' | 'list' | 'knows' | 'early' | 'closed'; pct: number; weeks: number; near_weeks: number;
   start_week: number | null; end_week: number | null; done: number | null; cost: number | null; lost_week: number | null; ask_week: number | null }
-export interface WeekPlan { route_id: string; week: number; policy: StrategyKey | null; overbook: Overbook | null; saver_days: number | null;
-  fare_min: number | null; fare_max: number | null; demand_pct: number | null; set_day: number }
 export interface WeekLevers { policy?: StrategyKey | null; overbook?: Overbook | null; saver_days?: number | null; fare_min?: number | null;
   fare_max?: number | null; demand_pct?: number | null }
-/** Everything about one flight week (public.rm_week) */
-export interface RmWeek {
-  week: number; weeks_out: number; first_day: number; flown: boolean; flights: number; seats_e: number; seats_b: number; overbook_seats: number | null;
-  sold: { economy: number; business_cabin: number; flexi: number; saver: number; business_travellers: number; leisure: number;
-    visiting_friends: number; connections: number; last_week: number };
-  revenue: number; avg_fare: number | null;
-  fares: { saver: number | null; flexi: number | null; business: number | null; saver_open: boolean | null; reference: number };
-  bid: { economy: number; business: number }; expected_economy: number | null; spill: number; spoil: number | null; noshow_share: number;
-  levers: { policy: StrategyKey; policy_from: 'week' | 'route'; overbook: Overbook; overbook_from: 'week' | 'route' | 'network';
-    saver_days: number; saver_days_from: 'week' | 'route' | 'network'; fare_min: number | null; fare_max: number | null; demand_pct: number };
-  rivals: { airline: string; code: string; computer: boolean; fare: number | null; business: number | null; flights: number }[];
-  curve: { sold: (number | null)[]; fare: (number | null)[]; bid: (number | null)[]; forecast: (number | null)[]; past_share: (number | null)[] };
-}
 /** What a set of levers would bring (public.rm_preview): seats and travellers each way, money both ways */
 export interface RmOutcome { option: number; levers: WeekLevers; seats: number; sold: number; load: number; avg_fare: number | null;
   spill: number; spoil: number; bumped: number; revenue: number; compensation: number; net: number }
 export interface RmPreview { weeks: [number, number]; options: RmOutcome[] }
-/** A flight week worth a look (public.rm_alerts) */
-export interface RmAlert { route_id: string; origin: string; dest: string; week: number; weeks_out: number;
-  kind: 'sold_out_early' | 'ahead' | 'behind'; sold: number; seats: number; usual: number | null; fare: number | null }
 export interface AirlineWeek { airline_id: string; week: number; sales_inr: number; refunds_inr: number; comp_inr: number; advance_inr: number;
   /** 0033: compensation for flights cut within the region's notice, and those flights */
   cancel_comp_inr?: number; cut_flights?: number }

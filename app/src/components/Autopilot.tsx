@@ -86,12 +86,14 @@ export function AutopilotCard({ route }: { route: Route }) {
   );
 }
 
-/** Every route, least known first, with what that costs a week. On the routes screen. */
-export function AutopilotList() {
+/** Every route, least known first, with what that costs a week. On the routes screen; on Home (quiet) only while a route
+ *  is red or orange. */
+export function AutopilotList({ quiet }: { quiet?: boolean } = {}) {
   const a = useAutopilot().data;
   const known = (a?.routes ?? []).filter((r) => r.band);
   if (!a || known.length === 0) return null;
   const worst = known.filter((r) => r.band !== 'green'), well = known.length - worst.length;
+  if (quiet && worst.length === 0) return null;
   const lead = (r: AutopilotRoute) => (r.by ? (Object.entries(r.by) as [keyof typeof CAUSE, number][]).sort((p, q) => q[1] - p[1])[0][0] : 'forecast');
   return (
     <div className="card stack" data-autopilot="list">

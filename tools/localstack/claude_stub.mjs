@@ -35,7 +35,7 @@ http.createServer((req, res) => {
           { title: 'Thin network', evidence: 'One route carries the whole fleet.', tag: 'Guessing' },
         ],
         actions: [
-          { title: 'Sell this route to fill', fn: 'set_strategy', route_id: `${routes[0]?.from}\u2013${routes[0]?.to}`, strategy: 'fill', why: 'Empty seats earn nothing.', effect: 'Rs 1 to 3 lakh a week', risk: 'Fewer passengers early.', tag: 'Likely' },
+          { title: 'Sell connections over this route', fn: 'set_network', route_id: `${routes[0]?.from}\u2013${routes[0]?.to}`, on: true, conn_share: 0.5, why: 'Empty seats earn nothing.', effect: 'Rs 1 to 3 lakh a week', risk: 'Local travellers turned away on full flights.', tag: 'Likely' },
           { title: 'Hedge a quarter of fuel', fn: 'set_hedge', share: 0.25, why: 'Shocks cost more than the 2%.', effect: 'Rs 0 to 1 lakh a week', risk: 'Fuel may fall.', tag: 'Guessing' },
           { title: 'A made-up aircraft', fn: 'return_aircraft', aircraft_id: '00000000-0000-0000-0000-000000000000', why: 'x', effect: 'x', risk: 'x', tag: 'Certain' },
         ],

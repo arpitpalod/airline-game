@@ -30,7 +30,7 @@ export async function checks10(t) {
   ok('the mover and the computer-run airlines get no such news', !news.some((n) => n.airline_id === P2 && /Two Air/.test(n.body))
     && (await one(`select count(*)::int from public.news n join public.airlines a on a.id = n.airline_id where n.world_id = $1 and n.kind = 'rival' and a.is_ai`, [W])) === 0);
 
-  await q(`select public.set_strategy($1, $2, 'top')`, [P2, r2]);
+  await q(`update public.route_plans set strategy = 'top' where route_id = $1`, [r2]);   // 0067: no player function sets one route's way
   await run(7);
   ok('a big fare change by a rival makes news too', (await one(`select count(*)::int from public.news where world_id = $1 and airline_id = $2 and kind = 'rival' and body like 'Two Air raises fares on %'`, [W, P1])) === 1);
 

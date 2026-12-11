@@ -168,8 +168,7 @@ with sync_playwright() as p:
     page.locator('.sheet .item', has_text='BOM').first.click()
     assert ' to ' not in page.locator('.sheet [data-market-week]').inner_text(), 'a range while autopilot knows everything'
     shot(page, 'p05a-study')
-    page.locator('.sheet .choice', has_text='Top fares').click()
-    expect(page.locator('.sheet')).to_contain_text('the first flight is in week 14')
+    expect(page.locator('.sheet')).to_contain_text('first flight in week 14')
     expect(page.locator('.sheet')).to_contain_text('Launch: stations, sales and marketing')   # 0033: a launch is priced
     page.locator('.sheet').get_by_role('button', name='Open route').click()
     toast_ok(page, 'Route opened')
@@ -267,42 +266,28 @@ with sync_playwright() as p:
     nrm.get_by_role('button', name='Save').click()
     toast_ok(page, 'It counts from the next week of selling')
     assert sql("select overbook from airline_rm where airline_id = (select id from airlines where name = 'Tarang Air')") == 'careful'
+    print('selling (0067): one way of selling for the whole airline, with what it brings; a route has none of its own')
+    nrm.get_by_role('tab', name='Top fares').click()
+    nrm.get_by_role('button', name='What it brings').click()
+    expect(nrm).to_contain_text('With changes', timeout=30000)   # the next 4 flight weeks of every route sold forward twice
+    shot(page, 'p07a-network-way')
+    nrm.get_by_role('button', name='Save').click()
+    toast_ok(page, 'It counts from the next week of selling')
+    assert sql("select string_agg(distinct p.strategy, ',') from route_plans p join routes r on r.id = p.route_id join airlines a on a.id = r.airline_id where a.name = 'Tarang Air' and r.status = 'open'") == 'top'
+    nrm.get_by_role('tab', name='Balanced').click()
+    nrm.get_by_role('button', name='Save').click()
+    toast_ok(page, 'It counts from the next week of selling')
+    assert sql("select string_agg(distinct p.strategy, ',') from route_plans p join routes r on r.id = p.route_id join airlines a on a.id = r.airline_id where a.name = 'Tarang Air' and r.status = 'open'") == 'balanced'
     page.locator('.list .item.link').first.click()
     page.get_by_text('How full, last 4 weeks').wait_for()
-    print('selling: the strategy, seats on sale, rivals')
-    expect(page.locator('.choice.on')).to_contain_text('Top fares')
-    page.get_by_role('radio', name='Balanced', exact=True).click()
-    page.get_by_role('button', name='Sell this way').click()
-    toast_ok(page, 'Fares switch to Balanced')
-    print('RM, second engine (0052): the four ways compared by the engine, a year on sale, a week and its levers')
-    hs = page.locator('.card', has_text='How it sells')
-    hs.get_by_role('button', name='Compare the 4 ways').click()
-    expect(hs).to_contain_text('Turned away (spill)', timeout=30000)   # eight flight weeks sold forward four times: 4 seconds and more
-    expect(hs).to_contain_text('Flew empty (spoil)')
-    expect(page.locator('.card', has_text='Seats on sale')).to_contain_text('a year ahead')
+    print('the route page (0067): the old selling screens are gone; a year is on sale')
+    for gone in ['How it sells', 'Seats on sale', 'How it compares', 'Compare the 4 ways', 'Sell this way']:
+        expect(page.get_by_text(gone)).to_have_count(0)
     assert int(sql(f"select max(week) - min(week) from route_weeks where airline_id = (select id from airlines where name = 'Tarang Air') and flown_e is null")) >= 50, 'not a year on sale'
-    page.locator('.weeks-strip .wk').nth(3).click()
-    sheet = page.locator('.sheet')
-    expect(sheet).to_contain_text('Booking curve')
-    expect(sheet).to_contain_text('Bid price')
-    expect(sheet).to_contain_text('Levers for this week')
-    shot(page, 'p07e-week')
-    sheet.get_by_role('tab', name='Aggressive').click()
-    sheet.get_by_role('button', name='What it brings').click()
-    expect(sheet).to_contain_text('With your changes')
-    shot(page, 'p07f-week-preview')
-    sheet.get_by_role('button', name='Save').click()
-    toast_ok(page, 'Saved for week')
-    rid_w = page.url.split('/route/')[1].split('?')[0]
-    assert sql(f"select overbook from route_week_plans where route_id = '{rid_w}'") == 'aggressive', 'week lever not saved'
-    expect(sheet).to_contain_text('set for this week')
-    sheet.get_by_role('button', name='Close').click()
-    page.locator('.card', has_text='Seats on sale').get_by_role('tab', name='Calendar').click()
-    expect(page.locator('.rm-cell').first).to_be_visible()
     expect(page.locator('.card', has_text='Competition')).to_contain_text('Recent moves')
     shot(page, 'p07b-selling')
     print('connections (0039): the route sells network-based, at 70% of its fare')
-    net = page.locator('.card', has_text='How it sells')
+    net = page.locator('.card', has_text='Network selling')
     net.get_by_role('tab', name='Also connections').click()
     net.get_by_role('tab', name='70%').click()
     expect(net).to_contain_text('Seats open to connections')
@@ -317,8 +302,8 @@ with sync_playwright() as p:
     rid = sql(f"select public.open_route((select id from airlines where name = 'Tarang Air'), 'DEL', '{far}')")
     go(page, f'/route/{rid}'); page.reload(); page.wait_for_load_state('networkidle')
     page.get_by_text('Where you sell tickets').wait_for()
-    page.locator('.card', has_text='How it sells').get_by_role('tab', name='Abroad').click()
-    expect(page.locator('.card', has_text='How it sells')).to_contain_text('Sales team abroad')
+    page.locator('.card', has_text='Where you sell tickets').get_by_role('tab', name='Abroad').click()
+    expect(page.locator('.card', has_text='Where you sell tickets')).to_contain_text('Sales team abroad')
     if sql(f"select count(*) from seat_limits s join airports a on a.country = s.country where a.iata = '{far}'") == '1':
         expect(page.locator('.card', has_text='Seats India')).to_contain_text('Airlines in this world may fly')
     shot(page, 'p07c-sell-abroad')
@@ -329,20 +314,13 @@ with sync_playwright() as p:
     page.goto(dom_url); page.wait_for_load_state('networkidle')
     page.get_by_text('How full, last 4 weeks').wait_for()
 
-    print('insights: last flights, how it compares, what works where, practice flight')
+    print('last flights; What works where and the practice flight are gone (0067)')
     page.get_by_text('Last flights').wait_for()
     expect(page.locator('.card', has_text='Last flights')).to_contain_text('flew of')
     expect(page.locator('.card', has_text='Last flights')).to_contain_text('A typical flight in week')
-    expect(page.locator('.card', has_text='How it compares')).to_be_visible()
-    go(page, '/insights')
-    page.get_by_text('Audit your routes').wait_for()
-    expect(page.locator('.card').first).to_be_visible()
-    shot(page, 'p07c-insights')
-    page.get_by_role('tab', name='Practice flight').click()
-    page.get_by_text('How each way did').wait_for()
-    page.locator('tr', has_text='Top fares').click()
-    page.get_by_text('Top fares: the sale week by week').wait_for()
-    shot(page, 'p07d-practice')
+    go(page, '/insights'); page.wait_for_timeout(600)
+    expect(page.get_by_text('Practice flight')).to_have_count(0)
+    page.get_by_text("Last week's profit").wait_for()   # the old address leads Home
     go(page, '/network'); page.wait_for_timeout(600)
     page.locator('.list .item.link').first.click()
     page.get_by_text('How full, last 4 weeks').wait_for()
@@ -579,7 +557,7 @@ with sync_playwright() as p:
     sql(f"delete from events where world_id = '{WORLD}' and kind = 'airport_closed'")
 
     print('the consultant: the admin asks Claude (a stub here) for a report and does one of its actions (spec 14.25)')
-    assert sql("select count(*) from route_plans p join airlines a on a.id = p.airline_id where a.name = 'Tarang Air' and p.strategy = 'fill'") == '0'
+    assert sql("select count(*) from route_plans p join airlines a on a.id = p.airline_id where a.name = 'Tarang Air' and p.conn_share = 0.5") == '0'
     go(page, '/'); page.get_by_role('button', name='Menu').click()
     page.locator('.sheet .item', has_text='Consultant').click()
     page.get_by_text('Fee for a report').wait_for()
@@ -591,10 +569,10 @@ with sync_playwright() as p:
     expect(page.get_by_role('button', name='Do it')).to_have_count(2)
     shot(page, 'p13c-consultant')
     page.get_by_role('button', name='Do it').first.click()
-    expect(page.locator('.sheet')).to_contain_text('as Fill')
+    expect(page.locator('.sheet')).to_contain_text('connections on')
     page.locator('.sheet').get_by_role('button', name='Do it').click()
-    toast_ok(page, 'Done: Sell')
-    assert sql("select count(*) from route_plans p join airlines a on a.id = p.airline_id where a.name = 'Tarang Air' and p.strategy = 'fill'") == '1'
+    toast_ok(page, 'Done:')
+    assert sql("select count(*) from route_plans p join airlines a on a.id = p.airline_id where a.name = 'Tarang Air' and p.network and p.conn_share = 0.5") == '1'
     assert sql("select count(*) from transactions t join airlines a on a.id = t.airline_id where a.name = 'Tarang Air' and t.kind = 'consultant'") == '1'
     assert sql("select status || ' ' || tokens_cached || ' ' || (cost_usd > 0) from consultant_reports") == 'done 2600 true'
     assert sql("select jsonb_array_length(report->'dropped') || ' ' || (report->'dropped'->0->>'reason') from consultant_reports") == '1 aircraft_id 00000000-0000-0000-0000-000000000000 was not in the look-ups'
@@ -606,7 +584,7 @@ with sync_playwright() as p:
     # the whole conversation is kept for admins (migration 0050): both turns, the look-ups as sent, the raw report
     tr = json.loads(sql("select trace::text from consultant_traces"))
     t1, t2 = tr['turns']
-    assert tr['fn_version'] == 4 and tr['end']['ok'] and tr['opening'].startswith("Write this week's report"), tr.get('end')
+    assert tr['fn_version'] == 5 and tr['end']['ok'] and tr['opening'].startswith("Write this week's report"), tr.get('end')
     assert [b['type'] for b in t1['content']] == ['text', 'tool_use', 'tool_use', 'tool_use'] and t1['stop_reason'] == 'tool_use'
     assert [r['name'] for r in t1['results']] == ['overview', 'routes', 'fleet'] and all(r['content'] and r['chars'] > 0 for r in t1['results'])
     assert t1['attempts'][0]['status'] == 200 and t1['usage']['cache_creation_input_tokens'] == 2600
@@ -618,7 +596,7 @@ with sync_playwright() as p:
     print('the logs (migration 0051): the player\'s decisions, join attempts, a crash the app reports')
     uid = sql(f"select id from auth.users where email = '{EMAIL}'")
     assert int(sql(f"select count(*) from activity_log where user_id = '{uid}' and api_role = 'authenticated' and action = 'public.found_airline'")) >= 1
-    assert int(sql(f"select count(*) from activity_log where user_id = '{uid}' and action = 'public.set_strategy' and changes->'strategy'->>1 = 'fill'")) >= 1
+    assert int(sql(f"select count(*) from activity_log where user_id = '{uid}' and action = 'public.set_network' and (changes->'conn_share'->>1)::numeric = 0.5")) >= 1
     assert int(sql("select count(*) from app_events where kind = 'join' and message = 'ok'")) >= 1
     assert sql(f"select count(*) from app_events where args::text like '%{CODE}%' or detail::text like '%{CODE}%' or message like '%{CODE}%'") == '0'
     mark = len(errors)
@@ -823,8 +801,12 @@ start_pt = as_user(PLAYER, f"select public.start_price_test('{o_al}', '{o_rt}')"
 assert start_pt.startswith('ERROR') and 'not your airline' in start_pt, f"starting another airline's price test: {start_pt[:120]}"
 reg_n = as_user(PLAYER, "select count(*) from player_actions")   # 0065: the register is read by players, never written
 as_user(PLAYER, "update player_actions set consultant = false, why_not = 'x' where fn = 'borrow'")
-assert int(reg_n) >= 42 and sql("select consultant::text from player_actions where fn = 'borrow'") == 'true', f"the register: {reg_n} rows read, or a player wrote it"
+assert int(reg_n) >= 39 and sql("select consultant::text from player_actions where fn = 'borrow'") == 'true', f"the register: {reg_n} rows read, or a player wrote it"
 assert sql("select count(*) from game.register_gaps()") == '0', "a player's function has no row in the register"
+gone = as_user(PLAYER, f"select public.set_strategy('{p_al}', '{p_rt}', 'top')")   # 0067: a route has no way of selling of its own
+assert gone.startswith('ERROR') and 'does not exist' in gone, f"a route's own way of selling: {gone[:120]}"
+assert as_user(PLAYER, 'select count(*) from sector_insights') == '0', 'a player reads What works where'
+print(f"  the old selling functions are gone (0067); What works where is closed to players ({sql('select count(*) from sector_insights')} rows kept for the computer-run airlines)")
 own_start = as_user(PLAYER, f"select public.start_price_test('{p_al}', '{p_rt}')")   # 0064: autopilot starts it, never a player
 assert own_start.startswith('ERROR') and 'by itself' in own_start, f"a player starting the own price research: {own_start[:120]}"
 write_pt = as_user(PLAYER, f"insert into price_tests (world_id, airline_id, route_id, a, b, start_week, end_week) select world_id, airline_id, id, least(origin, dest), greatest(origin, dest), 1, 2 from routes where id = '{p_rt}'")

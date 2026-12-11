@@ -22,7 +22,7 @@ export async function checks9(t) {
   ok('a route opened in the pre-launch flies from the first flights, and sells Balanced', (await one(`select first_flight_day from public.routes where id = $1`, [rt])) === 92
     && (await one(`select strategy from public.route_plans where route_id = $1`, [rt])) === 'balanced');
   await fails('fares are no longer set by hand', `select public.set_fares('${P}', '${rt}', 5000)`, /choose a strategy/);
-  await fails('only the four strategies', `select public.set_strategy('${P}', '${rt}', 'cheap')`, /Choose Fill every seat/);
+  await fails('only the four strategies', `select public.set_rm_network('${P}', 'cheap')`, /Choose Fill every seat/);   // 0067: the way is the whole airline's
 
   const day = () => one(`select game_day from public.worlds where id = $1`, [W]);
   const run = async (n) => { for (let i = 0; i < n; i++) await q(`select game.run_day($1)`, [W]); };
@@ -39,12 +39,12 @@ export async function checks9(t) {
   ok('nothing flies in the pre-launch', (await one(`select count(*)::int from public.route_daily where route_id = $1`, [rt])) === 0);
 
   // strategies change the fares of the flight week that goes on sale (adj starts at 1, 26 weeks out)
-  await q(`select public.set_strategy($1, $2, 'top')`, [P, rt]);
+  await q(`update public.route_plans set strategy = 'top' where route_id = $1`, [rt]);   // 0067: no player function sets one route's way
   await run(7);
   const top = Number(await one(`select price_e from public.route_weeks where route_id = $1 and week = 27`, [rt]));
   ok('a flight week goes on sale at 0.85 of the reference fare with Balanced, 1.00 with Top fares',
     Math.abs(wk[12].price_e / ref - 0.85) < 0.01 && Math.abs(top / ref - 1) < 0.01, `${wk[12].price_e} and ${top} against ${ref}`);
-  await q(`select public.set_strategy($1, $2, 'balanced')`, [P, rt]);
+  await q(`update public.route_plans set strategy = 'balanced' where route_id = $1`, [rt]);
 
   // a flight week overbooked beyond its seats: those who turn up beyond the seats cannot board
   await q(`update public.route_weeks set bk_l = seats_e * 1.3, rev_e = seats_e * 1.3 * 6000 where route_id = $1 and week = 15`, [rt]);
@@ -122,7 +122,7 @@ export async function checks9(t) {
   const U2 = '00000000-0000-0000-0000-0000000000b9';
   await q(`insert into auth.users (id) values ($1) on conflict do nothing`, [U2]);
   await as(U2);
-  await fails('a player cannot change another airline\'s strategy', `select public.set_strategy('${P}', '${r2}', 'top')`, /not your airline/);
+  await fails('a player cannot change another airline\'s strategy', `select public.set_rm_network('${P}', 'top')`, /not your airline/);
   await as(null);
   await q(`delete from public.worlds where id = $1`, [W]);
 }

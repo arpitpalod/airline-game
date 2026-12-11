@@ -7,7 +7,8 @@ export async function checks51(t) {
   // ---------- the register covers everything, and says only what is true of the functions ----------
   const gaps = await q(`select fn from game.register_gaps()`);
   const n = (await q(`select count(*)::int as rows, count(*) filter (where consultant)::int as offered from public.player_actions`))[0];
-  ok('every function a signed-in player can call that may change something has a row', gaps.length === 0 && n.rows >= 42, `${n.rows} rows, ${n.offered} the consultant may recommend; without a row: ${gaps.map((x) => x.fn).join(', ') || 'none'}`);
+  ok('every function a signed-in player can call that may change something has a row', gaps.length === 0 && n.rows >= 39,   // 42 with 0065; three went with their functions in 0067
+    `${n.rows} rows, ${n.offered} the consultant may recommend; without a row: ${gaps.map((x) => x.fn).join(', ') || 'none'}`);
   await db.exec('begin');
   try {
     await db.exec(`create function public.set_something_new(p_airline uuid, p_x int) returns void language sql as 'select'; grant execute on function public.set_something_new(uuid, int) to authenticated`);
@@ -44,8 +45,8 @@ export async function checks51(t) {
     await fails('a text naming a game value that does not exist is refused', `select public.action_list(false)`, /does not exist: no_such_value/);
   } finally { await db.exec('rollback'); }
   ok('the consultant is offered the selling levers built since 0052, the studies and connections; not what players are refused',
-    ['set_pricing', 'set_rm_network', 'set_rm_route', 'set_forecast', 'set_network', 'route_study', 'hub_study', 'set_strategy', 'set_rotation'].every((f) => offered.some((a) => a.fn === f))
-    && !['set_fares', 'set_pilot_policy', 'start_price_test', 'set_rm_weeks', 'lever_quote'].some((f) => offered.some((a) => a.fn === f))
+    ['set_pricing', 'set_rm_network', 'set_forecast', 'set_network', 'route_study', 'hub_study', 'set_rotation'].every((f) => offered.some((a) => a.fn === f))
+    && !['set_fares', 'set_pilot_policy', 'start_price_test', 'lever_quote', 'set_strategy', 'set_rm_route', 'set_rm_weeks'].some((f) => offered.some((a) => a.fn === f))
     && all.filter((a) => !a.consultant).every((a) => a.why_not), `${offered.length} offered of ${all.length}`);
 
   // ---------- who may read and write ----------

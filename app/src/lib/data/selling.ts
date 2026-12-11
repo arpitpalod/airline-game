@@ -1,7 +1,7 @@
 // Selling ahead (migration 0019): strategies, each route's plan, network selling, where it sells, its flight weeks.
 import { useQuery } from '@tanstack/react-query';
 import { call, rows, supabase } from '../api';
-import type { AirlineRm, ChairData, ChairPoint, ChairWeeks, NetPlan, Overbook, PosKey, PosOption, PriceTest, QuickWinsData, RmAlert, RmWeek, RoutePlan, RouteWeek, Strategy, WeekPlan, Autopilot } from '../types';
+import type { AirlineRm, ChairData, ChairPoint, ChairWeeks, NetPlan, PosKey, PosOption, PriceTest, QuickWinsData, RoutePlan, RouteWeek, Strategy, Autopilot } from '../types';
 import { useGame } from './core';
 
 export function useStrategies() {
@@ -81,34 +81,6 @@ export function useAirlineRm() {
   });
 }
 
-/** 0052: each route's own overbooking and Saver closing (null: the network's). */
-export function useRouteRm() {
-  const { airline } = useGame();
-  return useQuery({
-    queryKey: ['a', airline.id, 'route_plans', 'rm'],
-    queryFn: async () => Object.fromEntries((await rows<{ route_id: string; overbook: Overbook | null; saver_days: number | null }>(supabase.from('route_plans')
-      .select('route_id,overbook,saver_days').eq('airline_id', airline.id))).map((p) => [p.route_id, p])) as Record<string, { overbook: Overbook | null; saver_days: number | null }>,
-  });
-}
-
-/** 0052: a route's flight weeks with levers of their own. */
-export function useWeekPlans(routeId: string | undefined) {
-  const { airline } = useGame();
-  return useQuery({
-    queryKey: ['a', airline.id, 'route_week_plans', routeId], enabled: !!routeId,
-    queryFn: () => rows<WeekPlan>(supabase.from('route_week_plans').select('*').eq('route_id', routeId!).order('week')),
-  });
-}
-
-/** 0052: everything about one flight week, from the server. */
-export function useRmWeek(routeId: string, week: number | null) {
-  const { airline, world } = useGame();
-  return useQuery({
-    queryKey: ['a', airline.id, 'rm_week', routeId, week, world.game_day], enabled: week != null,
-    queryFn: () => call<RmWeek>('rm_week', { p_airline: airline.id, p_route: routeId, p_week: week }),
-  });
-}
-
 /** 0058: the quick wins a new airline has left, and what each is worth. */
 export function useQuickWins() {
   const { airline, world } = useGame();
@@ -160,14 +132,5 @@ export function usePriceTest(routeId: string | undefined) {
   return useQuery({
     queryKey: ['a', airline.id, 'priceTest', routeId ?? null, world.game_day], enabled: !!routeId && world.rm === 'v2' && world.selling,
     queryFn: () => call<PriceTest>('price_test', { p_airline: airline.id, p_route: routeId }),
-  });
-}
-
-/** 0052: flight weeks worth a look: sold out early, well ahead of or behind the route's usual curve. */
-export function useRmAlerts(routeId?: string) {
-  const { airline, world } = useGame();
-  return useQuery({
-    queryKey: ['a', airline.id, 'rm_alerts', routeId ?? null, world.game_day], enabled: world.rm === 'v2' && world.selling,
-    queryFn: () => call<RmAlert[]>('rm_alerts', { p_airline: airline.id, p_route: routeId ?? null }),
   });
 }

@@ -108,10 +108,10 @@ export async function checks52(t) {
   await as(null);
   const ls = await one(`select public.consultant_data($1, 'selling', '{}')`, [st.report_id]);
   const lr = ls.routes.find((x) => x.route_id === R).not_knowing_the_market;
-  ok('the consultant\'s selling look-up carries each route\'s health, and its playbook (version 5) says what it means',
+  ok('the consultant\'s selling look-up carries each route\'s health, and its playbook (from version 5) says what it means',
     lr.rupees_lost_in_100 === r.lost && lr.band === r.band && lr.a_week === r.lost_week && lr.forecast_started_from === 'none'
     && ls.routes.find((x) => x.route_id === RN).not_knowing_the_market.band === null
-    && st.playbook.includes('## 12. How well autopilot knows a route') && Number(await one(`select max(version) from public.consultant_playbook where active`)) === 5);
+    && st.playbook.includes('## 12. How well autopilot knows a route') && Number(await one(`select max(version) from public.consultant_playbook where active`)) >= 5);
   await q(`select public.consultant_finish($1, false, null, 0, 0, 0, 0, 'check')`, [st.report_id]);
   await setp({ consultant_open: 0 });
 }

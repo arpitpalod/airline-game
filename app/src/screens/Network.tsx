@@ -2,11 +2,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { call } from '../lib/api';
-import { useBases, useFleet, useGame, useMarketsFrom, useRouteDaily, useRoutes, useStrategies } from '../lib/data';
+import { useBases, useFleet, useGame, useMarketsFrom, useRouteDaily, useRoutes } from '../lib/data';
 import { lfTone, routeStat } from '../lib/derive';
 import { marketTotal, marketWeek, pairKey } from '../lib/game';
 import { currentWeek, homeAirport, inr, money, num, pct, weekOf } from '../lib/format';
-import type { Market, StrategyKey } from '../lib/types';
+import type { Market } from '../lib/types';
 import { WorldMap } from '../components/WorldMap';
 import { useAction } from '../components/toast';
 import { AutopilotList } from '../components/Autopilot';
@@ -175,8 +175,6 @@ function OpenRouteSheet({ initial, bases, markets, onClose, flying, airlineId }:
   initial: { base?: string; dest?: string }; bases: string[]; markets?: Record<string, Market>; onClose: () => void; flying: Set<string>; airlineId: string;
 }) {
   const { ref, world, airline } = useGame();
-  const strategies = useStrategies();
-  const [strat, setStrat] = useState<StrategyKey>('balanced');
   // selling worlds: on sale at once, first flight two weeks on (and not before the airline's first flights)
   const firstWeek = Math.max(currentWeek(world) + Math.round((ref.param.route_lead_days ?? 14) / 7), weekOf(airline.first_flight_day));
   const [base, setBase] = useState(initial.base ?? bases[0]);
@@ -222,17 +220,7 @@ function OpenRouteSheet({ initial, bases, markets, onClose, flying, airlineId }:
           {turboOnly && <div className="card warn small">{turboOnly.city} takes turboprops only: only an ATR 72 can fly this route.{canLand ? '' : ' You have none yet: lease, order or wet-lease one before its first flight, or the launch is paid for a route nothing flies.'}</div>}
           {flying.has(pairKey(base, dest)) && <div className="card warn small">You already fly this route.</div>}
           <StudyCard a={base} b={dest} />
-          {world.selling ? (
-            <Field label="How it sells" hint={`It goes on sale now, 26 weeks ahead; the first flight is in week ${firstWeek}. You can change this any time.`}>
-              <div className="choices">
-                {(strategies.data ?? []).map((x) => (
-                  <button key={x.key} type="button" className={`choice${strat === x.key ? ' on' : ''}`} onClick={() => setStrat(x.key)}>
-                    <div className="t">{x.name}</div><div className="d">{x.blurb}</div>
-                  </button>
-                ))}
-              </div>
-            </Field>
-          ) : (
+          {world.selling ? <p className="small muted">On sale at once, a year ahead · first flight in week {firstWeek}</p> : (
             <Field label="Economy fare" hint="Start near the reference fare. You can change it any time; it counts for the week being played.">
               <div className="row">
                 <input className="input num" type="number" inputMode="numeric" step={100} value={fareVal} onChange={(e) => setFare(Number(e.target.value))} style={{ maxWidth: 180 }} />
@@ -247,7 +235,6 @@ function OpenRouteSheet({ initial, bases, markets, onClose, flying, airlineId }:
             <Button busy={busy === 'open'} disabled={launchShort > 0} onClick={async () => {
               const id = await run('open', async () => {
                 const rid = await call<string>('open_route', { p_airline: airlineId, p_origin: base, p_dest: dest, p_fare_econ: Math.round(fareVal), p_fare_biz: null });
-                if (world.selling && strat !== 'balanced') await call('set_strategy', { p_airline: airlineId, p_route: rid, p_strategy: strat });
                 return rid;
               }, 'Route opened. Now put an aircraft on it: its flights go on sale this week.');
               if (id) { onClose(); nav(`/route/${id}?assign=1`); }
