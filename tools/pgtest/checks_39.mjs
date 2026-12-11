@@ -63,7 +63,10 @@ export async function checks39(t) {
   ok('business travellers expected = 7 days x the pair x season x festival x growth x the world\'s size', Math.abs(T.expected.business - expB) <= 1, `${T.expected.business} vs ${expB.toFixed(1)}`);
   const nz = Number(await one(`select exp($1::float8 / sqrt(7) * game.hash_normal($2::text || 'BOM' || 'DEL' || $3::int) - $1::float8 ^ 2 / 14)`, [g.sd, W, wk]));
   ok('the truth = the expected week x hidden demand x the week\'s swing, the engine\'s own seed', Math.abs(T.parts.swing - nz) < 0.001
-    && Math.abs(T.truth.business - T.expected.business * T.parts.hidden.business * nz) <= 2 && T.parts.hidden.business === 1, `swing ${T.parts.swing} vs ${nz.toFixed(3)}, truth ${T.truth.business}`);
+    && Math.abs(T.truth.business - T.expected.business * T.parts.hidden.business * nz) <= 2 && T.parts.hidden.business >= 1,
+    // (hidden demand is 1 unless a hidden-demand event drawn at random in an earlier check file covers this pair and week:
+    // seen once in six full runs on 11 Dec 2026, when "=== 1" failed; the product is what is checked)
+    `swing ${T.parts.swing} vs ${nz.toFixed(3)}, hidden ${T.parts.hidden.business}, truth ${T.truth.business}`);
   const d2 = await one(`select public.data_bank($1, 'BOM', 'DEL', $2)`, [W, wk]);
   ok('asked twice, it answers the same', JSON.stringify(d2.travellers) === JSON.stringify(d.travellers) && JSON.stringify(d2.booking_curve) === JSON.stringify(d.booking_curve));
   const other = await one(`select public.data_bank($1, 'BOM', 'DEL', $2)`, [W, wk + 1]);

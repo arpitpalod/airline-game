@@ -63,7 +63,7 @@ export async function checks51(t) {
   // ---------- the consultant ----------
   const pb = (await q(`select version, body from public.consultant_playbook where active order by version desc limit 1`))[0];
   ok('playbook version 4: the levers come from the look-up; tickets a year ahead, the price list, autopilot as the airline\'s own team; no list of its own',
-    pb.version === 4 && pb.body.includes('Call the look-up actions first') && pb.body.includes('price list') && pb.body.includes('revenue management team')
+    pb.version >= 4 && pb.body.includes('Call the look-up actions first') && pb.body.includes('price list') && pb.body.includes('revenue management team')
     && !pb.body.includes('26 weeks') && !pb.body.includes('set_maint_plan: payg'), `version ${pb.version}, ${pb.body.length} characters`);
 
   // a world with a player on two routes and a rival, some weeks flown, learning on

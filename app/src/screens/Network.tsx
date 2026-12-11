@@ -9,6 +9,7 @@ import { currentWeek, homeAirport, inr, money, num, pct, weekOf } from '../lib/f
 import type { Market, StrategyKey } from '../lib/types';
 import { WorldMap } from '../components/WorldMap';
 import { useAction } from '../components/toast';
+import { AutopilotList } from '../components/Autopilot';
 import { Badge, Bar, Button, Empty, Field, Icon, Loading, PageHeader, Seg, Sheet } from '../components/ui';
 import { HubStudyCard, StudyCard } from '../components/Study';
 import { CashButton, ShortNote, useShort } from '../components/Cash';
@@ -53,6 +54,7 @@ export function Network() {
           <p className="tiny muted">Tap an airport to open a base or a route there.</p>
         </div>
         <div className="stack">
+          <AutopilotList />
           <div className="card flush">
             <div className="card-title" style={{ padding: '14px 16px 0' }}><h2>Your routes</h2><span className="small muted">last 7 days</span></div>
             {net.isLoading ? <div style={{ padding: 16 }}><Loading /></div> : routes.length === 0 ? (

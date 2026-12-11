@@ -512,31 +512,45 @@ with sync_playwright() as p:
     page.wait_for_function("document.querySelector('[data-chair-hand]') === null", timeout=20000)
     assert sql(f"select count(*) from route_week_plans where route_id = '{crid}'") == '0', 'the weeks did not go back to autopilot'
     print(f'  weeks {picked}: forecast {want_pct}% quoted both ways ({" | ".join(qt.split(chr(10))[:6])}), set, and put back')
-    print('price research: nothing while autopilot knows every market; with its learning on, autopilot starts it by itself and the card has no button (migrations 0063, 0064)')
-    assert page.locator('[data-chair="ptest"]').count() == 0, 'price research is shown while autopilot knows every market'
+    print('autopilot on a route: nothing while it knows every market; with its learning on, its health, what it is doing, and no button (migrations 0064, 0066)')
+    assert page.locator('[data-autopilot]').count() == 0, 'autopilot\'s card is shown while autopilot knows every market'
     sql("update game_params set num = 0.84 where key = 'autopilot_skill'")
-    assert sql("select num from game_params where key = 'ptest_auto'") == '1', 'price research does not start by itself'
+    assert sql("select num from game_params where key = 'ptest_auto'") == '1', 'trying out fares does not start by itself'
     page.reload(); page.wait_for_load_state('networkidle')
-    page.locator('[data-chair="capacity"]').wait_for(timeout=20000)
-    assert page.locator('[data-chair="ptest"]').count() == 0, 'price research is shown before autopilot has started it'
+    apc = page.locator('[data-autopilot="route"]'); apc.wait_for(timeout=20000)
+    expect(apc).to_contain_text('Autopilot')
+    expect(apc).to_contain_text('lost in every ₹100')
+    expect(apc).to_contain_text('Counting travellers')
+    expect(apc).to_contain_text('started from')
+    shown = float(apc.locator('[data-autopilot-lost]').inner_text().replace('₹', ''))
+    want = sql(f"select (public.autopilot(r.airline_id, r.id) -> 'routes' -> 0 ->> 'lost') || ' ' || (public.autopilot(r.airline_id, r.id) -> 'routes' -> 0 ->> 'band') from routes r where r.id = '{crid}'").split()
+    assert abs(shown - float(want[0])) < 0.051 and apc.get_attribute('data-band') == want[1], f'the card shows {shown}, the server says {want}'
+    expect(apc).to_contain_text({'green': 'Knows it well', 'orange': 'Getting there', 'red': 'Learning'}[want[1]])
     sql("select game.ptest_week(id, game_day + 1) from worlds where name = 'World 1'")   # the engine's step at the next week of selling
     got = sql(f"select (t.start_week - (w.game_day + 6) / 7) || ',' || (t.end_week - t.start_week) from price_tests t join worlds w on w.id = t.world_id where t.route_id = '{crid}'")
-    assert got == '1,4', f'autopilot did not start its price research on the route: {got}'
+    assert got == '1,4', f'autopilot did not start trying out fares on the route: {got}'
     page.reload(); page.wait_for_load_state('networkidle')
-    ptc = page.locator('[data-chair="ptest"]'); ptc.wait_for(timeout=20000)
-    expect(ptc).to_contain_text('Trying out fares')
-    expect(ptc).to_contain_text('starts next week')
-    expect(ptc).to_contain_text('8% dearer one day, 8% cheaper the next')
-    assert ptc.get_by_role('button').count() == 0, 'the price research card has a button'
-    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the route page with price research is wider than the phone'
-    assert page.evaluate("[...document.querySelectorAll('[data-chair]')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a chair card is wider than its card'
-    assert page.locator('[data-chair] p').evaluate_all('els => els.every(e => e.innerText.length < 90)'), 'a line on the chair is a paragraph'
-    ptc.scroll_into_view_if_needed()
-    shot(page, 'p11i-price-research')
-    print('  ' + ptc.inner_text().replace(chr(10), ' | ')[:160])
+    apc = page.locator('[data-autopilot="route"]'); apc.wait_for(timeout=20000)
+    expect(apc).to_contain_text('Trying out fares · starts next week')
+    assert apc.get_by_role('button').count() == 0, 'autopilot\'s card has a button'
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the route page with autopilot\'s card is wider than the phone'
+    assert page.evaluate("[...document.querySelectorAll('[data-chair], [data-autopilot]')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a card is wider than its card'
+    assert page.locator('[data-chair] p, [data-autopilot] p').evaluate_all('els => els.every(e => e.innerText.length < 90)'), 'a line on the route page is a paragraph'
+    apc.scroll_into_view_if_needed()
+    shot(page, 'p11i-autopilot')
+    print('  ' + apc.inner_text().replace(chr(10), ' | ')[:230])
+    go(page, '/network')
+    apl = page.locator('[data-autopilot="list"]'); apl.wait_for(timeout=20000)
+    expect(apl).to_contain_text('least known first')
+    if want[1] == 'green':
+        expect(apl).to_contain_text('Knows every route well')
+    else:
+        expect(apl.locator(f'[data-autopilot-row="{want[1]}"]').first).to_contain_text('a week')
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the routes screen with autopilot\'s list is wider than the phone'
+    shot(page, 'p11j-autopilot-list')
+    print('  ' + apl.inner_text().replace(chr(10), ' | ')[:200])
     sql(f"delete from price_tests where route_id = '{crid}'")   # the rest plays as before it
     sql("update game_params set num = 1 where key = 'autopilot_skill'")
-    page.reload()
     print('move the leased aircraft to BOM, then refit it')
     go(page, '/fleet')
     expect(page.locator('.card.link', has_text='Wet lease').first).to_contain_text('Result last week')
