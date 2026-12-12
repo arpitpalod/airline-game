@@ -32,3 +32,6 @@ fingerprint weeks c465cb527032092e3ce091819e2be076 (10444) days 0b432c87eb9e2f65
 # fingerprint weeks 40752583b32950efde3565691c098265 (9967) days 47e6ef878f24b9f78248ea8088a1d2e1 (4800)
 # 0068 (the result of a forecast set by hand, 12 Dec 2026): nothing in it is read by the engine; the run prints the line above.
 # 0069 (connections as the chair's second card, 12 Dec 2026): the engine is untouched; the run prints the line above.
+# 0070 (connections sell again where nobody flies direct, 12 Dec 2026; a rule change): a city pair with no nonstop that
+# an airline joins through its hub has a market, for flight weeks at most conn_only_weeks (16) ahead. It prints:
+# fingerprint weeks 0b285dc0b1e62c7c83d0b48e1e2ac453 (9753) days d05923473dd540d06dba057c30255ec4 (4800)
