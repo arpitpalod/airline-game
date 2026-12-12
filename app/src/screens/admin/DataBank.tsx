@@ -45,10 +45,10 @@ export type DataBankRoute = {
   };
   /** 0072: connections over this city pair, and over this sector as one flight of a connection */
   conn?: {
-    rule: { times_direct_at_most: number; each_flight_at_least_km: number; fare_share_from: number; fare_share_to: number; pair_fare: number; cheapest_nonstop: number | null; reference_fare: number };
+    rule: { times_direct_at_most: number; each_flight_at_least_km: number; cut_at_most: number; cut_per_empty_share: number; pair_fare: number; cheapest_nonstop: number | null; reference_fare: number };
     sold: { airline: string; name: string; change_at: string; week: number | null; week_fare: number | null; last4: number; last4_money: number }[];
     offered: { airline: string; name: string; change_at: string; both_sell: boolean; times_direct: number }[];
-    through: { airports: number; largest: { change_at: string; city: string; km: number; times_direct: number; fare: number; wins_pct: number }[] };
+    through: { airports: number; largest: { change_at: string; city: string; km: number; times_direct: number; fare: number; fare_deepest: number; wins_pct: number; wins_pct_deepest: number }[] };
     flows: { airline: string; pair: string; change_at: string; travellers: number; money_here: number }[];
   } | null;
   no_shows_pct: ByType;
@@ -301,7 +301,7 @@ function Connections({ d }: { d: DataBankRoute }) {
       {x && (
         <>
           <p className="small" style={{ margin: 0 }} data-conn-rule>
-            A connection may be {x.rule.times_direct_at_most} times direct at most, each flight {num(x.rule.each_flight_at_least_km)} km or more, and sells at {Math.round(100 * x.rule.fare_share_from)} to {Math.round(100 * x.rule.fare_share_to)}% of this pair's own fare: {inr(x.rule.pair_fare)} ({x.rule.cheapest_nonstop != null ? 'the cheapest nonstop' : 'its reference fare, nobody flies it'})
+            A connection may be {x.rule.times_direct_at_most} times direct at most, each flight {num(x.rule.each_flight_at_least_km)} km or more, and sells at this pair's own fare, {inr(x.rule.pair_fare)} ({x.rule.cheapest_nonstop != null ? 'the cheapest nonstop' : 'its reference fare, nobody flies it'}), less each flight's cut: the share of its seats expected to fly empty, {Math.round(100 * x.rule.cut_at_most)}% at most
           </p>
           {x.sold.length === 0 ? <p className="small muted" data-conn-sold>Nobody has sold a connection over this pair.</p> : (
             <table className="table fit" data-conn-sold>
@@ -319,8 +319,8 @@ function Connections({ d }: { d: DataBankRoute }) {
           )}
           {x.through.largest.length === 0 ? <p className="small muted" data-conn-through>No airport joins this pair within the limit.</p> : (
             <table className="table fit" data-conn-through>
-              <thead><tr><th>Could be joined through ({x.through.airports} airports, busiest first)</th><th className="r">Times direct</th><th className="r">Fare at Balanced</th><th className="r">Wins, if the only way</th></tr></thead>
-              <tbody>{x.through.largest.map((r) => <tr key={r.change_at}><td>{r.change_at} {r.city}<div className="tiny muted">{num(r.km)} km</div></td><td className="r num">{r.times_direct}</td><td className="r num">{inr(r.fare)}</td><td className="r num">{r.wins_pct}%</td></tr>)}</tbody>
+              <thead><tr><th>Could be joined through ({x.through.airports} airports, busiest first)</th><th className="r">Times direct</th><th className="r">Fare<div className="tiny muted">no cut, deepest</div></th><th className="r">Wins, if the only way</th></tr></thead>
+              <tbody>{x.through.largest.map((r) => <tr key={r.change_at}><td>{r.change_at} {r.city}<div className="tiny muted">{num(r.km)} km</div></td><td className="r num">{r.times_direct}</td><td className="r num">{inr(r.fare)}<div className="tiny muted">{inr(r.fare_deepest)}</div></td><td className="r num">{r.wins_pct}%<div className="tiny muted">{r.wins_pct_deepest}%</div></td></tr>)}</tbody>
             </table>
           )}
           {x.flows.length > 0 && (

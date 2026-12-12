@@ -112,6 +112,14 @@ with sync_playwright() as p:
     assert sql("select num from game_params where key = 'autopilot_skill'") == '0.86', 'the skill was not saved'
     sql(f"update game_params set num = {int(skill0) / 100} where key = 'autopilot_skill'")
     shot(page, 'p04b-autopilot')
+    print('connections: the admin sets the longest way round and the cut for empty seats (migration 0073)')
+    cadm = page.locator('[data-admin="connections"]'); cadm.wait_for()
+    assert page.get_by_label('Longest way round, times direct').input_value() == '1.7' and page.get_by_label('Deepest cut on a flight, %').input_value() == '50'
+    page.get_by_label('Longest way round, times direct').fill('1.6')
+    cadm.get_by_role('button', name='Save').click()
+    toast_ok(page, 'next week of selling')
+    assert sql("select num from game_params where key = 'conn_calc_detour'") == '1.6', 'the way round was not saved'
+    sql("update game_params set num = 1.7 where key = 'conn_calc_detour'")
     print('the data bank: an admin reads a route\'s truth, read only (migration 0053)')
     page.get_by_role('heading', name='Data bank').wait_for()
     go(page, '/admin/databank')
@@ -132,6 +140,7 @@ with sync_playwright() as p:
     # 0072: the connections data bank on a pair nobody flies: the rule, nobody selling, the airports it could go through
     rule = page.locator('[data-conn-rule]'); rule.wait_for()
     expect(rule).to_contain_text('1.7 times direct at most'); expect(rule).to_contain_text('nobody flies it')
+    expect(rule).to_contain_text('50% at most')   # 0073: the cut is worked out on the go, up to this
     expect(page.locator('[data-conn-sold]')).to_contain_text('Nobody has sold a connection over this pair')
     assert page.locator('[data-conn-through] tbody tr').count() >= 3, 'no airports to join the pair through'
     expect(page.locator('[data-conn-through]')).to_contain_text('busiest first')
@@ -317,6 +326,7 @@ with sync_playwright() as p:
     print('connections (0069): with a second route through Delhi, four named settings; the first is chosen with nothing to work out, the second from what each brings')
     conn = page.locator('[data-chair="connections"]'); conn.wait_for()
     assert [r.get_attribute('aria-label') for r in conn.get_by_role('radio').all()] == ['Nonstop only', 'Locals first', 'Balanced', 'Feed the network']
+    expect(conn).to_contain_text('may take 3 seats in 10')   # 0073: a setting says only how many seats; autopilot works out the price
     expect(conn.get_by_role('radio', name='Nonstop only')).to_contain_text('now')
     expect(conn.locator('[data-conn-idle]')).to_contain_text('Brings nothing until another route through')
     expect(conn.get_by_role('button', name='Choose a setting')).to_be_disabled()

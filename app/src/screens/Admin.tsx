@@ -15,6 +15,7 @@ import { PlacesControl, SpeedControl } from './admin/Clock';
 import { DisruptionsAdmin } from './admin/Disruptions';
 import { StorageAdmin } from './admin/Storage';
 import { AutopilotAdmin } from './admin/Autopilot';
+import { ConnectionsAdmin } from './admin/Connections';
 import { BotsAdmin, StrategiesAdmin } from './admin/Bots';
 
 export function Admin() {
@@ -93,6 +94,7 @@ export function Admin() {
         </div>
       )}
       {admin && <AutopilotAdmin />}
+      {admin && <ConnectionsAdmin />}
       {admin && <StorageAdmin />}
       {admin && <DisruptionsAdmin />}
       {admin && <StrategiesAdmin />}
