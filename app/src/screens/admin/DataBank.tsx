@@ -43,13 +43,22 @@ export type DataBankRoute = {
     stop_pct_of_fare: ByType; detour_pct_of_fare: ByType; turned_away_try_a_connection: boolean;
     could_flow: { pair: string; change_at: string; other_sector: string; travellers: number; detour_pct: number }[];
   };
+  /** 0072: connections over this city pair, and over this sector as one flight of a connection */
+  conn?: {
+    rule: { times_direct_at_most: number; each_flight_at_least_km: number; fare_share_from: number; fare_share_to: number; pair_fare: number; cheapest_nonstop: number | null; reference_fare: number };
+    sold: { airline: string; name: string; change_at: string; week: number | null; week_fare: number | null; last4: number; last4_money: number }[];
+    offered: { airline: string; name: string; change_at: string; both_sell: boolean; times_direct: number }[];
+    through: { airports: number; largest: { change_at: string; city: string; km: number; times_direct: number; fare: number; wins_pct: number }[] };
+    flows: { airline: string; pair: string; change_at: string; travellers: number; money_here: number }[];
+  } | null;
   no_shows_pct: ByType;
   limits: { airports: { iata: string; runway_class: number; slots_a_day: number | null }[]; seats_between_countries: { country: string; allowed: number | null; used: number | null } | null };
   study: { flown: boolean; flying_day?: number; turned_away_day?: number; load?: number; untapped_day?: number; quick_width: number; full_width: number; next_quarter: number };
   year: { week: number; expected: number; truth: number; festival: string[]; hidden: boolean }[];
   airlines: Airline[];
 };
-type Pairs = { week: number; region: string; pairs: { a: string; b: string; airlines: number }[] };
+type Pair = { a: string; b: string; airlines: number };
+type Pairs = { week: number; region: string; pairs: Pair[]; by_connection?: Pair[]; by_nobody?: Pair[]; by_connection_all?: number; by_nobody_all?: number };
 
 const TYPES = [['business', 'Business', '#2457C5'], ['leisure', 'Leisure', '#0E8C7A'], ['budget', 'Budget', '#7B4BB3']] as const;
 
@@ -77,7 +86,19 @@ export function DataBank() {
       <div className="card stack">
         <Field label="Sector">
           <select className="input" value={pick || (first ? `${first.a}-${first.b}` : 'other')} onChange={(e) => setPick(e.target.value)}>
-            {(pairs.data?.pairs ?? []).map((p) => <option key={`${p.a}-${p.b}`} value={`${p.a}-${p.b}`}>{p.a} – {p.b} · {p.airlines} {p.airlines === 1 ? 'airline' : 'airlines'}</option>)}
+            <optgroup label="Flown nonstop">
+              {(pairs.data?.pairs ?? []).map((p) => <option key={`${p.a}-${p.b}`} value={`${p.a}-${p.b}`}>{p.a} – {p.b} · {p.airlines} {p.airlines === 1 ? 'airline' : 'airlines'}</option>)}
+            </optgroup>
+            {!!pairs.data?.by_connection?.length && (
+              <optgroup label={`Joined by connection only (${pairs.data.by_connection_all})`}>
+                {pairs.data.by_connection.map((p) => <option key={`c${p.a}-${p.b}`} value={`${p.a}-${p.b}`}>{p.a} – {p.b} · {p.airlines} connecting</option>)}
+              </optgroup>
+            )}
+            {!!pairs.data?.by_nobody?.length && (
+              <optgroup label={`Joined by nobody, though a hub could (${pairs.data.by_nobody_all})`}>
+                {pairs.data.by_nobody.map((p) => <option key={`n${p.a}-${p.b}`} value={`${p.a}-${p.b}`}>{p.a} – {p.b} · {p.airlines} could</option>)}
+              </optgroup>
+            )}
             <option value="other">Another pair, flown or not</option>
           </select>
         </Field>
@@ -266,6 +287,7 @@ function Price({ d }: { d: DataBankRoute }) {
 
 function Connections({ d }: { d: DataBankRoute }) {
   const c = d.connections;
+  const x = d.conn;
   return (
     <div className="card stack">
       <h2>Connections</h2>
@@ -276,6 +298,39 @@ function Connections({ d }: { d: DataBankRoute }) {
           <tr><td>Twice the distance</td>{TYPES.map(([k]) => <td key={k} className="r num">{num(c.detour_pct_of_fare[k])}%</td>)}</tr>
         </tbody>
       </table>
+      {x && (
+        <>
+          <p className="small" style={{ margin: 0 }} data-conn-rule>
+            A connection may be {x.rule.times_direct_at_most} times direct at most, each flight {num(x.rule.each_flight_at_least_km)} km or more, and sells at {Math.round(100 * x.rule.fare_share_from)} to {Math.round(100 * x.rule.fare_share_to)}% of this pair's own fare: {inr(x.rule.pair_fare)} ({x.rule.cheapest_nonstop != null ? 'the cheapest nonstop' : 'its reference fare, nobody flies it'})
+          </p>
+          {x.sold.length === 0 ? <p className="small muted" data-conn-sold>Nobody has sold a connection over this pair.</p> : (
+            <table className="table fit" data-conn-sold>
+              <thead><tr><th>Sells a connection</th><th>Changing at</th><th className="r">This week</th><th className="r">Last 4 flown</th></tr></thead>
+              <tbody>{x.sold.map((r) => <tr key={r.airline + r.change_at}><td>{r.name}<div className="tiny muted">{r.airline}</div></td><td>{r.change_at}</td>
+                <td className="r num">{r.week != null ? num(r.week) : '–'}{r.week_fare != null && <div className="tiny muted">{inr(r.week_fare)} each</div>}</td>
+                <td className="r num">{num(r.last4)}<div className="tiny muted">{inr(r.last4_money)}</div></td></tr>)}</tbody>
+            </table>
+          )}
+          {x.offered.length > 0 && (
+            <table className="table fit" data-conn-offered>
+              <thead><tr><th>Two routes join it</th><th>Changing at</th><th className="r">Times direct</th><th>Both sell connections</th></tr></thead>
+              <tbody>{x.offered.map((r) => <tr key={r.airline + r.change_at}><td>{r.name}</td><td>{r.change_at}</td><td className="r num">{r.times_direct}</td><td>{r.both_sell ? 'Yes' : 'No'}</td></tr>)}</tbody>
+            </table>
+          )}
+          {x.through.largest.length === 0 ? <p className="small muted" data-conn-through>No airport joins this pair within the limit.</p> : (
+            <table className="table fit" data-conn-through>
+              <thead><tr><th>Could be joined through ({x.through.airports} airports, busiest first)</th><th className="r">Times direct</th><th className="r">Fare at Balanced</th><th className="r">Wins, if the only way</th></tr></thead>
+              <tbody>{x.through.largest.map((r) => <tr key={r.change_at}><td>{r.change_at} {r.city}<div className="tiny muted">{num(r.km)} km</div></td><td className="r num">{r.times_direct}</td><td className="r num">{inr(r.fare)}</td><td className="r num">{r.wins_pct}%</td></tr>)}</tbody>
+            </table>
+          )}
+          {x.flows.length > 0 && (
+            <table className="table fit" data-conn-flows>
+              <thead><tr><th>Flowed over this sector, last 4 flown</th><th>Changing at</th><th className="r">Travellers</th><th className="r">Money here</th></tr></thead>
+              <tbody>{x.flows.map((r) => <tr key={r.airline + r.pair + r.change_at}><td>{r.pair}<div className="tiny muted">{r.airline}</div></td><td>{r.change_at}</td><td className="r num">{num(r.travellers)}</td><td className="r num">{inr(r.money_here)}</td></tr>)}</tbody>
+            </table>
+          )}
+        </>
+      )}
       {c.could_flow.length === 0 ? <p className="small muted">No pair could sensibly connect over this sector.</p> : (
         <table className="table fit">
           <thead><tr><th>Could flow over it</th><th>Changing at</th><th className="r">Travellers a week</th></tr></thead>
