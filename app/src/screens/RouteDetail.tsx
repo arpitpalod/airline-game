@@ -8,7 +8,7 @@ import { cannotFly, maxWeekly, minTurn, pairKey, STATUS_LABEL, tripHours, weekHo
 import { big, inr, num, pct, plural, unit, weekOf } from '../lib/format';
 import { LoadChart } from '../components/charts';
 import { StudyCard } from '../components/Study';
-import { LastFlights, MarketMoves, NetworkCard, SellWhereCard } from '../components/Selling';
+import { LastFlights, MarketMoves, SellWhereCard } from '../components/Selling';
 import { ChairCeo } from '../components/Chair';
 import { useAction } from '../components/toast';
 import { useCutGuard } from '../components/CutCheck';
@@ -118,7 +118,7 @@ export function RouteDetail() {
         </div>
 
         <div className="stack-lg">
-          {world.selling ? <><SellWhereCard route={route} /><NetworkCard route={route} /></> : (
+          {world.selling ? <SellWhereCard route={route} /> : (
           <div className="card stack">
             <div className="card-title" style={{ marginBottom: 0 }}><h2>Fares</h2></div>
             <div className="field">

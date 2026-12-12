@@ -31,3 +31,4 @@ fingerprint weeks c465cb527032092e3ce091819e2be076 (10444) days 0b432c87eb9e2f65
 # its first day (the simulated players' new routes sold Balanced for a week first), and it prints:
 # fingerprint weeks 40752583b32950efde3565691c098265 (9967) days 47e6ef878f24b9f78248ea8088a1d2e1 (4800)
 # 0068 (the result of a forecast set by hand, 12 Dec 2026): nothing in it is read by the engine; the run prints the line above.
+# 0069 (connections as the chair's second card, 12 Dec 2026): the engine is untouched; the run prints the line above.

@@ -1,9 +1,9 @@
-// A route's selling cards: where an international route sells its tickets, what rivals did on its market, its last
-// flights, and connections over it. Fares are autopilot's or the price list's; the way of selling, overbooking and Saver
+// A route's selling cards: where an international route sells its tickets, what rivals did on its market and its last
+// flights (connections are the chair's second card, components/Chair.tsx). Fares are autopilot's or the price list's; the way of selling, overbooking and Saver
 // closing are the whole airline's (components/Rm.tsx).
 import { useMemo, useState } from 'react';
 import { call } from '../lib/api';
-import { useGame, useMarketsFrom, useMarketWatch, useNetPlans, usePosOptions, useRivals, useRoutePlans, useRoutes, useRouteWeeks, useSellWhere, useStrategies, useWorldAirlines } from '../lib/data';
+import { useGame, useMarketsFrom, useMarketWatch, usePosOptions, useRivals, useRoutePlans, useRouteWeeks, useSellWhere, useStrategies, useWorldAirlines } from '../lib/data';
 import { clock, pairKey } from '../lib/game';
 import { practice, practiceInput, verdict } from '../lib/insights';
 import { inr, money, num, pct, perDollar, realTime } from '../lib/format';
@@ -180,69 +180,6 @@ export function LastFlights({ route }: { route: Route }) {
       {booked > 0 && (
         <p className="tiny muted" style={{ margin: 0 }}>In these weeks {pct(noShows / booked, 1)} of bookings did not turn up{bumped >= 0.5 ? `; ${num(Math.round(2 * bumped))} could not board an overbooked flight and were compensated` : ''}{cut >= 0.5 ? `; ${num(Math.round(2 * cut))} were on flights you cut and were refunded` : ''}.</p>
       )}
-    </div>
-  );
-}
-
-/** Network selling (0039): whether the route also sells connections through its two airports, the share of its own
- * fare a connection pays it, and how many of its seats connections may take. */
-export function NetworkCard({ route, flat }: { route: Route; flat?: boolean }) {
-  const { airline } = useGame();
-  const net = useRoutes();
-  const plans = useNetPlans();
-  const weeks = useRouteWeeks(route.id);
-  const { run, busy } = useAction();
-  const [onSel, setOn] = useState<boolean | null>(null);
-  const [pctSel, setPct] = useState<number | null>(null);
-  const [shareSel, setShare] = useState<number | null>(null);
-  const now = plans.data?.[route.id];
-  if (!now) return null;
-  const isOn = onSel ?? now.network, p = pctSel ?? now.conn_pct, s = shareSel ?? now.conn_share;
-  const changed = isOn !== now.network || p !== now.conn_pct || s !== now.conn_share;
-  const ends = [route.origin, route.dest];
-  const partners = (net.data?.routes ?? []).filter((r) => r.id !== route.id && (ends.includes(r.origin) || ends.includes(r.dest)));
-  const partnersOn = partners.filter((r) => plans.data?.[r.id]?.network);
-  const flown = (weeks.data ?? []).filter((w) => w.flown_e != null).slice(-13);
-  const add = (f: (w: RouteWeek) => number) => flown.reduce((x, w) => x + f(w), 0);
-  const cx = add((w) => Number(w.bk_cx ?? 0) + Number(w.bk_cxb ?? 0)), rev = add((w) => Number(w.rev_cx ?? 0));
-  const disp = add((w) => Number(w.disp ?? 0)), pax = add(sold);
-  const econ = add((w) => w.bk_be + w.bk_l + w.bk_u), fare = econ > 0 ? add((w) => Number(w.rev_e)) / econ : 0;
-  const reset = () => { setOn(null); setPct(null); setShare(null); };
-  return (
-    <div className={flat ? 'stack' : 'card stack'} style={flat ? { borderTop: '1px solid var(--line)', paddingTop: 14 } : undefined}>
-      <div className="card-title" style={{ marginBottom: 0 }}>{flat ? <h3>Network selling</h3> : <h2>Network selling</h2>}<span className="small muted">connections through {ends.join(' or ')}</span></div>
-      <Seg block value={isOn ? 'on' : 'off'} onChange={(v) => setOn(v === 'on')}
-        options={[{ value: 'off', label: 'Nonstop only' }, { value: 'on', label: 'Also connections' }]} />
-      {isOn && (
-        <>
-          <div className="field">
-            <label>A connection pays this route</label>
-            <Seg block value={String(p)} onChange={(v) => setPct(Number(v))}
-              options={[0.6, 0.7, 0.8, 0.9, 1].map((x) => ({ value: String(x), label: pct(x) }))} />
-          </div>
-          <p className="tiny muted" style={{ margin: 0 }}>of this route's own fare that week, cabin by cabin; the connection's fare adds the other route's share of its fare. Lower sells more connections and earns less from each.</p>
-          <div className="field">
-            <label>Seats open to connections</label>
-            <Seg block value={String(s)} onChange={(v) => setShare(Number(v))}
-              options={[0, 0.1, 0.3, 0.5, 1].map((x) => ({ value: String(x), label: x === 0 ? 'None' : x === 1 ? 'All' : pct(x) }))} />
-          </div>
-          <p className="tiny muted" style={{ margin: 0 }}>More seats for connections fill emptier flights; on full flights connections take seats your own travellers would have paid for.</p>
-        </>
-      )}
-      <p className="small" style={{ margin: 0 }}>{partners.length === 0
-        ? `None of your other routes touches ${ends.join(' or ')}: a connection needs two of your routes through one airport.`
-        : `${partnersOn.length} of your ${partners.length} other routes through ${ends.join(' or ')} sell network-based. Each pair makes a connection when both do, and travellers between their far ends can book it.`}</p>
-      {flown.length > 0 && cx + disp > 0 && (
-        <div className="kv small">
-          <span>Connecting passengers, last {flown.length} weeks</span><span>{num(Math.round(2 * cx))} ({pct(pax > 0 ? cx / pax : 0)})</span>
-          <span>This route's part of their fares</span><span>{inr(2 * rev)}</span>
-          <span>Own travellers turned away while connections had seats</span><span>{num(Math.round(2 * disp))}{disp * fare >= 1 ? `, about ${inr(2 * disp * fare)}` : ''}</span>
-        </div>
-      )}
-      <Button block disabled={!changed} busy={busy === 'net'} onClick={() => run('net', () => call('set_network', {
-        p_airline: airline.id, p_route: route.id, p_on: isOn, p_pct: p, p_share: s,
-      }), isOn ? 'Saved. Connections go on sale from next week\'s selling.' : 'Saved. No new connections from next week\'s selling; tickets already sold still fly.').then(reset)}>
-        {changed ? 'Save network selling' : isOn ? 'Selling connections now' : 'Selling nonstop only now'}</Button>
     </div>
   );
 }

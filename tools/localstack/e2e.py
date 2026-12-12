@@ -286,16 +286,14 @@ with sync_playwright() as p:
     assert int(sql(f"select max(week) - min(week) from route_weeks where airline_id = (select id from airlines where name = 'Tarang Air') and flown_e is null")) >= 50, 'not a year on sale'
     expect(page.locator('.card', has_text='Competition')).to_contain_text('Recent moves')
     shot(page, 'p07b-selling')
-    print('connections (0039): the route sells network-based, at 70% of its fare')
-    net = page.locator('.card', has_text='Network selling')
-    net.get_by_role('tab', name='Also connections').click()
-    net.get_by_role('tab', name='70%').click()
-    expect(net).to_contain_text('Seats open to connections')
-    shot(page, 'p07d-network')
-    net.get_by_role('button', name='Save network selling').click()
-    toast_ok(page, 'Connections go on sale')
+    print('connections (0069): the chair\'s second card; one route alone has nothing to choose')
+    conn = page.locator('[data-chair="connections"]'); conn.wait_for()
+    expect(conn).to_contain_text('Who gets the seat?')
+    expect(conn.locator('[data-conn-none]')).to_contain_text('Needs another of your routes through')
+    assert conn.get_by_role('radio').count() == 0 and conn.get_by_role('button').count() == 0, 'a setting is offered with no second route'
+    for gone in ['Network selling', 'Also connections', 'Seats open to connections']:
+        expect(page.get_by_text(gone)).to_have_count(0)
     rid0 = page.url.split('/route/')[1].split('?')[0]
-    assert sql(f"select network::text || ' ' || conn_pct::text from route_plans where route_id = '{rid0}'") == 'true 0.70'
     print('currency: an international route sells mostly abroad')
     dom_url = page.url
     far = sql("select case when m.a = 'DEL' then m.b else m.a end from markets m where m.intl and 'DEL' in (m.a, m.b) and m.km < 2500 order by m.n_biz + m.n_lei + m.n_bud desc limit 1")
@@ -310,6 +308,54 @@ with sync_playwright() as p:
     page.get_by_role('button', name='Sell mostly abroad').click()
     toast_ok(page, 'Tickets sell mostly abroad')
     assert sql(f"select sell_where from route_plans where route_id = '{rid}'") == 'abroad'
+    print('connections (0069): with a second route through Delhi, four named settings; the first is chosen with nothing to work out, the second from what each brings')
+    conn = page.locator('[data-chair="connections"]'); conn.wait_for()
+    assert [r.get_attribute('aria-label') for r in conn.get_by_role('radio').all()] == ['Nonstop only', 'Locals first', 'Balanced', 'Feed the network']
+    expect(conn.get_by_role('radio', name='Nonstop only')).to_contain_text('now')
+    expect(conn.locator('[data-conn-idle]')).to_contain_text('Brings nothing until another route through')
+    expect(conn.get_by_role('button', name='Choose a setting')).to_be_disabled()
+    conn.get_by_role('radio', name='Balanced').click()
+    shot(page, 'p07d-connections-first')
+    conn.get_by_role('button', name='Choose Balanced').click()
+    toast_ok(page, 'Balanced, from next week')
+    assert sql(f"select network::text || ' ' || conn_pct::text || ' ' || conn_share::text from route_plans where route_id = '{rid}'") == 'true 0.80 0.30'
+    page.goto(dom_url); page.wait_for_load_state('networkidle')
+    conn = page.locator('[data-chair="connections"]'); conn.wait_for()
+    assert conn.get_by_role('button', name=re.compile('^Choose')).count() == 0, 'a setting can be chosen before its money is shown'
+    conn.get_by_role('radio', name='Feed the network').click()
+    conn.get_by_role('button', name='See what each brings').click()
+    conn.get_by_role('button', name='Choose Feed the network').wait_for(timeout=60000)
+    # the engine's own answer here: nothing flies yet (the pre-launch), every setting alike, or figures
+    said = 'nothing flies yet' if conn.locator('[data-conn-idle]').count() else 'every setting alike' if conn.locator('[data-conn-flat]').count() else 'figures'
+    if said == 'nothing flies yet': expect(conn.locator('[data-conn-idle]')).to_contain_text('Nothing flies here in the next four weeks')
+    print(f'  the quote from the engine: {said}')
+    # the card with figures on it (the engine's quote is checked against the engine in checks_55): a quote as the server gives it
+    canned = {'weeks': [14, 17], 'now': 'nonstop', 'ask': 5200000, 'options': [
+        {'key': 'nonstop', 'route': 162560273, 'others': 65782181, 'total': 228342454, 'connecting': 0, 'turned_away': 0},
+        {'key': 'locals', 'route': 162851951, 'others': 65817033, 'total': 228668984, 'connecting': 27, 'turned_away': 1},
+        {'key': 'balanced', 'route': 162822634, 'others': 65792350, 'total': 228614984, 'connecting': 64, 'turned_away': 18},
+        {'key': 'feed', 'route': 162521718, 'others': 65815900, 'total': 228337618, 'connecting': 114, 'turned_away': 59}]}
+    page.route('**/rpc/connection_quote', lambda r: r.fulfill(json=canned))
+    page.reload(); page.wait_for_load_state('networkidle')
+    conn = page.locator('[data-chair="connections"]'); conn.wait_for()
+    conn.get_by_role('radio', name='Feed the network').click()
+    conn.get_by_role('button', name='See what each brings').click()
+    conn.get_by_role('button', name='Choose Feed the network').wait_for(timeout=20000)
+    page.unroute('**/rpc/connection_quote')
+    assert conn.locator('[data-conn-diff]').count() == 3 and conn.locator('.dbar').count() == 3, conn.inner_text()
+    assert conn.locator('.dbar i.up').count() == 2 and conn.locator('.dbar i.down').count() == 1, 'the bars do not point the way of the money'
+    expect(conn.locator('[data-conn-diff="locals"]')).to_contain_text('+'); expect(conn.locator('[data-conn-diff="feed"]')).to_contain_text('−')
+    expect(conn.locator('[data-conn-rule]')).to_contain_text('Weeks 14 to 17 · against Nonstop only')
+    qt = conn.locator('[data-conn-quote]').inner_text()
+    assert 'This route' in qt and 'Your other routes' in qt and 'RASK' in qt and '−' in qt and '+' in qt, qt
+    expect(conn.locator('[data-conn-away]')).to_contain_text('Turned away here: 59 · 0 on Nonstop only')
+    print('  ' + ' | '.join(conn.inner_text().split(chr(10))[:22]))
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the route page with the connections card is wider than the phone'
+    assert page.evaluate("(c => c.scrollWidth <= c.clientWidth + 1)(document.querySelector('[data-chair=\"connections\"]'))"), 'the connections card is wider than its card'
+    shot(page, 'p07e-connections-quote')
+    conn.get_by_role('button', name='Choose Feed the network').click()
+    toast_ok(page, 'Feed the network, from next week')
+    assert sql(f"select network::text || ' ' || conn_pct::text || ' ' || conn_share::text from route_plans where route_id = '{rid0}'") == 'true 0.70 0.60'
     sql(f"select public.close_route((select id from airlines where name = 'Tarang Air'), '{rid}')")
     page.goto(dom_url); page.wait_for_load_state('networkidle')
     page.get_by_text('How full, last 4 weeks').wait_for()

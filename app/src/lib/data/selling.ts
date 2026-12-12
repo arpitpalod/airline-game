@@ -1,7 +1,7 @@
 // Selling ahead (migration 0019): strategies, each route's plan, network selling, where it sells, its flight weeks.
 import { useQuery } from '@tanstack/react-query';
 import { call, rows, supabase } from '../api';
-import type { AirlineRm, ChairData, ChairPoint, ChairWeeks, NetPlan, PosKey, PosOption, PriceTest, QuickWinsData, RoutePlan, RouteWeek, Strategy, Autopilot } from '../types';
+import type { AirlineRm, ChairData, ChairPoint, ChairWeeks, ConnOption, NetPlan, PosKey, PosOption, PriceTest, QuickWinsData, RoutePlan, RouteWeek, Strategy, Autopilot } from '../types';
 import { useGame } from './core';
 
 export function useStrategies() {
@@ -29,6 +29,12 @@ export function useNetPlans() {
       .select('route_id,network,conn_pct,conn_share').eq('airline_id', airline.id)))
       .map((p) => [p.route_id, { ...p, conn_pct: Number(p.conn_pct), conn_share: Number(p.conn_share) }])) as Record<string, NetPlan>,
   });
+}
+
+/** The named connection settings (0069). */
+export function useConnOptions() {
+  return useQuery({ queryKey: ['conn_options'], staleTime: 600_000, queryFn: async () => (await rows<ConnOption>(supabase.from('conn_options').select('*').order('sort')))
+    .map((o) => ({ ...o, conn_pct: o.conn_pct == null ? null : Number(o.conn_pct), conn_share: o.conn_share == null ? null : Number(o.conn_share) })) });
 }
 
 /** Where each international route sells its tickets (0026). */

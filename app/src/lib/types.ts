@@ -78,6 +78,11 @@ export interface Strategy {
 export interface RoutePlan { route_id: string; airline_id: string; strategy: StrategyKey; sell_where: PosKey }
 /** Network selling per route (0039) */
 export interface NetPlan { route_id: string; network: boolean; conn_pct: number; conn_share: number }
+/** 0069: the named connection settings a route can have, and what each would bring over the next four flight weeks
+ *  (public.connection_quote): ticket money on this route and on the airline's other routes, both ways. */
+export interface ConnOption { key: string; sort: number; name: string; line: string; network: boolean; conn_pct: number | null; conn_share: number | null }
+export interface ConnQuoteRow { key: string; route: number; others: number; total: number; connecting: number; turned_away: number }
+export interface ConnQuote { none?: boolean; wait?: boolean; others?: number; weeks?: [number, number]; now?: string | null; ask?: number; options?: ConnQuoteRow[] }
 /** Where an international route sells its tickets (0026, G). */
 export type PosKey = 'india' | 'both' | 'abroad';
 export interface PosOption { key: PosKey; sort: number; name: string; blurb: string; usd_share: number; sales_cost_share: number; util_bonus: number }

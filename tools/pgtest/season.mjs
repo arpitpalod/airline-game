@@ -477,6 +477,51 @@ if (DUMP) {
   (await import('node:fs')).writeFileSync(DUMP, JSON.stringify({ rev, tests, scores }));
   console.log(`dumped ${rev.length} route-weeks of selling, ${tests.length} tests to ${DUMP}`);
 }
+// 0069: --conn-trial: at the season's end, (1) how many of the connections the airlines offer the engine sells at all
+// (it sells one only on a city pair somebody flies nonstop that week) and (2) what the four named connection settings
+// would each bring on players' routes that have a partner selling connections (public.connection_quote; changes nothing).
+if (process.argv.includes('--conn-trial')) {
+  const pairs = (await q(`with g as (select (select num from public.game_params where key = 'conn_min_leg_km') as leg, (select num from public.game_params where key = 'conn_calc_detour') as det),
+    legs as (select r.id, r.airline_id, h.hub, case when r.origin = h.hub then r.dest else r.origin end as far, m.km
+               from public.routes r join public.route_plans p on p.route_id = r.id and p.network
+               join public.markets m on m.a = least(r.origin, r.dest) and m.b = greatest(r.origin, r.dest)
+               cross join lateral (values (r.origin), (r.dest)) h(hub), g
+              where r.world_id = $1 and r.status = 'open' and m.km >= g.leg and exists (select 1 from public.rotations ro where ro.route_id = r.id)),
+    cn as (select l1.airline_id, m.a, m.b, (m.n_biz + m.n_lei + m.n_bud)::float8 as trav,
+                  exists (select 1 from public.routes x where x.world_id = $1 and x.status = 'open' and least(x.origin, x.dest) = m.a and greatest(x.origin, x.dest) = m.b
+                            and exists (select 1 from public.rotations ro where ro.route_id = x.id)) as nonstop
+             from legs l1 join legs l2 on l2.airline_id = l1.airline_id and l2.hub = l1.hub and l1.far < l2.far
+             join public.markets m on m.a = l1.far and m.b = l2.far, g where l1.km + l2.km <= g.det * m.km)
+    select al.is_ai, count(*)::int as offered, count(*) filter (where c.nonstop)::int as sold, round(sum(c.trav)) as trav, round(sum(c.trav) filter (where c.nonstop)) as trav_sold
+      from cn c join public.airlines al on al.id = c.airline_id group by al.is_ai order by al.is_ai`, [W]));
+  console.log('connections offered (two routes of one airline through an airport, both selling connections) and those the engine sells: the city pair is flown nonstop by somebody');
+  console.table(pairs.map((x) => ({ airlines: x.is_ai ? 'computer-run' : 'players', offered: x.offered, sold: x.sold, 'daily travellers on the pairs offered': Number(x.trav), 'on the pairs sold': Number(x.trav_sold) })));
+  const rts = await q(`select r.id, r.airline_id, r.origin || '-' || r.dest as name from public.routes r join public.airlines al on al.id = r.airline_id
+    where r.world_id = $1 and r.status = 'open' and not al.is_ai and al.status = 'active' and exists (select 1 from public.rotations ro where ro.route_id = r.id)
+      and exists (select 1 from public.routes o join public.route_plans p on p.route_id = o.id and p.network
+                   where o.airline_id = r.airline_id and o.status = 'open' and o.id <> r.id and (r.origin in (o.origin, o.dest) or r.dest in (o.origin, o.dest)))
+    order by r.id limit 40`, [W]);
+  const res = []; let none = 0, ms = 0;
+  for (const r of rts) {
+    const t0 = Date.now();
+    const x = await one(`select public.connection_quote($1, $2)`, [r.airline_id, r.id]);
+    ms = Math.max(ms, Date.now() - t0);
+    if (x.none) { none++; continue; }
+    const o = Object.fromEntries(x.options.map((y) => [y.key, y]));
+    const best = x.options.reduce((a, b) => (Number(b.total) > Number(a.total) ? b : a));
+    const worst = x.options.reduce((a, b) => (Number(b.total) < Number(a.total) ? b : a));
+    res.push({ route: r.name, now: x.now ?? 'own', best: best.key, 'best over worst %': +(100 * (best.total - worst.total) / Math.max(1, worst.total)).toFixed(2),
+      'best over now %': +(100 * (best.total - (o[x.now] ?? o.nonstop).total) / Math.max(1, (o[x.now] ?? o.nonstop).total)).toFixed(2),
+      'feed: this route %': +(100 * (o.feed.route - o.nonstop.route) / Math.max(1, o.nonstop.route)).toFixed(2),
+      'feed: other routes %': +(100 * (o.feed.others - o.nonstop.others) / Math.max(1, o.nonstop.others)).toFixed(2),
+      connecting: Number(o.feed.connecting), 'turned away, feed': Number(o.feed.turned_away), 'nonstop only': Number(o.nonstop.turned_away) });
+  }
+  console.log(`connection settings on ${rts.length} player routes with a partner selling connections: ${none} with no connection to sell; slowest quote ${ms} ms`);
+  console.table(res);
+  const med = (k) => { const v = res.map((x) => x[k]).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
+  console.log('best setting:', JSON.stringify(res.reduce((m, x) => ({ ...m, [x.best]: (m[x.best] ?? 0) + 1 }), {})),
+    '| best over worst, middle route', med('best over worst %'), '%, largest', Math.max(0, ...res.map((x) => x['best over worst %'])), '% of four weeks\' ticket money');
+}
 if (process.argv.includes('--fingerprint')) {
   const fp = (await q(`with rw as (
       select al.code || ':' || rt.origin || '-' || rt.dest || ':' || w.week || ':' ||
