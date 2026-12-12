@@ -496,6 +496,16 @@ if (process.argv.includes('--conn-trial')) {
       from cn c join public.airlines al on al.id = c.airline_id group by al.is_ai order by al.is_ai`, [W]));
   console.log('connections offered (two routes of one airline through an airport, both selling connections) and those the engine sells: the city pair is flown nonstop by somebody');
   console.table(pairs.map((x) => ({ airlines: x.is_ai ? 'computer-run' : 'players', offered: x.offered, sold: x.sold, 'daily travellers on the pairs offered': Number(x.trav), 'on the pairs sold': Number(x.trav_sold) })));
+  // what connecting travellers bring in all, over the flown weeks of routes that sell connections
+  const share = await q(`select al.is_ai, count(distinct rw.route_id)::int as routes,
+      round((100 * sum(coalesce(rw.rev_cx, 0)) / nullif(sum(rw.rev_e + rw.rev_b), 0))::numeric, 2) as money_pct,
+      round((100 * sum(coalesce(rw.bk_cx, 0) + coalesce(rw.bk_cxb, 0)) / nullif(sum(rw.bk_be + rw.bk_l + rw.bk_u + rw.bk_b + coalesce(rw.bk_cx, 0) + coalesce(rw.bk_cxb, 0)), 0))::numeric, 2) as travellers_pct
+    from public.route_weeks rw join public.route_plans p on p.route_id = rw.route_id and p.network join public.airlines al on al.id = rw.airline_id
+   where rw.world_id = $1 and rw.flown_e is not null group by al.is_ai order by al.is_ai`, [W]);
+  console.table(share.map((x) => ({ airlines: x.is_ai ? 'computer-run' : 'players', 'routes selling connections': x.routes, 'connecting, % of ticket money': Number(x.money_pct), '% of travellers': Number(x.travellers_pct) })));
+  // --conn-extra: one more setting for this trial only, a deeper cut than any of the four (half of each route's fare)
+  if (process.argv.includes('--conn-extra'))
+    await q(`insert into public.conn_options (key, sort, name, line, network, conn_pct, conn_share) values ('deep', 9, 'Deep cut (trial)', 'trial only', true, 0.5, 0.6)`);
   const rts = await q(`select r.id, r.airline_id, r.origin || '-' || r.dest as name from public.routes r join public.airlines al on al.id = r.airline_id
     where r.world_id = $1 and r.status = 'open' and not al.is_ai and al.status = 'active' and exists (select 1 from public.rotations ro where ro.route_id = r.id)
       and exists (select 1 from public.routes o join public.route_plans p on p.route_id = o.id and p.network
@@ -514,7 +524,9 @@ if (process.argv.includes('--conn-trial')) {
       'best over now %': +(100 * (best.total - (o[x.now] ?? o.nonstop).total) / Math.max(1, (o[x.now] ?? o.nonstop).total)).toFixed(2),
       'feed: this route %': +(100 * (o.feed.route - o.nonstop.route) / Math.max(1, o.nonstop.route)).toFixed(2),
       'feed: other routes %': +(100 * (o.feed.others - o.nonstop.others) / Math.max(1, o.nonstop.others)).toFixed(2),
-      connecting: Number(o.feed.connecting), 'turned away, feed': Number(o.feed.turned_away), 'nonstop only': Number(o.nonstop.turned_away) });
+      connecting: Number(o.feed.connecting), 'turned away, feed': Number(o.feed.turned_away), 'nonstop only': Number(o.nonstop.turned_away),
+      ...(o.deep ? { 'deep: total %': +(100 * (o.deep.total - o.nonstop.total) / Math.max(1, o.nonstop.total)).toFixed(2), 'deep connecting': Number(o.deep.connecting) } : {}),
+      'feed: total %': +(100 * (o.feed.total - o.nonstop.total) / Math.max(1, o.nonstop.total)).toFixed(2), 'balanced: total %': +(100 * (o.balanced.total - o.nonstop.total) / Math.max(1, o.nonstop.total)).toFixed(2), 'locals: total %': +(100 * (o.locals.total - o.nonstop.total) / Math.max(1, o.nonstop.total)).toFixed(2) });
   }
   console.log(`connection settings on ${rts.length} player routes with a partner selling connections: ${none} with no connection to sell; slowest quote ${ms} ms`);
   console.table(res);

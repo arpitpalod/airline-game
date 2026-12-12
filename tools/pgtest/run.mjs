@@ -59,6 +59,7 @@ import { checks52 } from './checks_52.mjs';
 import { checks53 } from './checks_53.mjs';
 import { checks54 } from './checks_54.mjs';
 import { checks55 } from './checks_55.mjs';
+import { checks56 } from './checks_56.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
@@ -252,5 +253,6 @@ await checks52(t);   // 0066, autopilot on a route, with its health
 await checks53(t);   // 0067, the old selling screens and their functions go
 await checks54(t);   // 0068, the result of a forecast set by hand
 await checks55(t);   // 0069, connections: each setting's money before it is chosen
+await checks56(t);   // 0070, connections where nobody flies direct
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
