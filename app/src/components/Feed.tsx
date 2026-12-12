@@ -32,7 +32,8 @@ function newsItem(n: News, mine: string): Item {
   if (RIVAL_KINDS.has(n.kind) && n.airline_id !== mine) kinds.push('rivals');
   if (n.airline_id === mine) kinds.push('mine');
   return { key: `n${n.id}`, day: n.game_day, body: n.body, kinds,
-    badge: n.kind === 'gem' ? { tone: 'info', text: 'Rumour' } : n.kind === 'event' ? { tone: 'warn', text: 'Shock' } : undefined };
+    badge: n.kind === 'gem' ? { tone: 'info', text: 'Rumour' } : n.kind === 'event' ? { tone: 'warn', text: 'Shock' }
+      : n.kind === 'call' ? { tone: 'accent', text: 'Your forecast' } : undefined };   // 0068: a forecast set by hand, once its week has flown
 }
 
 function eventItem(e: GameEvent): Item {

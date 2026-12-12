@@ -241,6 +241,7 @@ function ChairWeeksCards({ route }: { route: Route }) {
             {anyHand && <Button kind="ghost" busy={busy === 'forecast'} onClick={() => set(0)}>Back to autopilot</Button>}
           </div>
           <p className="tiny muted">Acts from next week</p>
+          {!!d?.calls?.n && <p className="tiny muted" data-chair-calls>Your forecasts here so far: {d.calls.closer} of {d.calls.n} closer than autopilot's</p>}
         </div>
       )}
     </>
