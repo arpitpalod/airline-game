@@ -1945,6 +1945,38 @@ Two reasons. (1) The quote covers the next four flight weeks, and most of their 
 
 **Checks.** `checks_55` (14: the four settings; nothing to choose without a partner; the quote's shape and time; more connecting travellers the more seats they may have; asking changes nothing; the quote against the engine, on autopilot's fares and on the price list; a route not yet flying; who may ask; the register and the playbook). The app test chooses the first setting with nothing to work out, asks the engine for the second route's quote, and draws the card from a fixed quote (bars pointing the way of the money, the figures, the phone's width) before saving. `season.mjs --conn-trial` prints the two measurements.
 
+### 14.58 Connections where nobody flies direct (migration 0070, 12 Dec 2026)
+
+The owner's yes of 12 Dec to 14.57's question. **A game rule changes**, and the fingerprint with it.
+
+**What was wrong.** Since the second engine (0052) a connection was sold only on a city pair that some airline flew nonstop that week (14.57). **The rule now:** a city pair and flight week that no airline flies nonstop, but that an airline joins with two of its routes through one airport (both selling connections; the limits are the ones `game.rm_sell` already had: each leg `conn_min_leg_km` or longer, the way round within `conn_calc_detour` times direct), has a market like any other. Its travellers for that week come from the same season, growth, festivals, hidden demand, weekly swing and price sensitivity as on a flown pair; they choose between the connections on offer and not flying. How a connection is priced, the seats open to it and the travellers' dislike of a stop and a detour are unchanged.
+
+| | |
+|---|---|
+| How far ahead | Only flight weeks at most `conn_only_weeks` (G, 16) ahead. When a flight week comes inside that window, the travellers who would have booked earlier book that week (the rule a nonstop's first week on sale has had since 0052), so nobody is lost. Without the window the engine took 2.4 times as long (below) |
+| Built as | `pg_temp._cm` (those pairs and weeks, made in `game.rm_setup` before price beliefs, events and markets), `pg_temp._m2.conly`, one more line in `game.rm_attract` (a market with no nonstop: its offers are the connections and the outside airlines) |
+| The quote of 0069 | `public.connection_quote` keeps those markets, and asks for the pairs the route would reach whatever its setting now (the transaction-local setting `game.conn_as_if`, read by `game.rm_setup`; the engine never sets it) |
+| Not changed | `rm_preview` and `lever_quote` sell no connections, as before. A quote sells such a pair to its true expected travellers: the asking airline's autopilot holds no belief about a pair it does not fly |
+
+**Measured** (the 200-day test season, the same seed; `season.mjs --conn-trial --conn-extra`):
+
+| | Before (0069) | After |
+|---|---|---|
+| Players' routes with a partner selling connections that carry any connecting traveller | 8 of 32 | 35 of 35 (933 on the middle route in four weeks, Feed the network) |
+| Connecting travellers, share of ticket money on routes that sell connections | not printed then; live in the ended Test World 0.6% (the owner's) and 1.8% (computer-run) | Players 7.0% (6.2% of travellers), computer-run airlines 3.5% (3.7%) |
+| The four settings over the four weeks the card shows, best against worst | 0.07% of ticket money at most | 0.17% on the middle route, 2.17% at most (Hyderabad to Singapore) |
+| Each setting against Nonstop only, middle route | | Locals first +0.01%, Balanced +0.06%, Feed the network +0.11% (better on 30 routes of 35, worse on 2) |
+| A fifth setting for the trial only: half of each route's fare, 6 seats in 10 | | The best of the five on 25 routes of 35 |
+| The season's running time to day 200 | 1,128 seconds | 1,342 with the 16-week window; 2,653 without it |
+
+So connections now matter to an airline with a hub, and the choice between the four settings still moves little in the four weeks the card can show.
+
+**Why the settings still differ so little: the fare.** A connecting traveller pays each route's share of that route's own Saver fare, and two fares add up to far more than one: through India's six largest airports the two routes' reference fares come to 1.33 times the direct pair's fare where the way round is at most 20% longer, 1.54 times at 20 to 50%, 1.95 times beyond (15 to 16 thousand pairings counted on the markets table). At Feed the network (70%) the connection costs 0.93 to 1.08 times what a nonstop would, at Balanced 1.06 to 1.23 times, before the traveller's dislike of a stop. No setting undercuts the pair's own fare. The owner's point of 12 Dec is the opposite: "connections are a great way to fill up seats on one market which won't sell otherwise by undercutting the other market that sells in order for network to function". **Put to him, not built:** price a connection against the city pair's own fare (so many per cent under what a nonstop there charges), share the money between the two routes, and let a route take the traveller only where its share covers the seat's worth; the four settings then become how deep the cut is.
+
+**The consultant.** Playbook version 9 (section 15): connections also sell where nobody flies direct, and both routes must sell them. No new player function.
+
+**Checks.** `checks_56` (10: nothing connects on Nonstop only; the quote counts the pair nobody flies direct; the engine carries what the quote said, 447 travellers against 446; the 16-week window and the earlier bookers who come when a week enters it; fewer connecting travellers once somebody flies the pair nonstop, 16 a week against 199; the older preview still runs; the playbook; the register). The fingerprint is recorded.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -2371,7 +2403,7 @@ The owner, 11 Dec (10:31 IST): "Let's take rm and cco to closure please. I won't
 | 3 | Autopilot on a route: health (the three knowledge causes over the last four flown weeks; green under 3 lost in 100, orange 3 to 10, red over 10: his yes of 11 Dec), what it is doing, what not knowing costs a week, a study as the paid way to know sooner; every route in a list, least known first | His asks of 9 Dec in place of the price test's button | Built (14.54): his merge |
 | 4a | The old selling screens go (the list of section 21: the week sheet, Compare the ways, the route's own overbooking, Saver closing and way of selling, the Seats on sale graph, What works where, the practice flight, How it compares) and their functions with them. One rule changes: a new route sells the airline's way from its first day | Stage 3 of section 21, the removals | Built (14.55): his merge |
 | 4b | The result of a forecast set by hand comes in the feed once its week has flown | Stage 3 of section 21 | Built (14.56): his merge |
-| 4c | Connections become the chair's second card with its money shown first (the engine must first sell connections forward: today's previews do not) | Stage 3 of section 21, the rest | Built (14.57): his merge. Measured: the four settings differ by 0.07% of ticket money at most, because since 0052 a connection sells only where somebody flies the city pair nonstop. His word on restoring that |
+| 4c | Connections become the chair's second card with its money shown first (the engine must first sell connections forward: today's previews do not) | Stage 3 of section 21, the rest | Built and merged (14.57). His yes of 12 Dec added 14.58: connections sell again where nobody flies direct. Still open, his word: the connection's fare against the pair's own fare (14.58), and the connections data bank (section 24) |
 | 5 | Rule B, the answer to a rival, measured in a practice season: does a computer-run airline leave, does it pay inside a season | Section 21's last open rule | He sees the figures and says build or drop |
 | 6 | Every route on one page (ASK, RASK, load, health, RASK still to gain), sorted and filtered; several ticked take one forecast with one quote | Stage 4 | His merge |
 | 7 | Real seasons for India's home markets from the DGCA's monthly city-pair counts (reachable from a Claude session: a public copy of its monthly reports on GitHub), each market's own year in place of one for the country | His "most important" of 10 Dec; needed before 8, or a seasonal schedule has nothing to answer | His merge |
@@ -2380,3 +2412,31 @@ The owner, 11 Dec (10:31 IST): "Let's take rm and cco to closure please. I won't
 | 10 | The CCO's desk: seats against the season with hints and no "best move", routes by health and the routes page in one place; the market's portrait (five traits, travellers by week) on the route page | His CCO of 11 Dec; section 22's pictures | His merge |
 
 After 6 the pricing rebuild of section 21 is built and World 1's hold (4 Dec) can end on his word; 7 to 10 change the market and the schedule and can follow in a running world or before it, as he chooses. Not on the list, because not asked: other regions' screens, the planner's chair, the same pattern for other departments, cargo and loyalty (section 18).
+
+## 24. Thin routes and public support: what the real world does (study for the owner, 12 Dec 2026)
+
+Asked by the owner before the connections data bank ("study udaan scheme before you do. Also study udaan like schemes globally"). A study, not a design: nothing here is agreed or built.
+
+| Scheme | How it works | What happened |
+|---|---|---|
+| **UDAN**, India, 2016 | Airlines bid for routes to airports with few or no flights; the one asking for the least money wins. It gets viability gap funding, three years alone on the route, and cheaper airport and fuel charges; in return half its seats (40 a flight at most) sell at a capped fare. Paid from a levy on every domestic departure, with the state adding a fifth | The auditor (CAG, 2023): of 774 routes awarded in the first three rounds, 403 never started; of the 371 that did, 112 finished their three years and 54 were still flying after the money ended (7% of those awarded). By March 2026, 663 routes had been launched and 327 dropped |
+| **Modified UDAN**, launched 4 July 2026 | Rs 28,840 crore over ten years for 120 more destinations. The money now runs five years, shrinking from the third; the three years alone stay; the 40-seat limit on capped fares goes for aircraft over 80 seats | Too new to judge |
+| **Essential Air Service**, USA, 1978 | Towns that had flights before deregulation are promised a minimum service; an airline is chosen by bid and paid. A town within 70 miles of a large or medium hub airport is out, and so is one whose subsidy passes $200 a passenger unless it is more than 210 miles from such a hub | Long-lived; the limits exist to stop paying for nearly empty flights |
+| **Public service obligations**, European Union | A country may declare a thin route vital for a region and set its minimum flights, seats and fares. If no airline will fly it on those terms, one is chosen by tender, alone on the route, for up to four years (five for the outermost regions), and paid the gap | The usual tool for islands and northern Norway |
+| **Australia** | Remote Air Services Subsidy: a weekly flight to up to 276 remote communities, paid to the operator. Queensland: regulated routes with one airline each and capped fares to 23 towns. New thin routes can have their en-route charges refunded in full for three years | Lifeline services, not growth |
+| **China** | The regulator pays airlines for regional routes (CNY 433 million to 21 airlines in one round) and supports small airports | |
+
+**What they share.** Four parts, everywhere: money to cover the gap; a few years without a rival; a duty in return (minimum flights, capped fares); and the airline asking for the least wins.
+
+**What they teach.**
+
+1. Most thin routes never grow up. Seven in a hundred of India's survived the end of support. Patience is real, and so is its price: demand builds only where the place has travellers of its own.
+2. Support is for places far from a big airport (the American distance tests): the rival of a thin route is the road or the train to a hub.
+3. Almost every supported route is a spoke into a hub. Its worth is the journeys beyond the hub: connections (14.58).
+4. Paying per flight invites empty flights; every scheme ends up with a limit (a cap per passenger in America, money that shrinks in India).
+
+**For the game** (Claude's notes; none agreed, none on the closing list): a route tender as a world rule, with a real opposite (take the money, three years alone, capped fares and a duty to fly, or stay free); demand on a new route that builds with the seasons it is flown, at a pace of its own (the owner, 12 Dec: "you fly a route through the whole season for demand to build up eventually. Until then you fly at losses [...] Some sectors grow fast and also grow faster because an airline is put up on it": this belongs with item 8 of section 23, markets that move); and the data bank telling apart city pairs nobody serves, pairs served by connection only, and pairs flown nonstop.
+
+Sources: PIB releases of 16 and 17 July 2026 (Modified UDAN) and of April 2025; the CAG's report 22 of 2023 and its press release; Parliament's figures as reported in March 2026; transportation.gov (Essential Air Service, eligibility); Regulation (EC) 1008/2008, articles 16 and 17; infrastructure.gov.au (RASS, en-route charges) and tmr.qld.gov.au; ch-aviation on the CAAC's regional fund.
+
+**The connections data bank the owner asked for (12 Dec; not built).** Today the data bank (14.41) gives the truth of any city pair, flown or not, when its two airports are typed; its list shows only pairs somebody flies; of connections it gives the rules, the twelve largest pairs that could flow over a route, and each airline's connecting travellers and money on the route as one total. Nowhere is a connection itself recorded: which pair went through which airport, how many travellers, at what fare (the engine works it out each week in a table it throws away). Claude's shape for it, put to him: (1) the engine keeps one row per airline, city pair, airport changed at and flown flight week (travellers by type, the fare, each route's money); (2) the data bank's list grows two groups, pairs served by connection only and pairs nobody serves that an open route could feed; (3) a pair's page shows who connects it, through where, and what a nonstop there would find; a route's page shows the pairs that flowed over it.
