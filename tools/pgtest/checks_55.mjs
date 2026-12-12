@@ -13,20 +13,20 @@ export async function checks55(t) {
   const P = '00000000-0000-0000-0000-0000000055a1', P2 = '00000000-0000-0000-0000-0000000055b1', W = '00000000-0000-0000-0000-0000000055f0';
   for (const id of [P, P2]) await q(`insert into auth.users (id) values ($1) on conflict do nothing`, [id]);
   await q(`insert into public.worlds (id, name, demand_scale, max_airlines, pilots, prelaunch_weeks, selling, rm, bot_scale)
-    values ($1, 'Test 55', 0.5, 25, false, 0, true, 'v2', 0)`, [W]);
+    values ($1, 'Test 55', 0.15, 25, false, 0, true, 'v2', 0)`, [W]);
   await q(`insert into public.world_secrets (world_id, invite_code) values ($1, 'test5569')`, [W]);
-  // A flies Hyderabad to Delhi and to Chennai: Delhi to Chennai through Hyderabad is a connection. B flies Delhi to Chennai nonstop.
+  // A flies Hyderabad to Guwahati and to Kochi (thin enough to fly with seats to spare): Kochi to Guwahati through Hyderabad is a connection. B flies Kochi to Guwahati nonstop.
   await as(P);
   const A = await one(`select public.found_airline('test5569', 'Hub Air', 'HB', 'HYD')`);
-  const R = await one(`select public.open_route($1, 'HYD', 'DEL')`, [A]);
-  const RP = await one(`select public.open_route($1, 'HYD', 'MAA')`, [A]);
+  const R = await one(`select public.open_route($1, 'HYD', 'GAU')`, [A]);
+  const RP = await one(`select public.open_route($1, 'HYD', 'COK')`, [A]);
   const acs = (await q(`select id from public.aircraft where airline_id = $1 order by reg`, [A])).map((x) => x.id);
   await q(`select public.set_rotation($1, $2, $3, 7)`, [A, acs[0], R]);
   await q(`select public.set_rotation($1, $2, $3, 7)`, [A, acs[1] ?? acs[0], RP]);
   await q(`select public.set_pricing($1, 'autopilot')`, [A]);
   await as(P2);
-  const B = await one(`select public.found_airline('test5569', 'Straight Air', 'SG', 'DEL')`);
-  const RB = await one(`select public.open_route($1, 'DEL', 'MAA')`, [B]);
+  const B = await one(`select public.found_airline('test5569', 'Straight Air', 'SG', 'COK')`);
+  const RB = await one(`select public.open_route($1, 'COK', 'GAU')`, [B]);
   await q(`select public.set_rotation($1, (select id from public.aircraft where airline_id = $1 order by reg limit 1), $2, 7)`, [B, RB]);
   await q(`select public.set_pricing($1, 'autopilot')`, [B]);
   await as(null);

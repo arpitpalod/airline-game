@@ -129,6 +129,12 @@ with sync_playwright() as p:
     page.get_by_label('Sector').select_option('other')
     page.get_by_label('First airport').fill('BLR'); page.get_by_label('Second airport').fill('IXC')
     page.get_by_text('Nobody has seats on sale').wait_for()
+    # 0072: the connections data bank on a pair nobody flies: the rule, nobody selling, the airports it could go through
+    rule = page.locator('[data-conn-rule]'); rule.wait_for()
+    expect(rule).to_contain_text('1.7 times direct at most'); expect(rule).to_contain_text('nobody flies it')
+    expect(page.locator('[data-conn-sold]')).to_contain_text('Nobody has sold a connection over this pair')
+    assert page.locator('[data-conn-through] tbody tr').count() >= 3, 'no airports to join the pair through'
+    expect(page.locator('[data-conn-through]')).to_contain_text('busiest first')
     assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the data bank page is wider than the phone (another pair)'
     assert page.evaluate("[...document.querySelectorAll('.card')].every(c => c.scrollWidth <= c.clientWidth + 1)"), 'a data bank table is wider than its card (another pair)'
     shot(page, 'p04c-databank')
@@ -325,9 +331,11 @@ with sync_playwright() as p:
     conn.get_by_role('radio', name='Feed the network').click()
     conn.get_by_role('button', name='See what each brings').click()
     conn.get_by_role('button', name='Choose Feed the network').wait_for(timeout=60000)
-    # the engine's own answer here: nothing flies yet (the pre-launch), every setting alike, or figures
-    said = 'nothing flies yet' if conn.locator('[data-conn-idle]').count() else 'every setting alike' if conn.locator('[data-conn-flat]').count() else 'figures'
-    if said == 'nothing flies yet': expect(conn.locator('[data-conn-idle]')).to_contain_text('Nothing flies here in the next four weeks')
+    # the engine's own answer here: no connection within 1.7 times direct, nothing flying yet (the pre-launch), every setting alike, or figures
+    idle = conn.locator('[data-conn-idle]').inner_text() if conn.locator('[data-conn-idle]').count() else ''
+    said = ('no connection within the limit' if 'short enough to sell' in idle else 'nothing flies yet' if 'Nothing flies here' in idle
+            else 'every setting alike' if conn.locator('[data-conn-flat]').count() else 'figures')
+    assert not idle or said in ('no connection within the limit', 'nothing flies yet'), idle
     print(f'  the quote from the engine: {said}')
     # the card with figures on it (the engine's quote is checked against the engine in checks_55): a quote as the server gives it
     canned = {'weeks': [14, 17], 'now': 'nonstop', 'ask': 5200000, 'options': [

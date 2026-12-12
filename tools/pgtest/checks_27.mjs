@@ -36,7 +36,7 @@ export async function checks27(t) {
   await run(7);
   ok('routes not sold network-based sell no connections', (await cx(r1)).c === 0 && (await cx(r2)).c === 0);
 
-  await fails('a connection pays a route 50% to 100% of its fare', `select public.set_network('${A}', '${r1}', true, 0.2)`, /pays the route 50% to 100%/);
+  await fails('a connection sells for 50% to 100% of what flying direct costs (the wording of 0071)', `select public.set_network('${A}', '${r1}', true, 0.2)`, /sells for 50% to 100% of what flying direct costs/);
   await fails('only on your own routes', `select public.set_network('${B}', '${r1}', true)`, /not yours/);
   await as(null);
   const st = await one(`select public.set_network($1, $2, true)`, [A, r1]);
