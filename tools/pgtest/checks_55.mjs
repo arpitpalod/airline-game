@@ -68,11 +68,12 @@ export async function checks55(t) {
     && qt.weeks[0] === v0 && qt.weeks[1] === v0 + 3 && Number(qt.ask) > 0 && ms < 30000
     && qt.options.every((x) => Number(x.route) > 0 && Number(x.others) > 0 && Number(x.total) === Number(x.route) + Number(x.others)),
     JSON.stringify(qt.options));
-  ok('Nonstop only carries no connecting travellers; the more seats they may have and the less they pay, the more of them come',
+  ok('Nonstop only carries no connecting travellers; the more seats they may have, the more of them come',
     Number(o.nonstop.connecting) === 0 && Number(o.locals.connecting) > 0
     && Number(o.balanced.connecting) >= Number(o.locals.connecting) && Number(o.feed.connecting) >= Number(o.balanced.connecting),
     [o.nonstop, o.locals, o.balanced, o.feed].map((x) => x.connecting).join(' '));
-  ok('the settings differ in money, on this route and on the others', new Set(qt.options.map((x) => x.total)).size >= 3
+  // 0073: a setting is now only a share of the seats, so two settings earn the same wherever neither runs out of seats
+  ok('selling connections changes the money, on this route and on the others', new Set(qt.options.map((x) => x.total)).size >= 2
     && Number(o.feed.route) !== Number(o.nonstop.route) && Number(o.feed.others) !== Number(o.nonstop.others),
     qt.options.map((x) => `${x.key} ${x.route}+${x.others}`).join(' | '));
   ok('asking changes nothing', before === after);
@@ -127,7 +128,7 @@ export async function checks55(t) {
   const sn = await one(`select does from public.player_actions where fn = 'set_network'`);
   const pb = (await q(`select version, body from public.consultant_playbook where active order by version desc limit 1`))[0];
   ok('the register lists the quote, names the four settings on the action that saves one, and misses nothing',
-    row && row.consultant === false && /changes nothing/.test(row.why_not) && /Feed the network \(0\.7, 0\.6\)/.test(sn)
+    row && row.consultant === false && /changes nothing/.test(row.why_not) && /Feed the network \(0\.6\)/.test(sn)
     && (await one(`select count(*)::int from game.register_gaps()`)) === 0);
   ok('playbook version 8 says how to choose a connections setting', pb.version >= 8 && pb.body.includes('## 14. Connections over a route'), `version ${pb.version}`);
 

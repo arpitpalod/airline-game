@@ -38,13 +38,14 @@ export async function checks57(t) {
     && pairOf(p0.by_nobody, 'COK', 'GAU')?.airlines === 1 && !pairOf(p0.by_connection, 'COK', 'GAU') && p0.by_nobody_all >= 1, JSON.stringify([p0.by_connection, p0.by_nobody]));
   const c0 = d0.conn;
   ok('a pair nobody flies has its truth and its connections: the rule, the pair\'s own fare, who could, every airport it could go through',
-    Number(d0.travellers?.this_week?.all ?? d0.travellers?.week?.all ?? 1) > 0 && c0.rule.times_direct_at_most === 1.7 && c0.rule.cheapest_nonstop === null
+    Number(d0.travellers?.this_week?.all ?? d0.travellers?.week?.all ?? 1) > 0 && c0.rule.times_direct_at_most === 1.7 && c0.rule.cut_at_most === 0.5 && c0.rule.cut_per_empty_share === 1 && c0.rule.cheapest_nonstop === null
     && c0.rule.pair_fare === c0.rule.reference_fare && c0.sold.length === 0 && c0.offered.length === 1 && c0.offered[0].change_at === 'HYD' && c0.offered[0].both_sell === false
     && c0.through.airports > 3 && c0.through.largest.length > 3 && c0.through.largest.length <= 12,
     JSON.stringify({ rule: c0.rule, offered: c0.offered, n: c0.through.airports }));
   const near = c0.through.largest;
   ok('busiest airport first, none over 1.7 times direct, each with its fare (80% of the pair\'s) and the travellers it would win as the only way',
-    near.every((x) => x.times_direct <= 1.7 && x.times_direct >= 1 && x.fare === Math.round(0.8 * c0.rule.pair_fare) && x.wins_pct > 0 && x.wins_pct < 100)
+    near.every((x) => x.times_direct <= 1.7 && x.times_direct >= 1 && x.fare === c0.rule.pair_fare && x.fare_deepest === Math.round((1 - c0.rule.cut_at_most) * c0.rule.pair_fare)
+      && x.wins_pct > 0 && x.wins_pct_deepest > x.wins_pct && x.wins_pct_deepest < 100)
     && near.some((x) => x.change_at === 'HYD') && Math.max(...near.map((x) => x.wins_pct)) > Math.min(...near.map((x) => x.wins_pct)),
     near.map((x) => `${x.change_at} ${x.times_direct} ${x.wins_pct}%`).join(' | '));
   const far = await one(`select public.data_bank($1, 'del', 'ccu', $2)`, [W, (await week()) + 6]);
@@ -78,7 +79,7 @@ export async function checks57(t) {
   const s1 = d1.conn.sold[0];
   ok('the pair\'s page: who sells the connection, through where, how many this flight week and the last four flown, at what fare',
     d1.conn.sold.length === 1 && s1.airline === 'HB' && s1.change_at === 'HYD' && s1.week > 0 && s1.last4 > 0 && s1.last4_money > 0
-    && rel(s1.week_fare, 0.8 * d1.conn.rule.pair_fare) < 0.02 && d1.conn.offered[0].both_sell === true, JSON.stringify(s1));
+    && s1.week_fare >= 0.49 * d1.conn.rule.pair_fare && s1.week_fare <= d1.conn.rule.pair_fare && d1.conn.offered[0].both_sell === true, JSON.stringify(s1));
   const f1 = leg.conn.flows[0];
   ok('a sector\'s page: the pairs that flowed over it, and the money it took for them', leg.conn.flows.length === 1 && f1.pair === 'COK-GAU' && f1.change_at === 'HYD'
     && rel(f1.travellers, s1.last4) < 0.001 && f1.money_here > 0 && f1.money_here < s1.last4_money, JSON.stringify(f1));

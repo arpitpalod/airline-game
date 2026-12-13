@@ -503,6 +503,15 @@ if (process.argv.includes('--conn-trial')) {
     from public.route_weeks rw join public.route_plans p on p.route_id = rw.route_id and p.network join public.airlines al on al.id = rw.airline_id
    where rw.world_id = $1 and rw.flown_e is not null group by al.is_ai order by al.is_ai`, [W]);
   console.table(share.map((x) => ({ airlines: x.is_ai ? 'computer-run' : 'players', 'routes selling connections': x.routes, 'connecting, % of ticket money': Number(x.money_pct), '% of travellers': Number(x.travellers_pct) })));
+  // what a connecting traveller paid against the city pair's reference fare (public.connection_weeks, 0072)
+  const paid = await q(`select al.is_ai, count(*)::int as n, round(sum(c.rev1 + c.rev2) / nullif(sum(c.bk_b + c.bk_l + c.bk_u), 0)) as fare,
+      round((100 * (1 - sum(c.rev1 + c.rev2) / nullif(sum((c.bk_b + c.bk_l + c.bk_u) * m.ref_fare), 0)))::numeric, 1) as under,
+      round((100 * sum(c.bk_b + c.bk_l + c.bk_u) filter (where (c.rev1 + c.rev2) < 0.75 * (c.bk_b + c.bk_l + c.bk_u) * m.ref_fare) / nullif(sum(c.bk_b + c.bk_l + c.bk_u), 0))::numeric, 1) as deep,
+      round((100 * sum(c.bk_b + c.bk_l + c.bk_u) filter (where (c.rev1 + c.rev2) > 0.95 * (c.bk_b + c.bk_l + c.bk_u) * m.ref_fare) / nullif(sum(c.bk_b + c.bk_l + c.bk_u), 0))::numeric, 1) as full_
+    from public.connection_weeks c join public.markets m on m.a = c.a and m.b = c.b join public.airlines al on al.id = c.airline_id
+   where c.world_id = $1 and c.bk_b + c.bk_l + c.bk_u > 0 group by al.is_ai order by al.is_ai`, [W]);
+  console.table(paid.map((x) => ({ airlines: x.is_ai ? 'computer-run' : 'players', 'connections sold (pair, airport, week)': x.n, 'average fare paid': Number(x.fare),
+    '% under the pair\'s reference fare': Number(x.under), '% of connecting travellers more than 25% under': Number(x.deep), '% within 5% of it or above': Number(x.full_) })));
   // --conn-extra: one more setting for this trial only, a deeper cut than any of the four (half of each route's fare)
   if (process.argv.includes('--conn-extra'))
     await q(`insert into public.conn_options (key, sort, name, line, network, conn_pct, conn_share) values ('deep', 9, 'Deep cut (trial)', 'trial only', true, 0.5, 0.6)`);

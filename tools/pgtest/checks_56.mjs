@@ -58,8 +58,32 @@ export async function checks56(t) {
     && (await one(`select count(*)::int from public.game_params where key = 'conn_only_weeks'`)) === 0, `${Number(far.n).toFixed(1)} on weeks ${now + 20} to ${now + 45}`);
   const pairFare = Number(await one(`select m.ref_fare * coalesce(w.fare_index, 1) from public.markets m, public.worlds w where m.a = 'COK' and m.b = 'GAU' and w.id = $1`, [W]));
   const paid = (Number(on.rev) + Number(onP.rev)) / Number(on.n);
-  ok('a connecting traveller pays the setting (Balanced, 80%) of the pair\'s own fare, shared between the two routes (0071)',
-    rel(paid, 0.8 * pairFare) < 0.02, `${Math.round(paid)} paid, 80% of ${Math.round(pairFare)} is ${Math.round(0.8 * pairFare)}`);
+  // 0073: the cut is worked out on the go. Each flight takes the share of its seats autopilot expects to fly empty off
+  // its part of the pair's fare, at most conn_cut_max; the parts are by distance.
+  ok('a connecting traveller pays the pair\'s own fare less a cut worked out on the go, at most half off (0073)',
+    paid > 0.49 * pairFare && paid < 0.99 * pairFare, `${Math.round(paid)} paid, the pair's fare ${Math.round(pairFare)}`);
+  // one week of selling for a few flight weeks ahead: the connecting travellers it adds, and their money on each route
+  const span = async () => { const a = await cx(R, now + 6, now + 12), b = await cx(RP, now + 6, now + 12); return { n: Number(a.n), r: Number(a.rev), rp: Number(b.rev) }; };
+  const step = async (params) => { await setp(params); const a = await span(); await runTo(await week() + 1); const b = await span();
+    return { n: b.n - a.n, r: b.r - a.r, rp: b.rp - a.rp }; };
+  const kms = (await q(`select (select km from public.markets where a = 'GAU' and b = 'HYD') as r, (select km from public.markets where a = 'COK' and b = 'HYD') as rp`))[0];
+  const capped = await step({ conn_cut_max: 0.2, conn_cut_rate: 100 });   // every flight with a seat to spare gives the most it may: 20%
+  ok('the deepest cut is a game value: at 20% a connection on two thin routes sells for 80% of the pair\'s fare (0073)',
+    capped.n > 0 && rel((capped.r + capped.rp) / capped.n, 0.8 * pairFare) < 0.02,
+    `${Math.round((capped.r + capped.rp) / capped.n)} paid by ${capped.n.toFixed(1)} travellers, 80% of ${Math.round(pairFare)} is ${Math.round(0.8 * pairFare)}`);
+  ok('and the money is split between the two routes by distance (0073)', rel(capped.r / capped.rp, Number(kms.r) / Number(kms.rp)) < 0.02,
+    `${Math.round(capped.r)} to ${Math.round(capped.rp)}, the routes are ${kms.r} and ${kms.rp} km`);
+  const none = await step({ conn_cut_max: 0.5, conn_cut_rate: 0 });   // no cut for empty seats at all
+  ok('with no cut for empty seats a connection sells at the pair\'s own fare (0073)', none.n > 0 && rel((none.r + none.rp) / none.n, pairFare) < 0.02,
+    `${Math.round((none.r + none.rp) / none.n)} paid, the pair's fare ${Math.round(pairFare)}`);
+  await setp({ conn_cut_max: 0.5, conn_cut_rate: 1 });
+  // the way round is a game value too: at 1.0 times direct no connection through Hyderabad joins Kochi and Guwahati
+  await setp({ conn_calc_detour: 1 });
+  await as(P);
+  const tight = await one(`select public.connection_quote($1, $2)`, [A, R]);
+  await as(null);
+  await setp({ conn_calc_detour: 1.7 });
+  ok('the longest way round is a game value an admin can change (0073)', tight.none === true, JSON.stringify(tight).slice(0, 160));
   ok('the way round may be 1.7 times direct at most (0071)', Number(await one(`select num from public.game_params where key = 'conn_calc_detour'`)) === 1.7);
 
   // ---------- once somebody flies the pair nonstop, the connection has a rival ----------
@@ -85,7 +109,7 @@ export async function checks56(t) {
   ok('with a nonstop on the pair the connection still sells, but to fewer travellers a week', nonstopOn > 0 && b1 - b0 > 0 && b3 - b2 > 0 && b3 - b2 < b1 - b0,
     `a week's connecting bookings for weeks ${t0} to ${t0 + 4}: ${(b1 - b0).toFixed(1)} before the nonstop, ${(b3 - b2).toFixed(1)} with it`);
   const paid2 = (mB - mA) / Math.max(1e-9, b3 - b2);
-  ok('and it then sells under the nonstop\'s fare, not under the reference fare (0071)', paid2 < Number(nsFare.hi) && paid2 > 0.6 * Number(nsFare.lo) && Math.abs(m0) >= 0,
+  ok('and it then sells under the nonstop\'s fare, not under the reference fare (0071)', paid2 < Number(nsFare.hi) && paid2 > 0.48 * Number(nsFare.lo) && Math.abs(m0) >= 0,
     `${Math.round(paid2)} a connecting traveller that week; the nonstop's Saver fare ${nsFare.lo} to ${nsFare.hi}`);
 
   // ---------- the previews that sell no connections still run ----------
@@ -96,6 +120,11 @@ export async function checks56(t) {
 
   const pb = (await q(`select version, body from public.consultant_playbook where active order by version desc limit 1`))[0];
   ok('playbook version 9 tells the consultant', pb.version >= 9 && pb.body.includes('## 15. Connections where nobody flies direct'), `version ${pb.version}`);
+  ok('playbook version 11 says the price is worked out on the go, and no longer names fixed shares (0073)',
+    pb.version >= 11 && pb.body.includes('worked out by autopilot every week') && !pb.body.includes('Locals first 90%'), `version ${pb.version}`);
+  const act = (await one(`select public.action_list(true)`)).find((x) => x.fn === 'set_network');
+  ok('the register gives the consultant the two limits as they stand, and no price field (0073)',
+    act && act.does.includes('at most 50%') && act.does.includes('1.7 times') && !act.fields.some((f) => f.name === 'conn_pct'), JSON.stringify(act).slice(0, 1500));
   ok('the register still misses nothing', (await one(`select count(*)::int from game.register_gaps()`)) === 0);
 
   await setp({ sale_weeks: 26 });
