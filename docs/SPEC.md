@@ -2528,17 +2528,45 @@ Sources: PIB releases of 16 and 17 July 2026 (Modified UDAN) and of April 2025; 
 
 **The connections data bank the owner asked for (12 Dec; built as 14.60).** Today the data bank (14.41) gives the truth of any city pair, flown or not, when its two airports are typed; its list shows only pairs somebody flies; of connections it gives the rules, the twelve largest pairs that could flow over a route, and each airline's connecting travellers and money on the route as one total. Nowhere is a connection itself recorded: which pair went through which airport, how many travellers, at what fare (the engine works it out each week in a table it throws away). Claude's shape for it, put to him: (1) the engine keeps one row per airline, city pair, airport changed at and flown flight week (travellers by type, the fare, each route's money); (2) the data bank's list grows two groups, pairs served by connection only and pairs nobody serves that an open route could feed; (3) a pair's page shows who connects it, through where, and what a nonstop there would find; a route's page shows the pairs that flowed over it.
 
-## 25. The consultant's door: look-ups and an MCP server (the owner's ask, 13 Dec 2026; nothing built)
+## 25. The consultant's door: an MCP server for every airline (the owner's asks of 13 Dec 2026; designed, nothing built; each stage needs his approval)
 
-The owner, 13 Dec (01:33 IST), on the playbook's line advising a connections setting: "this advice needs some data backing, what is asked by consultant, what info is sent. Can we make a mcp out of the game so that ai consultant has a direct means to ask whatever they want and fully automate agent interaction. There are a lot of things consultant can ask and it will be easier this way".
+**His words.** 13 Dec, 01:33 IST: "this advice needs some data backing, what is asked by consultant, what info is sent. Can we make a mcp out of the game so that ai consultant has a direct means to ask whatever they want and fully automate agent interaction". 13 Dec, 10:56 IST: "Mcp for ai consultant: make it work. No matter what. I want this feature. [...] Make consultant another player in the game who knows about the industry more than anyone else does since they consult every one airlines and have claude backing them up. Just build the mcp in such a way that the data is easily retrievable and consumable. Give context, data and prompts for each. Each player has their own mcp offered to ai consultants. We can also add more than 1 ai consultant if the foundation is built strongly. Also a human consultant can also chat with the company later on if mcp is built robustly. This allows them to know little about each airline. Tell me how you build it. Without my approval nothing goes out here".
 
-**What the consultant asks and gets today.** Nine look-ups, listed by hand in the edge function `consultant`: `actions` (the register: what it may recommend), `overview`, `routes`, `route_weeks`, `chair`, `selling`, `fleet`, `market`, `ops_preview`. It asks for one by name; the game answers with figures for the asking airline only, never an airline's name or any text a player wrote. All nine together are about 20,000 characters; the owner's first real report took three rounds, 39 seconds and $0.09. It cannot run a quote (`connection_quote`, `lever_quote`, `rm_preview`, `price_quote`, `cut_quote` are in the register as "a quote: changes nothing", not offered), so its advice on a setting rests on load, travellers turned away and connecting travellers, not on what the card would show. A new look-up needs a change to the edge function and a deploy.
+**Today.** Nine look-ups listed by hand in the edge function `consultant`: `actions`, `overview`, `routes`, `route_weeks`, `chair`, `selling`, `fleet`, `market`, `ops_preview`. The game answers with figures for the asking airline only, never an airline's name or a player's text. All nine are about 20,000 characters; the owner's first real report took three rounds, 39 seconds and $0.09. It cannot run a quote, and a new look-up needs a deploy.
 
-**Claude's plan, put to him (not agreed):**
+### 25.1 The parts
 
-1. **A register of look-ups in the database**, as `player_actions` is for what a player can do: a row per look-up (its name, one plain line, the function it runs, its fields), fenced to the asking airline, the quotes among them. The consultant's list is built from it, so a new feature adds a row and needs no deploy. This is what makes its advice rest on data.
-2. **The same register served as an MCP server**: one more edge function, signed in as the player through Supabase Auth, read only. The in-game consultant can reach it through the Claude API's MCP connector, and a player's own Claude app can connect to it to ask about the own airline.
-3. **Acting through it** (an agent that also pulls the levers, by itself, around the clock) is a separate decision: every player would need one to keep up.
+| Part | What it is | Where it lives |
+|---|---|---|
+| **The list** | Everything that can be asked: a row per look-up with its name, one plain line, its fields, its size limit and the function it runs. The quotes join it (`connection_quote`, `lever_quote`, `rm_preview`, `price_quote`, `cut_quote`: they change nothing) | A table, as `player_actions` is for what a player can do; a check fails while a look-up has no row |
+| **Context** | Short topics a consultant reads once: how this game's airline business works (the playbook cut into topics), the measures, the airline's fact sheet | A table of topics |
+| **Prompts** | Ready questions, each naming what to read first: a quarterly review, why a route loses money, where the next aircraft goes, how long the cash lasts, whether a hub works | A table of prompts |
+| **The door** | One MCP server (an edge function). Every airline has its own address on it. It serves the list as MCP tools, the context as MCP resources and the prompts as MCP prompts; context and prompts are also offered as tools, because the Claude API's MCP connector passes tool calls only | `supabase/functions/door` |
+| **A pass** | Who may use an airline's door, for what, until when. Given by the airline's owner, ended by him at any time. Every call through the door is checked against a pass in the database | A table of passes |
+| **Consultants** | Firms. Each has a name, a speciality, its brief (the instructions Claude gets), a fee and the look-ups it favours. Today's consultant becomes the first firm | A table of consultants |
+| **The industry file** | What a firm knows beyond one client: public facts (schedules, seats, fares on sale, the ranks) and averages across the airlines that hired it, shown only where at least three airlines are in an average | Worked out on demand, like the data bank |
 
-**Rules that stay:** no free questions against the database (it would read other airlines and the data bank); nothing a player wrote reaches Claude; what one report may spend is capped (game values).
+### 25.2 The rules that make it safe
 
+1. **The door decides what can be seen, not the consultant's good manners.** Every look-up is fenced to the pass's airline inside the database. There is no free question against the database, so no prompt can talk a consultant into seeing more.
+2. **Read only.** A consultant recommends; the player presses. An agent that also acts is a separate decision.
+3. **No hidden truth.** The data bank stays for admins (the owner, 4 Dec). A consultant knows what its clients' own books show, what is public and its industry file. If it could read a market's true demand, the route study would be worthless (the owner, 3 Dec).
+4. **No airline is named to another.** Codes and seat counts, as today. The only text a player wrote that reaches Claude is the asking player's own question.
+5. **Every engagement has a cap** in look-ups, characters and rounds (game values), on top of the spending limit on the owner's API account.
+6. **Everything through the door is logged** for admins: who asked what, how much came back.
+
+### 25.3 The player's choice and its opposite
+
+Hiring a firm gives advice that rests on the airline's own figures and on that firm's industry file. In return the airline's figures join that firm's averages, which its other clients' advice draws on, and the fee is paid. Not hiring keeps the books closed. Between firms: a firm with many clients knows the industry better; a specialist goes deeper on one subject.
+
+### 25.4 The stages (one pull request each; an edge function is deployed only after the owner's yes)
+
+| Stage | What is built | What the owner can try |
+|---|---|---|
+| 1. The list | The tables of look-ups, context and prompts; the quotes as look-ups; today's consultant reads the list instead of the edge function's own | A report whose advice on a setting quotes what the card would show |
+| 2. The door and passes | The MCP server, passes, the log; for admins first | He adds his own airline's door to his Claude app as a custom connector and asks it anything: the first human consultant |
+| 3. Firms | The table of consultants, two or three firms with different briefs, the in-game consultant going through the door, a follow-up question inside an engagement | Hire one firm, then another, on the same airline |
+| 4. The industry file | Averages across a firm's clients; what the firm advised last time and what happened since | A firm with more clients knows more |
+| 5. Human consultants for every player | A pass by link, read only, with an end date | A colleague advises another's airline from his own Claude |
+
+**Checked against the makers' pages (13 Dec 2026):** the Claude API connects to a remote MCP server from a message request and passes tool calls only, with a token per server and a list of allowed tools; Supabase hosts an MCP server as an edge function with sign-in through its own accounts; a Claude app takes a remote MCP server as a custom connector on every plan.

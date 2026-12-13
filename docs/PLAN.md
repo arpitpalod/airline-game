@@ -1,6 +1,6 @@
 # Airline game: project plan
 
-**Proposed by Claude, 13 Dec 2026, version 1. Not agreed yet.** The owner asked for it on 13 Dec (02:46 IST): a plan for everything still to come, and an honest look back at what took time and why. Where this plan and an owner's decision disagree, the decision stands until he changes it; section 9 lists what needs his word.
+**Proposed by Claude, 13 Dec 2026, version 1, with the owner's decisions of 13 Dec (10:56 IST) written in. The rest is not agreed yet.** The owner asked for it on 13 Dec (02:46 IST): a plan for everything still to come, and an honest look back at what took time and why. Where this plan and an owner's decision disagree, the decision stands until he changes it; section 9 lists what needs his word.
 
 ## 1. Where the game stands
 
@@ -92,11 +92,11 @@ Selling already answers all seven. The CEO's chair and the analyst's chair are t
 | 8 | Markets that move, and demand that builds over the seasons a route is flown | large |
 | 9 | Summer and winter schedules | large |
 | 10 | The commercial desk and the market's portrait | large |
-| New | The consultant's door: a list of look-ups in the database, then an MCP server (spec section 25) | medium |
+| New | The consultant's door: an MCP server for every airline, consultants as firms, human consultants later (spec section 25; the owner, 13 Dec: "make it work. No matter what"; five stages, each needing his approval) | large |
 
 ### Phase B. The first playtest
 
-Five colleagues, two real weeks, in World 1.
+**Decided by the owner, 13 Dec (10:56 IST): not for the next month. The game is built first.** Claude does not raise it again before 13 Jan 2027. When it comes: five colleagues, two real weeks, in World 1.
 
 - Before: the repo goes private or the hidden numbers move out of it (today a player could read how each market is drawn); a weekly copy of the database, since the free plan keeps none; the consultant open or closed; places and clock confirmed.
 - During: one list of what colleagues trip on, nothing built the same day.
@@ -135,7 +135,7 @@ Guessing, from the pace so far and with rules 1 to 6 in force: Phase A three to 
 
 ## 9. What needs the owner's word
 
-1. **When World 1 starts.** His decision of 4 Dec says after the whole pricing rebuild. This plan proposes after items 5 to 7, with 8 to 10 built while colleagues play. The two disagree; he picks.
+1. ~~When World 1 starts.~~ Decided 13 Dec: the game is built first; no playtest for the next month.
 2. The ten working rules, above all rule 1 (brief first) and rule 3 (a parking list).
 3. The order of the departments.
-4. The consultant's door: step 1 of spec section 25.
+4. The consultant's door: his approval of stage 1 of spec section 25, then of each stage after it.
