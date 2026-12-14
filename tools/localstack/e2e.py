@@ -671,6 +671,58 @@ with sync_playwright() as p:
     assert sql("select (chars > 0) || ' ' || (select count(*) from consultant_reports) from consultant_traces") == 'true 1'
     assert 'Tarang' not in json.dumps(tr) and 'x-api-key' not in json.dumps(tr).lower()
 
+    print("the consultant's door (migration 0075): the admin opens one to the own airline, an MCP client reads through it, and ended it is closed")
+    import urllib.request, urllib.error
+    go(page, '/admin')
+    door = page.locator('[data-admin="door"]'); door.wait_for()
+    door.get_by_role('button', name='Open a door').click()
+    toast_ok(page, 'Door open')
+    addr, key = door.locator('[data-door-address]').input_value(), door.locator('[data-door-key]').input_value()
+    assert re.fullmatch(r'door_[0-9a-f]{64}', key) and addr.endswith('/functions/v1/door') and key not in addr, 'the door gave no address and key'
+    expect(door.locator('[data-pass]')).to_have_count(1)
+    shot(page, 'p13d-door')
+    def mcp(method, params=None, k=key, bearer=False, note=False, n=[0]):
+        """One MCP message to the real door function: the key in the address, or as a bearer token."""
+        n[0] += 1
+        body = {'jsonrpc': '2.0', 'method': method}
+        if not note: body['id'] = n[0]
+        if params is not None: body['params'] = params
+        h = {'content-type': 'application/json', 'accept': 'application/json, text/event-stream'}
+        if bearer: h['authorization'] = 'Bearer ' + k
+        rq = urllib.request.Request('http://127.0.0.1:54333/door' + ('' if bearer or not k else '/' + k), data=json.dumps(body).encode(), headers=h, method='POST')
+        try:
+            with urllib.request.urlopen(rq, timeout=60) as r: st, raw = r.status, r.read()
+        except urllib.error.HTTPError as e: st, raw = e.code, e.read()
+        return st, (json.loads(raw) if raw else None)
+    tool = lambda name, args: mcp('tools/call', {'name': name, 'arguments': args})[1]['result']
+    st, init = mcp('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'e2e', 'version': '0'}})
+    assert st == 200 and init['result']['protocolVersion'] == '2025-06-18' and set(init['result']['capabilities']) == {'tools', 'prompts', 'resources'}, init
+    assert 'you cannot act' in init['result']['instructions'] and '{n:' not in init['result']['instructions'] and 'Tarang' not in json.dumps(init), init
+    assert mcp('notifications/initialized', note=True) == (202, None)
+    st, tl = mcp('tools/list', bearer=True)   # the same key as a bearer token, as the Claude API's connector sends it
+    tools = tl['result']['tools']; names = [x['name'] for x in tools]
+    assert st == 200 and len(names) == 16 and names[-2:] == ['context', 'prompts'] and 'connection_quote' in names, names
+    assert all(x['annotations']['readOnlyHint'] and x['description'] and x['inputSchema']['type'] == 'object' for x in tools)
+    assert 'route_id' in next(x for x in tools if x['name'] == 'lever_quote')['inputSchema']['required']
+    ov = tool('overview', {})
+    assert ov['isError'] is False and 'cash_inr' in json.loads(ov['content'][0]['text']), ov
+    bad = tool('price_quote', {'kind': 'close_route', 'route_id': '00000000-0000-0000-0000-000000000000'})
+    assert bad['isError'] is True and "not one of this airline's routes" in bad['content'][0]['text'], bad
+    assert mcp('tools/call', {'name': 'data_bank', 'arguments': {}})[1]['error']['code'] == -32602   # not on the list: never reaches the database
+    assert [p['name'] for p in mcp('prompts/list')[1]['result']['prompts']] == ['review', 'route', 'aircraft', 'cash', 'hub']
+    assert mcp('prompts/get', {'name': 'route'})[1]['result']['messages'][0]['content']['text'].startswith('Why does this route lose money')
+    res = mcp('resources/list')[1]['result']['resources']
+    assert len(res) >= 18 and res[1]['uri'] == 'door://context/1', res[:2]
+    assert mcp('resources/read', {'uri': 'door://context/1'})[1]['result']['contents'][0]['text'].startswith('## 1. ')
+    assert mcp('no/such')[1]['error']['code'] == -32601 and mcp('ping')[1]['result'] == {}
+    assert mcp('tools/list', k='')[0] == 401 and mcp('tools/list', k='door_' + 'a' * 64)[0] == 401
+    assert sql("select count(*) || ' ' || count(*) filter (where refused is not null) || ' ' || string_agg(name, ',' order by id) from door_log") == '3 1 overview,price_quote,context'
+    assert sql(f"select count(*) from door_log d where to_jsonb(d)::text like '%{key}%'") == '0' and key not in open('/tmp/door.log').read()
+    door.locator('[data-pass]').get_by_role('button', name='End').click()
+    toast_ok(page, 'Door closed')
+    expect(door.locator('[data-pass]')).to_have_count(0)
+    assert mcp('tools/list')[0] == 401, 'an ended door still answered'
+
     print('the logs (migration 0051): the player\'s decisions, join attempts, a crash the app reports')
     uid = sql(f"select id from auth.users where email = '{EMAIL}'")
     assert int(sql(f"select count(*) from activity_log where user_id = '{uid}' and api_role = 'authenticated' and action = 'public.found_airline'")) >= 1

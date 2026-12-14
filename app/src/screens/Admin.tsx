@@ -17,6 +17,7 @@ import { StorageAdmin } from './admin/Storage';
 import { AutopilotAdmin } from './admin/Autopilot';
 import { ConnectionsAdmin } from './admin/Connections';
 import { LookupsAdmin } from './admin/Lookups';
+import { DoorAdmin } from './admin/Door';
 import { BotsAdmin, StrategiesAdmin } from './admin/Bots';
 
 export function Admin() {
@@ -97,6 +98,7 @@ export function Admin() {
       {admin && <AutopilotAdmin />}
       {admin && <ConnectionsAdmin />}
       {admin && <LookupsAdmin />}
+      {admin && <DoorAdmin />}
       {admin && <StorageAdmin />}
       {admin && <DisruptionsAdmin />}
       {admin && <StrategiesAdmin />}
