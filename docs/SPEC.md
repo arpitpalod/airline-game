@@ -2153,7 +2153,7 @@ The owner, 14 Dec (18:47 IST), on a connection having no booking curve: "Add it.
 
 The rule that must hold, type by type: `look + extra = ns + cx + out + none + away`. The count is made inside the engine's booking step (`game.rm_book`, seven times a week; `game.rm_sell` for the connections) from that step's demand, apart from the routes' own rows, so the two can be checked against each other. `game.rm_levels` writes the rows as the last step of a week of selling.
 
-**What the count found: travellers counted on top.** [Measured.] A connection sells its whole week on the week's first day. Inside the last 16 weeks before a flight (`rm_near_weeks`) the nonstops sell day by day, a seventh of the week's travellers each day, and on the six later days the travellers who took the connection are not taken off: they are still among those the nonstops sell to. So on a city pair that has both a nonstop and a connection, six sevenths of the travellers who chose the connection inside 16 weeks are counted twice. In the 200-day practice season that is 136,521 travellers: 0.67 in every 100 who looked in the whole world, 1.21 in every 100 on the 25 city pairs that have both. It is the nonstops on those pairs that gain (at most 1.8% more travellers than they should carry, less whatever part would have booked nothing). Not changed: it is a rule of the engine, and changing it is the owner's word.
+**What the count found: travellers counted on top.** [Measured.] A connection sells its whole week on the week's first day. Inside the last 16 weeks before a flight (`rm_near_weeks`) the nonstops sell day by day, a seventh of the week's travellers each day, and on the six later days the travellers who took the connection are not taken off: they are still among those the nonstops sell to. So on a city pair that has both a nonstop and a connection, six sevenths of the travellers who chose the connection inside 16 weeks are counted twice. In the 200-day practice season that is 136,521 travellers: 0.67 in every 100 who looked in the whole world, 1.21 in every 100 on the 25 city pairs that have both. It is the nonstops on those pairs that gain (at most 1.8% more travellers than they should carry, less whatever part would have booked nothing). Not changed here: it is a rule of the engine, and changing it is the owner's word. He gave it on 15 Dec ("correct it"): migration 0077, section 14.66.
 
 **Do the books add up?** `public.admin_books(world, week of selling)` (game admins, read only; the Admin screen's card of that name, `screens/admin/Books.tsx`) takes one week of selling, the latest unless another is asked for, and compares: (1) travellers booked on a nonstop, routes against city pairs; (2) connecting travellers, journeys counted twice (two flights each) against routes; (3) connecting travellers, journeys against city pairs; (4) ticket money, routes against city pairs; (5) the city pairs against the world's total; (6) everyone who looked, with those counted on top, against the five ends. A line adds up when its two sides differ by less than five in ten thousand. The card shows each line with both figures, and the travellers counted on top.
 
@@ -2166,6 +2166,42 @@ The rule that must hold, type by type: `look + extra = ns + cx + out + none + aw
 **Claude's choices inside the owner's words.** (1) Only city pairs with something on sale get rows. (2) A connection has a row for a week only when it was open and somebody chose it; a week without a row means it was closed or nobody looked. (3) The city pairs' and the world's rows are for admins only, like the data bank; an airline reads its own connections' rows. (4) Thirteen weeks in the database after flying, then files: a game value. (5) The money in the connection's rows is what each route takes (with the currency effect of where an international route sells), so it adds up with the routes' rows; `connection_weeks` of 0072 keeps it without that effect. (6) A worked example, Kochi to Guwahati in `checks_60` over eight weeks of selling: 3,609 travellers looked and 529 were counted on top, 4,138 in all; 1,875 booked the nonstop, 696 the connection through Hyderabad, 1,536 booked nothing and 31 found no seat: 4,138.
 
 **Known.** Rows start with the first week of selling after the migration is live; nothing is filled in for earlier weeks. The files cannot be read back from the app or from a Claude session yet (the same is true of the routes' files): a reader is not built. The free plan's file store is 1 GB. The consultant reads none of this (admins' data, as the data bank). `checks_60` (invite `test6076`); `season.mjs --sales-levels`.
+
+### 14.66 Connections sell day by day inside 16 weeks, like the nonstops (15 Dec 2026; migration 0077)
+
+The owner, 15 Dec (00:12 IST), on the travellers counted twice that the books of 14.65 found: "correct it. And many more to come". He also asked how days come into a game built on weeks. The answer, for the record: what a player decides and what is kept is by the week; inside the last 16 weeks before a flight (`rm_near_weeks`) the engine works a week of selling out in seven daily steps, so that fares move day by day near departure (his ask of 2 Dec: pricing "truly dynamic, not one price for a whole week"; migration 0052). Only the week's totals are kept.
+
+**The rule that changes.** One rule; the fingerprint is new and recorded.
+
+- Before: a connection sold its whole week's travellers on the week's first day, at the day's conditions. On the six later days it was taken out of the travellers' choice, so the nonstops of the same city pair sold to a pool that still held the travellers the connection had already carried.
+- Now: a connection sells as its two flights do. While the flight week is 16 weeks or more out, the whole week at once (as before). Inside 16 weeks, a seventh of the week's travellers a day: it stays in the travellers' choice all week, and each day it takes seats from what its two flights have left that day. Its fare, its cut (14.61) and whether it is open are still worked out once, on the week's first day.
+- A city pair joined by connection only sells the same way.
+- Less than a million-millionth of a traveller is none, and less than a millionth of a seat is no room (see "Found on the way").
+
+So nobody is counted twice: `look = ns + cx + out + none + away`, type by type, and `market_week_history.extra` is 0 from now on (the column stays; the books' sixth line still adds it).
+
+**Built.** `game.rm_connect` (the step's share `dw / 7` of the week's travellers; the connecting seats sold counted into `s_cx` as it goes, so the next day's room is what is left; the two slivers). `game.rm_sell`: the connections stay in `_m2.cb_` all week; `game.rm_connect` runs on each of the seven days; a city pair by connection only stays in `_m2` inside `rm_near_weeks`; far connections are zeroed after day one. `public.connection_quote`: the same in its copy of the step (PATCH BOTH), on every slice. The records of 0072 and 0076 move out of `game.rm_sell`: `game.rm_connect_note` keeps each connection's running count for the week on `pg_temp._cn2` (`ask_*`, `got_*`) and `game.rm_connect_write` writes `connection_weeks`, `connection_week_history` and the city pairs' count once, at the week's end.
+
+**Found on the way.** [Measured.] The first practice season with the fix stopped part-way: a number too small for a stored figure. Several connections share the room left on a flight; where a connection with almost no travellers got its share of almost no room, the product fell below what a `real` column can hold, and the database refused it. The insert it stopped in is 0072's, which is not fenced: live, that would have stopped the world. It had been possible since 12 Dec (a week's first day only, and never seen in a season); selling on seven days with shrinking room made it happen. The two slivers above close it at the source.
+
+**Measured** (the 200-day practice season, the same seed, against 0076; one season each, so only ticket money, travellers and seats filled are compared):
+
+| | before (0076) | after (0077) |
+|---|---|---|
+| Travellers counted on top | 136,521 | 0 |
+| Booked a nonstop, whole world | 10,890,628 | 10,780,325 (1.0% fewer) |
+| Booked a connection, whole world | 354,405 | 385,291 (8.7% more) |
+| On the 25 city pairs with both: nonstop | 7,580,612 | 7,403,217 (2.3% fewer) |
+| On the 25 city pairs with both: connection | 187,834 | 219,972 (17% more) |
+| Players' ticket money, Rs crore | 2,739 | 2,703 (1.3% less) |
+| Computer-run airlines' ticket money, Rs crore | 4,612 | 4,516 (2.1% less) |
+| Seats filled: players, computer-run | 83%, 81% | 83%, 80% |
+
+The nonstops lose the travellers they were sold twice (2.3% on the pairs that have both; 14.65 had put the gain at "at most 1.8%", an estimate that left out how fares answer). The connections gain: they now sell at each day's conditions, and near departure the nonstops' fares rise while the connection's fare stays the week's. The worked example of 14.65, Kochi to Guwahati over eight weeks of selling in `checks_60`: 3,609 travellers looked; before, 1,875 booked the nonstop, 696 the connection, 1,536 nothing and 31 found no seat, 4,138 in all (529 on top); now 1,935 the nonstop, 470 the connection and 1,204 nothing: 3,609.
+
+**The server's time.** Timed on a real Postgres 16 with a world of the live size (46 routes), three runs each of the same selling day: 8.2 seconds with the fix against 7.3 without, about a tenth more (six more days on which the connections sell). The 200-day practice season shows nothing (1,199 seconds against 1,197 to 1,300 before). A first build that wrote the records after each of the seven days took half as long again and left the connection rows twice as heavy; that is why the week's count is kept in memory and written once.
+
+`checks_60` (nobody counted on top; the books add up with `extra` 0), `checks_55` to `57` unchanged and passing.
 
 ## 15. Screens
 

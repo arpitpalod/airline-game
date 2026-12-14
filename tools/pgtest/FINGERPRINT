@@ -43,3 +43,7 @@ fingerprint weeks c465cb527032092e3ce091819e2be076 (10444) days 0b432c87eb9e2f65
 # fingerprint weeks e22e65bb50bfe7d3690d354d0f843ff8 (9699) days 4d3cd1b4e687e0ff0a85fd026504a900 (4800)
 # 0076 (week-by-week sales for connections, city pairs and the world, 14 Dec 2026): nothing in it is read by the engine;
 # the run prints the line above (twice: day 200 in 1,300 and 1,197 seconds, against 1,190 to 1,235 before it).
+# 0077 (connections sell day by day inside rm_near_weeks, 15 Dec 2026; a rule change): a connection sells a seventh of
+# its week's travellers a day inside 16 weeks and stays in the travellers' choice all week, so nobody is counted twice
+# (0076's extra is 0). It prints (day 200 in 1,199 seconds):
+# fingerprint weeks 533ce594449a94969a8d1338961bed7d (9489) days baf859695f7467ea1adf36fb9910c89e (4800)
