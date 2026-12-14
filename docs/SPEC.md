@@ -2103,6 +2103,27 @@ The owner, 14 Dec (12:20 IST): "You know yourself(claude) better than me so I'll
 
 **Known.** Not tried with a real Claude app from a session: the owner adding his door on his phone is the test. A key in an address shows in the function's request log, which only the project's owner reads; the bearer way avoids it. The playbook's topics were written for a consultant who files a fixed report; the brief says so until firms have briefs of their own (stage 3). `checks_59`; the app test opens a door from the card and speaks MCP to the real function.
 
+### 14.64 Rule B measured: answering a rival's fare does not pay (14 Dec 2026; closing list item 5; nothing built)
+
+Measured before building, as agreed. Three practice seasons of 200 days from the same seed, every simulated player selling one way: **Hold** (Balanced, autopilot's own fare), **Match** (the way Follow the market, the cheapest rival's fare) and **5% under** (the same way with `follow_gap` -0.05). `season.mjs --allrm balanced|follow --follow-gap x --rival-report file`; the figures below are the 30 player routes that faced a computer-run airline in all three runs (23 city pairs), from `route_week_scores` and the last 28 days of `route_daily`.
+
+| On those 30 routes | Hold | Match | 5% under |
+|---|---|---|---|
+| Players' ticket money over the run, Rs crore | 929 | 755 (19% less) | 805 (13% less) |
+| Routes that took more ticket money than under Hold | | 7 of 30 | 2 of 30 |
+| Seats filled over the run | 86% | 68% | 76% |
+| Earned of what the same seats could have earned | 88.4% | 68.5% | 73.1% |
+| Fare paid in the last 28 days, Rs | 7,727 | 7,168 | 7,024 |
+| The rivals' ticket money on those pairs, Rs crore | 2,732 | 3,006 | 2,908 |
+| The rivals' fare paid in the last 28 days, Rs | 7,564 | 8,154 | 8,110 |
+| Rival routes closed on those pairs | 9 of 37 | 8 of 36 | 12 of 37 |
+
+**What it says.** Copying the rival's fare, at it or 5% under it, replaces a fare that moves with how full the flight is and how near the day is by one flat fare: too dear for the early travellers who mind the price, too cheap for the late ones who do not. The players sold fewer seats AND were paid less for each, and the rivals raised their fares and took the travellers. No rival was pushed out: closures of 9, 8 and 12 are within what one season each can show.
+
+**How far it can be trusted.** One season per setting, and the runs drift apart in their random events (the cost of a seat on these routes differed by a fifth between them), so the routes' results and the airlines' operating results are not comparable and are not quoted; ticket money and seats filled are. It measures the rule on every flight week of the whole airline with a floor at the cost of a traveller plus the seat's worth; rule B as written was twelve picked weeks on one route with a floor at half the cost of a seat: smaller in size, the same in kind. Not measured: a deep cut meant to drive a rival out.
+
+**Claude's advice, put to the owner:** drop the three buttons. Hold wins on 23 and 28 routes of 30, so it is not a choice (principle 11), and autopilot's fare already answers the rivals it sees.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -2530,7 +2551,7 @@ The owner, 11 Dec (10:31 IST): "Let's take rm and cco to closure please. I won't
 | 4a | The old selling screens go (the list of section 21: the week sheet, Compare the ways, the route's own overbooking, Saver closing and way of selling, the Seats on sale graph, What works where, the practice flight, How it compares) and their functions with them. One rule changes: a new route sells the airline's way from its first day | Stage 3 of section 21, the removals | Built (14.55): his merge |
 | 4b | The result of a forecast set by hand comes in the feed once its week has flown | Stage 3 of section 21 | Built (14.56): his merge |
 | 4c | Connections become the chair's second card with its money shown first (the engine must first sell connections forward: today's previews do not) | Stage 3 of section 21, the rest | Built and merged (14.57). His yes of 12 Dec added 14.58: connections sell again where nobody flies direct. His words of 12 Dec, 23:04, built: the connection's fare under the pair's own, a year ahead, 1.7 times direct (14.59), and the connections data bank (14.60). His words of 13 Dec: the connection's cut worked out on the go, by distance, up to half off (14.61); the consultant's door is section 25, not built |
-| 5 | Rule B, the answer to a rival, measured in a practice season: does a computer-run airline leave, does it pay inside a season | Section 21's last open rule | He sees the figures and says build or drop |
+| 5 | Rule B, the answer to a rival, measured in a practice season (done 14 Dec: 14.64; it does not pay, no rival leaves; Claude advises to drop it) | Section 21's last open rule | He sees the figures and says build or drop |
 | 6 | Every route on one page (ASK, RASK, load, health, RASK still to gain), sorted and filtered; several ticked take one forecast with one quote | Stage 4 | His merge |
 | 7 | Real seasons for India's home markets from the DGCA's monthly city-pair counts (reachable from a Claude session: a public copy of its monthly reports on GitHub), each market's own year in place of one for the country | His "most important" of 10 Dec; needed before 8, or a seasonal schedule has nothing to answer | His merge |
 | 8 | Markets that move: each around a direction of its own; what autopilot knows ages, it tries fares again, and health falls when a market turns | Principle 12 | His merge |

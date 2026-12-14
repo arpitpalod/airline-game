@@ -22,6 +22,9 @@ const STRATS = {
   order_cash: { type: 'A20N', lay: [0, null, 29], src: 'cash', lo: 0.95, hi: 1.80, start: 1.10, pick: 'niche', bases: ['MAA', 'GOI'] , rm: 'balanced' },
   wet_only:   { type: 'A20N', lay: [0, null, 29], src: 'wet',  lo: 0.95, hi: 1.80, start: 1.10, pick: 'niche', bases: ['IDR', 'NAG'] , rm: 'fill' },
 };
+// --allrm <way>: every simulated player sells that way (balanced | follow | fill | top); with --follow-gap x the way
+// Follow the market prices at the cheapest rival's fare times (1 + x). Together they measure rule B, the answer to a rival.
+if (arg('--allrm', '')) for (const s of Object.values(STRATS)) s.rm = arg('--allrm');
 const players = Object.entries(STRATS).flatMap(([k, s]) => s.bases.map((b, i) => ({ strat: k, s, base: b, name: `${k} ${i + 1}` })));
 let SCALE = arg('--scale', 'auto') === 'auto' ? players.length / 50 : +arg('--scale');
 
@@ -52,6 +55,7 @@ if (arg('--rm', 'v2') === 'v1') {
   await q(`alter table public.worlds alter column rm set default 'v1'`);
   await q(`update public.game_params set num = 26 where key = 'sale_weeks'`);
 }
+if (arg('--follow-gap', null) !== null) await q(`update public.rm_strategies set follow_gap = $1 where key = 'follow'`, [+arg('--follow-gap')]);
 const RSEED = arg('--rseed', null);
 if (RSEED !== null) {
   await q(`select setseed($1)`, [Number(RSEED)]);
@@ -542,6 +546,44 @@ if (process.argv.includes('--conn-trial')) {
   const med = (k) => { const v = res.map((x) => x[k]).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
   console.log('best setting:', JSON.stringify(res.reduce((m, x) => ({ ...m, [x.best]: (m[x.best] ?? 0) + 1 }), {})),
     '| best over worst, middle route', med('best over worst %'), '%, largest', Math.max(0, ...res.map((x) => x['best over worst %'])), '% of four weeks\' ticket money');
+}
+// --rival-report <file>: routes by who else flies their city pair, over the whole run and its last 28 days (the answer
+// to a rival, closing list item 5). Ticket money, travellers and seats from the score table (every flown flight week,
+// local travellers); result and fare paid from the last 28 days of route_daily; a fare against the pair's reference
+// fare at the world's fare level; the cost of a seat = flying and aircraft cost over the seats flown.
+if (arg('--rival-report', '')) {
+  const day = +(await q(`select game_day from public.worlds where id = $1`, [W]))[0].game_day;
+  const rows = await q(`with pr as (
+      select r.id, al.is_ai, al.code, least(r.origin, r.dest) a, greatest(r.origin, r.dest) b, r.status, r.opened_day
+        from public.routes r join public.airlines al on al.id = r.airline_id where r.world_id = $1),
+    pairs as (select a, b, count(*) filter (where not is_ai) np, count(*) filter (where is_ai) nb from pr group by a, b),
+    sc as (select s.route_id, sum(s.earned) earned, sum(s.could) could, sum(s.q_e + s.q_b) pax, sum(s.cap_e + s.cap_b) seats, count(*) weeks
+             from public.route_week_scores s group by s.route_id),
+    rd as (select d.route_id, sum(d.revenue_inr - d.var_cost_inr - d.aircraft_cost_inr) res, sum(d.revenue_inr) rev,
+                  sum(d.var_cost_inr + d.aircraft_cost_inr) cost, sum(d.seats_econ + d.seats_biz) seats, sum(d.pax_econ + d.pax_biz) pax
+             from public.route_daily d where d.game_day > $2 - 28 group by d.route_id)
+    select pr.code, pr.a, pr.b, pr.is_ai, pr.status, pr.opened_day, p.np::int np, p.nb::int nb,
+           coalesce(sc.earned, 0)::float8 earned, coalesce(sc.could, 0)::float8 could, coalesce(sc.pax, 0)::float8 pax, coalesce(sc.seats, 0)::float8 seats,
+           coalesce(sc.weeks, 0)::int weeks, coalesce(rd.res, 0)::float8 res28, coalesce(rd.rev, 0)::float8 rev28, coalesce(rd.cost, 0)::float8 cost28,
+           coalesce(rd.seats, 0)::float8 seats28, coalesce(rd.pax, 0)::float8 pax28,
+           (select m.ref_fare * w.fare_index from public.markets m, public.worlds w where m.a = pr.a and m.b = pr.b and w.id = $1)::float8 ref
+      from pr join pairs p using (a, b) left join sc on sc.route_id = pr.id left join rd on rd.route_id = pr.id`, [W, day]);
+  for (const r of rows) r.grp = r.is_ai ? (r.np > 0 ? 'computer-run, a player on its pair' : 'computer-run, no player on its pair')
+    : r.nb > 0 ? 'player, against a computer-run airline' : r.np > 1 ? 'player, against another player only' : 'player, alone on its pair';
+  fs.writeFileSync(arg('--rival-report'), JSON.stringify({ day, rows }));
+  const sum = (v, k) => v.reduce((t, x) => t + x[k], 0);
+  const out = [...new Set(rows.map((r) => r.grp))].sort().map((g) => {
+    const v = rows.filter((r) => r.grp === g), f = v.filter((r) => r.pax28 > 0);
+    return { routes: g, n: v.length, closed: v.filter((r) => r.status === 'closed').length,
+      'tickets Rs cr': Math.round(sum(v, 'earned') / 1e7), 'load %': Math.round(100 * sum(v, 'pax') / Math.max(1, sum(v, 'seats'))),
+      'of could %': +(100 * sum(v, 'earned') / Math.max(1, sum(v, 'could'))).toFixed(1),
+      'fare / reference, 28d': +(sum(f, 'rev28') / Math.max(1, f.reduce((t, x) => t + x.pax28 * x.ref, 0))).toFixed(2),
+      'result 28d Rs cr': +(sum(v, 'res28') / 1e7).toFixed(1), 'losing, 28d': v.filter((r) => r.res28 < 0).length,
+      'fare under seat cost': f.filter((r) => r.rev28 / r.pax28 < r.cost28 / Math.max(1, r.seats28)).length,
+      'under half of it': f.filter((r) => r.rev28 / r.pax28 < 0.5 * r.cost28 / Math.max(1, r.seats28)).length };
+  });
+  console.log(`routes by who else flies their pair, day ${day} (way ${arg('--allrm', 'each its own')}, follow gap ${arg('--follow-gap', 'as shipped')})`);
+  console.table(out);
 }
 if (process.argv.includes('--fingerprint')) {
   const fp = (await q(`with rw as (
