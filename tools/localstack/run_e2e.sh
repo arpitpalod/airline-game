@@ -25,6 +25,9 @@ SUPABASE_URL=http://localhost:54321 SUPABASE_ANON_KEY=$ANON SUPABASE_SERVICE_ROL
 rm -rf /tmp/e2e-storage
 SUPABASE_URL=http://localhost:54321 SUPABASE_SERVICE_ROLE_KEY=$SERVICE NO_PROXY=localhost,127.0.0.1 \
   DENO_SERVE_ADDRESS=tcp:127.0.0.1:54332 "$HERE/node_modules/.bin/deno" run --allow-net --allow-env "$HERE/../../supabase/functions/archive/index.ts" > /tmp/archive.log 2>&1 &
+# The consultant's door (migration 0075): the real edge function under Deno, an MCP server; e2e.py talks MCP to it.
+SUPABASE_URL=http://localhost:54321 SUPABASE_SERVICE_ROLE_KEY=$SERVICE NO_PROXY=localhost,127.0.0.1 \
+  DENO_SERVE_ADDRESS=tcp:127.0.0.1:54333 "$HERE/node_modules/.bin/deno" run --allow-net --allow-env "$HERE/../../supabase/functions/door/index.ts" > /tmp/door.log 2>&1 &
 cd "$HERE/../../app"
 VITE_SUPABASE_URL=http://localhost:54321 VITE_SUPABASE_ANON_KEY=$ANON npx vite build --outDir /tmp/dist-local --emptyOutDir >/dev/null
 npx vite preview --outDir /tmp/dist-local --port 4173 --strictPort > /tmp/preview.log 2>&1 &
