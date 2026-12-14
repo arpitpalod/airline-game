@@ -1,5 +1,6 @@
 // Stand-in for the Claude Messages API, so the consultant edge function can be tested end to end without a key or the
-// internet. Turn 1 asks for the overview, routes and fleet; turn 2 hands in a report that uses the first route and
+// internet. Turn 1 asks for the overview, routes and fleet; turn 2 runs two quotes and one the door must refuse (when the
+// list offers quotes: migration 0074); the last turn hands in a report that uses the first route and
 // aircraft it was shown (the route by its airport codes, as a model may, to test that the function turns it into the id;
 // and one action with a made-up aircraft, to test that it is dropped). Every request is appended to /tmp/claude_stub.log (one JSON per line) for e2e.py to check.
 // Usage: node claude_stub.mjs   (port 54331, or PORT)
@@ -19,9 +20,18 @@ http.createServer((req, res) => {
     const turn = (body.messages ?? []).filter((m) => m.role === 'assistant').length;
     const usage = { input_tokens: 400, cache_creation_input_tokens: turn ? 900 : 2600, cache_read_input_tokens: turn ? 2600 : 0, output_tokens: 300 };
     let content;
+    const offered = (body.tools ?? []).map((t) => t.name);
     if (turn === 0 && body.tool_choice?.type !== 'tool') {
       content = [{ type: 'text', text: 'Looking at the books.' },
         ...['overview', 'routes', 'fleet'].map((name, i) => ({ type: 'tool_use', id: `toolu_${i}`, name, input: {} }))];
+    } else if (turn === 1 && body.tool_choice?.type !== 'tool' && offered.includes('connection_quote')) {
+      // migration 0074: the list offers the quotes. Run the card's quote on the first route, ask what closing it would cost,
+      // and try a route that is not this airline's (the door must refuse it)
+      const seen = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'tool_result');
+      const first = JSON.parse(seen.find((r) => r.tool_use_id === 'toolu_1')?.content ?? '[]')[0]?.route_id;
+      content = [{ type: 'tool_use', id: 'toolu_5', name: 'connection_quote', input: { route_id: first } },
+                 { type: 'tool_use', id: 'toolu_6', name: 'price_quote', input: { kind: 'close_route', route_id: first } },
+                 { type: 'tool_use', id: 'toolu_7', name: 'connection_quote', input: { route_id: '00000000-0000-0000-0000-000000000000' } }];
     } else {
       const results = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'tool_result');
       const routes = JSON.parse(results.find((r) => r.tool_use_id === 'toolu_1')?.content ?? '[]');

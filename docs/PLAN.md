@@ -9,7 +9,7 @@
 | Time spent | 27 days (16 Nov to 13 Dec 2026) |
 | Pull requests | 86 raised, 83 merged; the 87th is open |
 | Database changes | 72 live, the 73rd in the open pull request |
-| Checks | 955 pass-or-fail checks, a practice season with 18 simulated players, an app test on a phone-sized screen |
+| Checks | 973 pass-or-fail checks, a practice season with 18 simulated players, an app test on a phone-sized screen |
 | Built and live | The whole loop for India: aircraft, routes, flying, money, selling a year ahead with autopilot, operations, currency, disruptions, pilots, studies, connections, the consultant, worlds founded by players, airports and money for nine regions |
 | Not happened yet | **Nobody but the owner has played.** World 1 has been on hold since 4 Dec |
 
@@ -47,7 +47,7 @@ The pace fell from about four pull requests a day to two, and the last eleven da
 | **C. Decided in words, understood later.** | On 12 Dec the owner merged the new connection fare, then asked what Claude's four choices meant, then changed two of them the same night |
 | **D. No players.** | Every question has been settled by two opinions and simulated players. "Until everything is built" has no fixed list, so it keeps growing |
 | **E. Breadth before the first playtest.** | Nine regions, worlds founded by players, the consultant and the logs were all built before one colleague had played the India game |
-| **F. Changing one rule is expensive.** | One rule change is a patch, 955 checks (20 minutes), a practice season (21 minutes), the app test (4 minutes), the spec, the notes and a merge: two to three hours. Connections paid that five times in three days |
+| **F. Changing one rule is expensive.** | One rule change is a patch, 973 checks (20 minutes), a practice season (21 minutes), the app test (4 minutes), the spec, the notes and a merge: two to three hours. Connections paid that five times in three days |
 | **G. Design at night, changed the next night.** | Most decisions since 9 Dec were taken between 11 pm and 2 am and revisited within a day |
 | **H. Claude's share.** | Jargon the owner had to ask about; choices made quietly inside his "yes"; one wrong diagnosis; a notes file so long that every reply re-reads about thirty pages, which is much of why one prompt takes long |
 

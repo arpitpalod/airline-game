@@ -120,6 +120,10 @@ with sync_playwright() as p:
     toast_ok(page, 'next week of selling')
     assert sql("select num from game_params where key = 'conn_calc_detour'") == '1.6', 'the way round was not saved'
     sql("update game_params set num = 1.7 where key = 'conn_calc_detour'")
+    print('what a consultant can ask: the list on the Admin screen (migration 0074)')
+    lk = page.locator('[data-admin="lookups"]'); lk.wait_for()
+    expect(lk).to_contain_text('16 look-ups'); expect(lk.locator('[data-lookup="connection_quote"]')).to_contain_text('up to 30 seconds')
+    expect(lk.locator('[data-lookup="context"]')).to_contain_text('through the door only'); expect(lk.locator('[data-prompt]')).to_have_count(5)
     print('the data bank: an admin reads a route\'s truth, read only (migration 0053)')
     page.get_by_role('heading', name='Data bank').wait_for()
     go(page, '/admin/databank')
@@ -641,17 +645,24 @@ with sync_playwright() as p:
     toast_ok(page, 'Done:')
     assert sql("select count(*) from route_plans p join airlines a on a.id = p.airline_id where a.name = 'Tarang Air' and p.network and p.conn_share = 0.5") == '1'
     assert sql("select count(*) from transactions t join airlines a on a.id = t.airline_id where a.name = 'Tarang Air' and t.kind = 'consultant'") == '1'
-    assert sql("select status || ' ' || tokens_cached || ' ' || (cost_usd > 0) from consultant_reports") == 'done 2600 true'
+    assert sql("select status || ' ' || tokens_cached || ' ' || (cost_usd > 0) || ' ' || quotes from consultant_reports") == 'done 5200 true 1'   # three turns; one quote sold forward (0074)
     assert sql("select jsonb_array_length(report->'dropped') || ' ' || (report->'dropped'->0->>'reason') from consultant_reports") == '1 aircraft_id 00000000-0000-0000-0000-000000000000 was not in the look-ups'
     expect(page.get_by_text('Left out: A made-up aircraft')).to_have_count(1)
     stub = [json.loads(l) for l in open('/tmp/claude_stub.log')]
-    assert len(stub) == 2 and all(r['headers']['key'] for r in stub)
+    assert len(stub) == 3 and all(r['headers']['key'] for r in stub)
+    offered = [x['name'] for x in stub[0]['body']['tools']]   # 0074: the tools come from the game's list, the quotes among them
+    assert offered[:9] == ['actions', 'overview', 'selling', 'routes', 'route_weeks', 'chair', 'fleet', 'market', 'ops_preview'], offered
+    assert offered[9:] == ['connection_quote', 'lever_quote', 'rm_preview', 'price_quote', 'cut_quote', 'submit_report'], offered
     assert all(r['body']['system'][0].get('cache_control') for r in stub), 'the playbook is not cached'
     assert not any('Tarang' in json.dumps(r['body']['messages']) for r in stub), 'a player-written name reached Claude'
-    # the whole conversation is kept for admins (migration 0050): both turns, the look-ups as sent, the raw report
+    # the whole conversation is kept for admins (migration 0050): every turn, the look-ups as sent, the raw report
     tr = json.loads(sql("select trace::text from consultant_traces"))
-    t1, t2 = tr['turns']
-    assert tr['fn_version'] == 5 and tr['end']['ok'] and tr['opening'].startswith("Write this week's report"), tr.get('end')
+    t1, tq, t2 = tr['turns']
+    # the middle turn ran the quotes through the list (0074): the card's quote and a cost answered, a route that is not the airline's refused
+    assert [r['name'] for r in tq['results']] == ['connection_quote', 'price_quote', 'connection_quote'], tq['results']
+    assert '"error"' not in tq['results'][0]['content'] and '"error"' not in tq['results'][1]['content'], tq['results']
+    assert "not one of this airline's routes" in tq['results'][2]['content'], tq['results'][2]
+    assert tr['fn_version'] == 6 and tr['end']['ok'] and tr['opening'].startswith("Write this week's report"), tr.get('end')
     assert [b['type'] for b in t1['content']] == ['text', 'tool_use', 'tool_use', 'tool_use'] and t1['stop_reason'] == 'tool_use'
     assert [r['name'] for r in t1['results']] == ['overview', 'routes', 'fleet'] and all(r['content'] and r['chars'] > 0 for r in t1['results'])
     assert t1['attempts'][0]['status'] == 200 and t1['usage']['cache_creation_input_tokens'] == 2600

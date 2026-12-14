@@ -2062,6 +2062,25 @@ The owner, 13 Dec (01:33 IST), on the fixed sizes of 0071: "can we not fixate th
 
 **Known.** The cut looks only at the airline's own empty seats, not at the pair: a pair with a strong nonstop rival may need more off than its flights' empty seats say, and a pair nobody flies may need none (to measure). The hub study still prices a connection at its own soft share of the reference fare (`hub_study_conn_pct`). `rm_preview` and `lever_quote` still sell no connections. `checks_56` (the cut, the split, both values and the way round as game values), `checks_55`, `checks_57`.
 
+### 14.62 The consultant's list (migration 0074, 14 Dec 2026; stage 1 of section 25)
+
+The owner's "Yes please" of 13 Dec (11:22 IST) to stage 1 of the consultant's door. **No game rule changes**: nothing here is read by the engine. Everything a consultant can ask, read or be prompted with is now a row in a table, and today's consultant reads the list instead of the edge function's own.
+
+| Part | What |
+|---|---|
+| `public.consultant_lookups` | A row per look-up: its name, kind, one plain line (`does`, with game values written in), its fields, a size limit. Kind `data`: the nine answers of `public.consultant_data`. Kind `quote`: `connection_quote`, `lever_quote`, `rm_preview` (they sell flight weeks forward: `slow`), `price_quote` (giving an aircraft back, closing a route) and `cut_quote` (what a change to an aircraft's flying would cancel); each row holds the expression it runs. Kinds `context` and `prompts`: the playbook as numbered topics and the ready questions, `outside_only` (for a consultant that does not get the playbook as its brief: the door of stage 2). Admins read it; it changes with a migration |
+| `public.consultant_prompts` | Five ready questions, each with the look-ups to read first: the whole airline this week (`review`, the opening of today's report), a route that loses money, where the next aircraft goes, how long the cash lasts, whether the hub works. Only `review` is used in the game until stage 3 |
+| `public.consultant_lookup(report, name, arguments)` | The one way in, for the server only. A `data` look-up is answered by `consultant_data`. A quote is fenced first: a `route_id` or `aircraft_id` in the arguments must be the report's airline's. A quote that sells forward is counted against `consultant_quotes_max` (G, 2) in `consultant_reports.quotes`; a quote's own refusal comes back as words and is not counted. It carries 45 seconds |
+| `game.lookup_gaps()` | A quote in the register with no look-up, a `data` row `consultant_data` does not answer, an answer of it with no row. The migration refuses to apply and the checks fail while it lists one: A NEW QUOTE OR A NEW ANSWER NEEDS ITS ROW |
+| `public.consultant_start` | Also hands over `lookups` (the list without the outside-only rows), `opening` (the `review` prompt) and `max_quotes` |
+| Edge function `consultant` version 6 | Builds Claude's tools from the list and asks through `consultant_lookup`; starts no quote that sells forward after 60 seconds of a report; with a database from before 0074 it works as version 5. Deployed only on the owner's yes |
+| Playbook version 12 | Section 16 now says to run the card's quote before recommending a setting; a new section 17 on quotes (what they are, that a report may run only a few, how to tag advice read off one) |
+| App | Admin screen: "What a consultant can ask", the list and the ready questions, read only (`screens/admin/Lookups.tsx`) |
+
+**Against the owner's rules.** 9 to 13: nothing a player sees changes. 11: no new button. 14: this is the consultant's own plumbing; a new feature now reaches it by adding a row, with no deploy. The rules of section 25.2 hold: read only, fenced to the airline, no data bank, a cap.
+
+**Known.** A quote sells to the travellers the airline's autopilot expects, so the consultant is told to call its result Certain only about what the quote showed. The cap of two quotes and the 60 seconds are first guesses. `checks_58`; the app test runs the real function against the stand-in for Claude through a turn of quotes, one of them refused by the fence.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -2563,7 +2582,7 @@ Hiring a firm gives advice that rests on the airline's own figures and on that f
 
 | Stage | What is built | What the owner can try |
 |---|---|---|
-| 1. The list | The tables of look-ups, context and prompts; the quotes as look-ups; today's consultant reads the list instead of the edge function's own | A report whose advice on a setting quotes what the card would show |
+| 1. The list (built: 14.62, migration 0074) | The tables of look-ups, context and prompts; the quotes as look-ups; today's consultant reads the list instead of the edge function's own | A report whose advice on a setting quotes what the card would show |
 | 2. The door and passes | The MCP server, passes, the log; for admins first | He adds his own airline's door to his Claude app as a custom connector and asks it anything: the first human consultant |
 | 3. Firms | The table of consultants, two or three firms with different briefs, the in-game consultant going through the door, a follow-up question inside an engagement | Hire one firm, then another, on the same airline |
 | 4. The industry file | Averages across a firm's clients; what the firm advised last time and what happened since | A firm with more clients knows more |
