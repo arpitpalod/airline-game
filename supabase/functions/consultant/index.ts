@@ -31,8 +31,14 @@ const reply = (status: number, body: unknown) =>
 
 // The function stops at 150 seconds on the Free plan: ask for the report by 85 s, give up on Claude at 140 s.
 const FORCE_AT_MS = 85_000, GIVE_UP_AT_MS = 140_000, MAX_RESULT_CHARS = 40_000;
-const FN_VERSION = 5;   // the tools below belong to this version: a trace names it, so its requests can be rebuilt
+const QUOTE_UNTIL_MS = 60_000;   // a quote that sells forward takes up to 30 seconds: none is started later than this
+const FN_VERSION = 6;   // the tools below belong to this version: a trace names it, so its requests can be rebuilt
 
+// What the consultant may ask comes from the game's list of look-ups (migration 0074, table consultant_lookups, handed
+// over by consultant_start): the nine answers of consultant_data and the quotes. A look-up added to the list is
+// offered without a change to this function. LOOKUPS and lookupTools below serve only a database from before 0074.
+type LookupField = { name: string; type: string; optional?: boolean; note?: string };
+type Lookup = { name: string; kind: string; slow?: boolean; does: string; fields: LookupField[]; max_chars?: number };
 const LOOKUPS = ['actions', 'overview', 'selling', 'routes', 'route_weeks', 'chair', 'fleet', 'market', 'ops_preview'] as const;
 // What the consultant may recommend comes from the game's register of what a player can do (migration 0065, table
 // player_actions, handed over by consultant_start): each action with the fields it needs. Nothing is listed here, so an
@@ -70,8 +76,22 @@ function fieldProps(actions: Action[]) {
   return props;
 }
 
-const toolsFor = (actions: Action[]) => [
-  ...lookupTools,
+// One tool per row of the list: its plain line as the description, its fields as the input.
+const lookupToolsFrom = (list: Lookup[]) => list.map((l) => ({
+  name: l.name, description: l.does,
+  input_schema: {
+    type: 'object',
+    properties: Object.fromEntries((l.fields ?? []).map((f) => [f.name,
+      f.type === 'int' ? { type: 'integer', description: f.note }
+      : f.type === 'ints' ? { type: 'array', items: { type: 'integer' }, description: f.note }
+      : f.type === 'json' ? { description: f.note }
+      : { type: 'string', description: f.note }])),
+    required: (l.fields ?? []).filter((f) => !f.optional).map((f) => f.name),
+  },
+}));
+
+const toolsFor = (actions: Action[], list: Lookup[] | null) => [
+  ...(list ? lookupToolsFrom(list) : lookupTools),
   {
     name: 'submit_report',
     description: 'Hand in the finished report. Call once, at the end.',
@@ -104,9 +124,13 @@ const toolsFor = (actions: Action[]) => [
   },
 ];
 
+// 'a, b, c and d'
+const said = (x: string[]) => (x.length > 1 ? `${x.slice(0, -1).join(', ')} and ${x[x.length - 1]}` : x[0] ?? '');
+
 type Usage = { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
 type Block = { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string };
 type Start = { report_id: string; model: string; playbook: string; max_turns: number; actions?: Action[];
+               lookups?: Lookup[]; opening?: { ask: string; read_first: string[] }; max_quotes?: number;   // 0074
                usd_mtok: { in: number; cache_write: number; cache_read: number; out: number } };
 
 Deno.serve(async (req) => {
@@ -139,13 +163,15 @@ async function write(db: SupabaseClient, s: Start) {
     p_report: s.report_id, p_ok: ok, p_report_json: report, p_tokens_in: used.in + used.cw, p_tokens_cached: used.cr,
     p_tokens_out: used.out, p_cost_usd: Number(cost().toFixed(4)), p_error: err,
   });
-  const actions = s.actions ?? [], tools = toolsFor(actions);   // from the register; none before migration 0065
+  const list = s.lookups?.length ? s.lookups : null;   // the list of look-ups; none before migration 0074
+  const byName = new Map((list ?? []).map((l) => [l.name, l]));
+  const actions = s.actions ?? [], tools = toolsFor(actions, list);   // from the register; none before migration 0065
   const seen = new Set<string>();            // every id the consultant was shown: actions may only use these
   const alias = new Map<string, string>();   // registrations and route codes it was shown, to the ids they stand for
   const looked: string[] = [];
   const messages: { role: string; content: unknown }[] = [{
     role: 'user',
-    content: `Write this week's report for the airline. You have at most ${s.max_turns} turns; call several look-ups in one turn where you can. Start with actions, overview, selling and routes, then look deeper where the problems are, then call submit_report with three problems and up to three actions the player can take now. An action names its route or aircraft by the route_id or aircraft_id from the look-ups.`,
+    content: `${s.opening?.ask ?? "Write this week's report for the airline."} You have at most ${s.max_turns} turns; call several look-ups in one turn where you can. Start with ${said(s.opening?.read_first ?? ['actions', 'overview', 'selling', 'routes'])}, then look deeper where the problems are, then call submit_report with three problems and up to three actions the player can take now. An action names its route or aircraft by the route_id or aircraft_id from the look-ups.`,
   }];
   // the whole conversation, for admins (migration 0050): saved after every turn, so a report that dies part-way shows how far it got
   type Turn = Record<string, unknown> & { results?: Record<string, unknown>[] };
@@ -187,10 +213,14 @@ async function write(db: SupabaseClient, s: Start) {
         const r: Record<string, unknown> = { tool_use_id: c.id, name: c.name, input: c.input ?? {} };
         tt.results!.push(r);
         const t1 = Date.now();
-        if (!(LOOKUPS as readonly string[]).includes(c.name ?? '')) out = JSON.stringify({ error: 'Unknown look-up' });
+        const row = byName.get(c.name ?? '');
+        if (list ? !row : !(LOOKUPS as readonly string[]).includes(c.name ?? '')) out = JSON.stringify({ error: 'Unknown look-up' });
+        else if (row?.slow && Date.now() - t0 > QUOTE_UNTIL_MS) out = JSON.stringify({ error: 'No time left in this report for a quote that sells forward: advise from what you have' });
         else {
           looked.push(c.name!);
-          const { data, error } = await db.rpc('consultant_data', { p_report: s.report_id, p_tool: c.name, p_args: c.input ?? {} });
+          const { data, error } = list
+            ? await db.rpc('consultant_lookup', { p_report: s.report_id, p_name: c.name, p_args: c.input ?? {} })
+            : await db.rpc('consultant_data', { p_report: s.report_id, p_tool: c.name, p_args: c.input ?? {} });
           if (error) r.error = `${error.code ?? ''} ${error.message ?? ''}`.trim().slice(0, 500);
           out = error ? JSON.stringify({ error: 'That look-up failed' }) : JSON.stringify(data);
           for (const m of out.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)) seen.add(m[0]);
@@ -203,7 +233,8 @@ async function write(db: SupabaseClient, s: Start) {
             }
           }
           r.chars = out.length;
-          if (out.length > MAX_RESULT_CHARS) { out = out.slice(0, MAX_RESULT_CHARS) + ' …(cut: too long)'; r.cut = true; }
+          const most = Math.min(MAX_RESULT_CHARS, row?.max_chars ?? MAX_RESULT_CHARS);
+          if (out.length > most) { out = out.slice(0, most) + ' …(cut: too long)'; r.cut = true; }
         }
         r.ms = Date.now() - t1;
         r.content = out;   // exactly what Claude was sent
