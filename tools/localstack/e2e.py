@@ -675,6 +675,11 @@ with sync_playwright() as p:
     import urllib.request, urllib.error
     go(page, '/admin')
     door = page.locator('[data-admin="door"]'); door.wait_for()
+    # 0076: do the books add up? the week-by-week rows of routes, connections, city pairs and the world against each other
+    bk = page.locator('[data-admin="books"]'); bk.wait_for()
+    expect(bk).to_contain_text('Yes, all 6'); expect(bk.locator('[data-books][data-ok="yes"]')).to_have_count(6)
+    expect(bk.locator('[data-books][data-ok="no"]')).to_have_count(0)
+    bk.scroll_into_view_if_needed(); shot(page, 'p49-books')
     door.get_by_role('button', name='Open a door').click()
     toast_ok(page, 'Door open')
     addr, key = door.locator('[data-door-address]').input_value(), door.locator('[data-door-key]').input_value()
@@ -955,6 +960,7 @@ import gzip, json, urllib.request, glob
 def archive():
     req = urllib.request.Request('http://localhost:54321/functions/v1/archive', data=b'{}', headers={'content-type': 'application/json'}, method='POST')
     with urllib.request.urlopen(req, timeout=180) as r: return json.loads(r.read())
+sql("update game_params set num = 500 where key = 'history_keep_weeks_pairs'")   # 0076: the city pairs' and connections' rows wait for their own turn below
 first = archive()
 assert first == {**first, 'files': 0, 'rows': 0}, f'with a game year to keep nothing should move yet: {first}'
 W1 = sql("select id from worlds where name = 'World 1'")
@@ -978,6 +984,29 @@ left = int(sql("select count(*) from route_week_history"))
 assert archive()['files'] == 0 and int(sql("select count(*) from route_week_history")) == left, 'a call with nothing ready changes nothing'
 print(f"  {len(ready)} flight weeks in files ({sum(os.path.getsize(f) for f in glob.glob('/tmp/e2e-storage/history/*/week_*.csv.gz')) // 1024} KB for {before - left} rows); {left} rows stay")
 sql("update game_params set num = 52 where key = 'history_keep_weeks'; update game_params set num = 6 where key = 'history_batch'")
+
+print("the city pairs' and the connections' week-by-week rows move the same way (migration 0076)")
+sql("update game_params set num = 3 where key = 'history_keep_weeks_pairs'; update game_params set num = 2 where key = 'history_batch'")
+ready2 = json.loads(sql("select public.history_next2(1000)"))
+n_mk = [r for r in ready2 if r['kind'] == 'market']; n_cx = [r for r in ready2 if r['kind'] == 'conn']
+before2 = int(sql("select (select count(*) from market_week_history) + (select count(*) from connection_week_history)"))
+assert len(n_mk) >= 3, f'city-pair flight weeks ready to move: {len(n_mk)}'
+moved2 = archive()
+assert moved2['files'] == 2 and moved2['rows'] == ready2[0]['rows'] + ready2[1]['rows'] and moved2['bytes'] > 0, f'the first call moves a batch of two: {moved2}'
+while archive()['files'] > 0: pass
+mf = sorted(glob.glob('/tmp/e2e-storage/history/*/market_week_*.csv.gz')); cf = sorted(glob.glob('/tmp/e2e-storage/history/*/conn_week_*.csv.gz'))
+assert len(mf) == len(n_mk) and len(cf) == len(n_cx), f'{len(mf)} city-pair files for {len(n_mk)} flight weeks, {len(cf)} connection files for {len(n_cx)}'
+ml = gzip.open(mf[0], 'rt').read().strip().split('\n')
+assert ml[0].startswith('a,b,week,sell_week,look_b,look_l,look_u,ns_b') and len(ml) - 1 == n_mk[0]['rows'], f'{ml[0][:60]} / {len(ml) - 1} rows'
+if cf: assert gzip.open(cf[0], 'rt').readline().startswith('airline,a,b,hub,week,sell_week,ask_b'), 'a connection file starts with its heading'
+left2 = int(sql("select (select count(*) from market_week_history) + (select count(*) from connection_week_history)"))
+assert left2 == before2 - sum(r['rows'] for r in ready2), 'exactly the moved rows left the database'
+assert sql("select public.history_next2(10)") == '[]', 'nothing is left waiting'
+kinds = sql("select string_agg(k, ',' order by k) from (select distinct kind as k from history_files) x")
+assert kinds == ('conn,market,route' if cf else 'market,route'), f'the files are recorded by kind: {kinds}'
+assert len(glob.glob('/tmp/e2e-storage/history/*/week_*.csv.gz')) == len(ready), "the routes' own files are untouched"
+print(f"  {len(mf)} city-pair files and {len(cf)} connection files ({sum(os.path.getsize(f) for f in mf + cf) // 1024} KB for {before2 - left2} rows); {left2} rows stay")
+sql("update game_params set num = 13 where key = 'history_keep_weeks_pairs'; update game_params set num = 6 where key = 'history_batch'")
 print('\nerrors:' if errors else '\nno page errors')
 for e in errors: print(' ', e)
 sys.exit(1 if errors else 0)

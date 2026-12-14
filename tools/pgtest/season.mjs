@@ -585,6 +585,48 @@ if (arg('--rival-report', '')) {
   console.log(`routes by who else flies their pair, day ${day} (way ${arg('--allrm', 'each its own')}, follow gap ${arg('--follow-gap', 'as shipped')})`);
   console.table(out);
 }
+// --sales-levels: the week-by-week rows kept for connections, city pairs and the world (0076): how many a game week
+// writes and what they weigh, and the world's travellers by what became of them over the whole run
+if (process.argv.includes('--sales-levels') && (await q(`select to_regclass('public.market_week_history') is not null as y`))[0].y) {
+  const last = (await q(`select max(sell_week)::int as w from public.world_week_history where world_id = $1`, [W]))[0].w;
+  console.log(`week-by-week rows kept (0076), day ${DAYS}; the last week of selling is ${last}`);
+  console.table(await q(`
+    select t.name, t.rows::int as rows, t.last_week::int as rows_last_week, pg_size_pretty(pg_total_relation_size(('public.' || t.name)::regclass)) as size,
+           round(pg_total_relation_size(('public.' || t.name)::regclass)::numeric / nullif(t.rows, 0)) as bytes_a_row
+      from (select 'route_week_history' as name, (select count(*) from public.route_week_history) as rows, (select count(*) from public.route_week_history where sell_week = $1) as last_week
+            union all select 'connection_week_history', (select count(*) from public.connection_week_history), (select count(*) from public.connection_week_history where sell_week = $1)
+            union all select 'market_week_history', (select count(*) from public.market_week_history), (select count(*) from public.market_week_history where sell_week = $1)
+            union all select 'world_week_history', (select count(*) from public.world_week_history), (select count(*) from public.world_week_history where sell_week = $1)) t`, [last]));
+  console.table(await q(`
+    select count(distinct (a, b))::int as pairs, count(distinct (a, b)) filter (where routes = 0)::int as by_connection_only,
+           round(sum(look_b + look_l + look_u)) as looked, round(sum(ns_b + ns_l + ns_u)) as nonstop, round(sum(cx_b + cx_l + cx_u)) as connection,
+           round(sum(out_b + out_l + out_u)) as outside, round(sum(none_b + none_l + none_u)) as nothing, round(sum(away_b + away_l + away_u)) as no_seat,
+           round(sum(extra_b + extra_l + extra_u)) as on_top,
+           round((100 * sum(extra_b + extra_l + extra_u) / nullif(sum(look_b + look_l + look_u), 0))::numeric, 2) as on_top_pct_of_looked,
+           round((100 * sum(extra_b + extra_l + extra_u) / nullif(sum(case when routes > 0 then ns_b + ns_l + ns_u end), 0))::numeric, 2) as on_top_pct_of_nonstop
+      from public.market_week_history where world_id = $1`, [W]));
+  console.log('the same on city pairs that have both a nonstop and a connection');
+  console.table(await q(`
+    select count(distinct (a, b))::int as pairs, round(sum(look_b + look_l + look_u)) as looked, round(sum(ns_b + ns_l + ns_u)) as nonstop,
+           round(sum(cx_b + cx_l + cx_u)) as connection, round(sum(extra_b + extra_l + extra_u)) as on_top,
+           round((100 * sum(extra_b + extra_l + extra_u) / nullif(sum(look_b + look_l + look_u), 0))::numeric, 2) as on_top_pct_of_looked
+      from public.market_week_history m where m.world_id = $1 and m.routes > 0
+       and exists (select 1 from public.market_week_history x where x.world_id = m.world_id and x.a = m.a and x.b = m.b and x.cx_b + x.cx_l + x.cx_u > 0)`, [W]));
+  const gaps = (await q(`
+    select max(abs(look_b + extra_b - (ns_b + cx_b + out_b + none_b + away_b)) / greatest(1, look_b)) as b,
+           max(abs(look_l + extra_l - (ns_l + cx_l + out_l + none_l + away_l)) / greatest(1, look_l)) as l,
+           max(abs(look_u + extra_u - (ns_u + cx_u + out_u + none_u + away_u)) / greatest(1, look_u)) as u, min(least(away_b, away_l, away_u)) as away_low
+      from public.market_week_history where world_id = $1`, [W]))[0];
+  console.log('everyone who looked is accounted for: largest gap by type', gaps);
+  const rt = (await q(`
+    with r as (select least(ro.origin, ro.dest) as a, greatest(ro.origin, ro.dest) as b, h.week, h.sell_week, sum(h.b_bs + h.b_bf + h.b_bb + h.b_ls + h.b_lf + h.b_us + h.b_uf)::float8 as n,
+                      sum(h.b_cb + h.b_cl + h.b_cu)::float8 as cx
+                 from public.route_week_history h join public.routes ro on ro.id = h.route_id where ro.world_id = $1 group by 1, 2, 3, 4)
+    select count(*)::int as rows, count(m.a)::int as found, max(abs(r.n - (m.ns_b + m.ns_l + m.ns_u)) / greatest(1, r.n)) as largest_gap, sum(r.cx) as cx_on_routes,
+           (select 2 * sum(c.bk_b + c.bk_l + c.bk_u) from public.connection_week_history c join public.airlines al on al.id = c.airline_id where al.world_id = $1) as cx_journeys_twice
+      from r left join public.market_week_history m on m.world_id = $1 and m.a = r.a and m.b = r.b and m.week = r.week and m.sell_week = r.sell_week`, [W]))[0];
+  console.log('routes against city pairs, and journeys against routes', rt);
+}
 if (process.argv.includes('--fingerprint')) {
   const fp = (await q(`with rw as (
       select al.code || ':' || rt.origin || '-' || rt.dest || ':' || w.week || ':' ||
