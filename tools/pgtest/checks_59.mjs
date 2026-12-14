@@ -66,8 +66,8 @@ export async function checks59(t) {
   const names = o.lookups.map((l) => l.name);
   const said = JSON.stringify(o);
   ok('a key opens the whole list (the answers, the quotes, the context and the ready questions), the brief and the topics',
-    o.airline_code === 'QA' && names.length === 16 && names.includes('context') && names.includes('prompts') && names.includes('connection_quote')
-    && o.prompts.length === 5 && o.topics.length >= 18 && /allows 10 a day/.test(o.brief) && !/\{(inr|n|pct):/.test(said),
+    o.airline_code === 'QA' && names.length === 17 && names[0] === 'brief' && names.includes('context') && names.includes('prompts') && names.includes('connection_quote')
+    && o.prompts.length === 5 && o.topics.length >= 19 && /allows 10 a day/.test(o.brief) && !/\{(inr|n|pct):/.test(said),
     `${names.length} look-ups, ${o.prompts.length} questions, ${o.topics.length} topics`);
   ok('nothing a player typed goes through: no airline name, no label, no key', !said.includes('Asking Air') && !said.includes('My own Claude') && !said.includes(key));
   const call = (name, args = {}, k = key) => one(`select public.door_call($1, $2, $3)`, [k, name, args]);

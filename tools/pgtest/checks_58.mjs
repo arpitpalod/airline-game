@@ -9,8 +9,9 @@ export async function checks58(t) {
   // ---------- the list itself ----------
   const rows = await q(`select name, kind, slow, outside_only, call from public.consultant_lookups where active order by sort`);
   const kinds = (k) => rows.filter((x) => x.kind === k).map((x) => x.name);
-  ok('the list holds the nine answers, the five quotes, the context and the prompts',
-    kinds('data').length === 9 && kinds('quote').join() === 'connection_quote,lever_quote,rm_preview,price_quote,cut_quote'
+  // 0078 adds a tenth answer, brief, first on the list
+  ok('the list holds the ten answers (nine, and brief since 0078), the five quotes, the context and the prompts',
+    kinds('data').length === 10 && kinds('data')[0] === 'brief' && kinds('quote').join() === 'connection_quote,lever_quote,rm_preview,price_quote,cut_quote'
     && kinds('context').length === 1 && kinds('prompts').length === 1 && rows.filter((x) => x.slow).length === 3, rows.map((x) => x.name).join(', '));
   ok('and it has no gap', (await q(`select name from game.lookup_gaps()`)).length === 0);
   await db.exec('begin');
@@ -54,11 +55,11 @@ export async function checks58(t) {
   await as(null);
   const lk = st.lookups ?? [];
   ok('a report starts with what the consultant may ask: the answers and the quotes, each with a plain line and its fields',
-    lk.length === 14 && lk.every((l) => l.name && l.does && Array.isArray(l.fields)) && !lk.some((l) => ['context', 'prompts'].includes(l.name))
+    lk.length === 15 && lk.every((l) => l.name && l.does && Array.isArray(l.fields)) && !lk.some((l) => ['context', 'prompts'].includes(l.name))
     && !/\{(inr|n|pct):/.test(JSON.stringify(lk)) && lk.find((l) => l.name === 'connection_quote').does.includes('may run 2 quotes'),
     lk.map((l) => l.name).join(', '));
   ok('and with how the report opens and how many quotes may sell forward', st.opening?.ask === 'Write this week\'s report for the airline.'
-    && st.opening.read_first.join() === 'actions,overview,selling,routes' && Number(st.max_quotes) === 2, JSON.stringify(st.opening));
+    && st.opening.read_first.join() === 'brief,actions' && Number(st.max_quotes) === 2, JSON.stringify(st.opening));   // 0078: brief first
   const look = (name, args = {}) => one(`select public.consultant_lookup($1, $2, $3)`, [st.report_id, name, args]);
   const same = JSON.stringify(await look('routes')) === JSON.stringify(await one(`select public.consultant_data($1, 'routes', '{}')`, [st.report_id]));
   ok('an answer asked through the list is the answer of consultant_data', same);

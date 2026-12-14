@@ -122,7 +122,8 @@ with sync_playwright() as p:
     sql("update game_params set num = 1.7 where key = 'conn_calc_detour'")
     print('what a consultant can ask: the list on the Admin screen (migration 0074)')
     lk = page.locator('[data-admin="lookups"]'); lk.wait_for()
-    expect(lk).to_contain_text('16 look-ups'); expect(lk.locator('[data-lookup="connection_quote"]')).to_contain_text('up to 30 seconds')
+    expect(lk).to_contain_text('17 look-ups');   # 0078: brief
+    expect(lk.locator('[data-lookup]').first).to_have_attribute('data-lookup', 'brief'); expect(lk.locator('[data-lookup="connection_quote"]')).to_contain_text('up to 30 seconds')
     expect(lk.locator('[data-lookup="context"]')).to_contain_text('through the door only'); expect(lk.locator('[data-prompt]')).to_have_count(5)
     print('the data bank: an admin reads a route\'s truth, read only (migration 0053)')
     page.get_by_role('heading', name='Data bank').wait_for()
@@ -651,8 +652,8 @@ with sync_playwright() as p:
     stub = [json.loads(l) for l in open('/tmp/claude_stub.log')]
     assert len(stub) == 3 and all(r['headers']['key'] for r in stub)
     offered = [x['name'] for x in stub[0]['body']['tools']]   # 0074: the tools come from the game's list, the quotes among them
-    assert offered[:9] == ['actions', 'overview', 'selling', 'routes', 'route_weeks', 'chair', 'fleet', 'market', 'ops_preview'], offered
-    assert offered[9:] == ['connection_quote', 'lever_quote', 'rm_preview', 'price_quote', 'cut_quote', 'submit_report'], offered
+    assert offered[:10] == ['brief', 'actions', 'overview', 'selling', 'routes', 'route_weeks', 'chair', 'fleet', 'market', 'ops_preview'], offered   # 0078: brief first
+    assert offered[10:] == ['connection_quote', 'lever_quote', 'rm_preview', 'price_quote', 'cut_quote', 'submit_report'], offered
     assert all(r['body']['system'][0].get('cache_control') for r in stub), 'the playbook is not cached'
     assert not any('Tarang' in json.dumps(r['body']['messages']) for r in stub), 'a player-written name reached Claude'
     # the whole conversation is kept for admins (migration 0050): every turn, the look-ups as sent, the raw report
@@ -680,6 +681,12 @@ with sync_playwright() as p:
     expect(bk).to_contain_text('Yes, all 6'); expect(bk.locator('[data-books][data-ok="yes"]')).to_have_count(6)
     expect(bk.locator('[data-books][data-ok="no"]')).to_have_count(0)
     bk.scroll_into_view_if_needed(); shot(page, 'p49-books')
+    # 0078: the AI bill: the report just written, split into the playbook, each look-up and the writing; each look-up's read
+    bill = page.locator('[data-admin="ai-bill"]'); bill.wait_for()
+    expect(bill.locator('[data-bill-report]')).to_have_count(1); expect(bill.locator('[data-bill-lookup="overview"]')).to_contain_text('tokens')
+    expect(bill.locator('[data-bill="month"]')).to_contain_text('1 report')
+    bill.locator('[data-bill-report] summary').click(); expect(bill.locator('[data-bill-report]')).to_contain_text('playbook and tools')
+    bill.scroll_into_view_if_needed(); shot(page, 'p50-ai-bill')
     door.get_by_role('button', name='Open a door').click()
     toast_ok(page, 'Door open')
     addr, key = door.locator('[data-door-address]').input_value(), door.locator('[data-door-key]').input_value()
@@ -706,7 +713,7 @@ with sync_playwright() as p:
     assert mcp('notifications/initialized', note=True) == (202, None)
     st, tl = mcp('tools/list', bearer=True)   # the same key as a bearer token, as the Claude API's connector sends it
     tools = tl['result']['tools']; names = [x['name'] for x in tools]
-    assert st == 200 and len(names) == 16 and names[-2:] == ['context', 'prompts'] and 'connection_quote' in names, names
+    assert st == 200 and len(names) == 17 and names[0] == 'brief' and names[-2:] == ['context', 'prompts'] and 'connection_quote' in names, names   # 0078: brief
     assert all(x['annotations']['readOnlyHint'] and x['description'] and x['inputSchema']['type'] == 'object' for x in tools)
     assert 'route_id' in next(x for x in tools if x['name'] == 'lever_quote')['inputSchema']['required']
     ov = tool('overview', {})
