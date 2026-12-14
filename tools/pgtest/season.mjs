@@ -22,6 +22,9 @@ const STRATS = {
   order_cash: { type: 'A20N', lay: [0, null, 29], src: 'cash', lo: 0.95, hi: 1.80, start: 1.10, pick: 'niche', bases: ['MAA', 'GOI'] , rm: 'balanced' },
   wet_only:   { type: 'A20N', lay: [0, null, 29], src: 'wet',  lo: 0.95, hi: 1.80, start: 1.10, pick: 'niche', bases: ['IDR', 'NAG'] , rm: 'fill' },
 };
+// --allrm <way>: every simulated player sells that way (balanced | follow | fill | top); with --follow-gap x the way
+// Follow the market prices at the cheapest rival's fare times (1 + x). Together they measure rule B, the answer to a rival.
+if (arg('--allrm', '')) for (const s of Object.values(STRATS)) s.rm = arg('--allrm');
 const players = Object.entries(STRATS).flatMap(([k, s]) => s.bases.map((b, i) => ({ strat: k, s, base: b, name: `${k} ${i + 1}` })));
 let SCALE = arg('--scale', 'auto') === 'auto' ? players.length / 50 : +arg('--scale');
 
@@ -52,6 +55,7 @@ if (arg('--rm', 'v2') === 'v1') {
   await q(`alter table public.worlds alter column rm set default 'v1'`);
   await q(`update public.game_params set num = 26 where key = 'sale_weeks'`);
 }
+if (arg('--follow-gap', null) !== null) await q(`update public.rm_strategies set follow_gap = $1 where key = 'follow'`, [+arg('--follow-gap')]);
 const RSEED = arg('--rseed', null);
 if (RSEED !== null) {
   await q(`select setseed($1)`, [Number(RSEED)]);
@@ -542,6 +546,86 @@ if (process.argv.includes('--conn-trial')) {
   const med = (k) => { const v = res.map((x) => x[k]).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
   console.log('best setting:', JSON.stringify(res.reduce((m, x) => ({ ...m, [x.best]: (m[x.best] ?? 0) + 1 }), {})),
     '| best over worst, middle route', med('best over worst %'), '%, largest', Math.max(0, ...res.map((x) => x['best over worst %'])), '% of four weeks\' ticket money');
+}
+// --rival-report <file>: routes by who else flies their city pair, over the whole run and its last 28 days (the answer
+// to a rival, closing list item 5). Ticket money, travellers and seats from the score table (every flown flight week,
+// local travellers); result and fare paid from the last 28 days of route_daily; a fare against the pair's reference
+// fare at the world's fare level; the cost of a seat = flying and aircraft cost over the seats flown.
+if (arg('--rival-report', '')) {
+  const day = +(await q(`select game_day from public.worlds where id = $1`, [W]))[0].game_day;
+  const rows = await q(`with pr as (
+      select r.id, al.is_ai, al.code, least(r.origin, r.dest) a, greatest(r.origin, r.dest) b, r.status, r.opened_day
+        from public.routes r join public.airlines al on al.id = r.airline_id where r.world_id = $1),
+    pairs as (select a, b, count(*) filter (where not is_ai) np, count(*) filter (where is_ai) nb from pr group by a, b),
+    sc as (select s.route_id, sum(s.earned) earned, sum(s.could) could, sum(s.q_e + s.q_b) pax, sum(s.cap_e + s.cap_b) seats, count(*) weeks
+             from public.route_week_scores s group by s.route_id),
+    rd as (select d.route_id, sum(d.revenue_inr - d.var_cost_inr - d.aircraft_cost_inr) res, sum(d.revenue_inr) rev,
+                  sum(d.var_cost_inr + d.aircraft_cost_inr) cost, sum(d.seats_econ + d.seats_biz) seats, sum(d.pax_econ + d.pax_biz) pax
+             from public.route_daily d where d.game_day > $2 - 28 group by d.route_id)
+    select pr.code, pr.a, pr.b, pr.is_ai, pr.status, pr.opened_day, p.np::int np, p.nb::int nb,
+           coalesce(sc.earned, 0)::float8 earned, coalesce(sc.could, 0)::float8 could, coalesce(sc.pax, 0)::float8 pax, coalesce(sc.seats, 0)::float8 seats,
+           coalesce(sc.weeks, 0)::int weeks, coalesce(rd.res, 0)::float8 res28, coalesce(rd.rev, 0)::float8 rev28, coalesce(rd.cost, 0)::float8 cost28,
+           coalesce(rd.seats, 0)::float8 seats28, coalesce(rd.pax, 0)::float8 pax28,
+           (select m.ref_fare * w.fare_index from public.markets m, public.worlds w where m.a = pr.a and m.b = pr.b and w.id = $1)::float8 ref
+      from pr join pairs p using (a, b) left join sc on sc.route_id = pr.id left join rd on rd.route_id = pr.id`, [W, day]);
+  for (const r of rows) r.grp = r.is_ai ? (r.np > 0 ? 'computer-run, a player on its pair' : 'computer-run, no player on its pair')
+    : r.nb > 0 ? 'player, against a computer-run airline' : r.np > 1 ? 'player, against another player only' : 'player, alone on its pair';
+  fs.writeFileSync(arg('--rival-report'), JSON.stringify({ day, rows }));
+  const sum = (v, k) => v.reduce((t, x) => t + x[k], 0);
+  const out = [...new Set(rows.map((r) => r.grp))].sort().map((g) => {
+    const v = rows.filter((r) => r.grp === g), f = v.filter((r) => r.pax28 > 0);
+    return { routes: g, n: v.length, closed: v.filter((r) => r.status === 'closed').length,
+      'tickets Rs cr': Math.round(sum(v, 'earned') / 1e7), 'load %': Math.round(100 * sum(v, 'pax') / Math.max(1, sum(v, 'seats'))),
+      'of could %': +(100 * sum(v, 'earned') / Math.max(1, sum(v, 'could'))).toFixed(1),
+      'fare / reference, 28d': +(sum(f, 'rev28') / Math.max(1, f.reduce((t, x) => t + x.pax28 * x.ref, 0))).toFixed(2),
+      'result 28d Rs cr': +(sum(v, 'res28') / 1e7).toFixed(1), 'losing, 28d': v.filter((r) => r.res28 < 0).length,
+      'fare under seat cost': f.filter((r) => r.rev28 / r.pax28 < r.cost28 / Math.max(1, r.seats28)).length,
+      'under half of it': f.filter((r) => r.rev28 / r.pax28 < 0.5 * r.cost28 / Math.max(1, r.seats28)).length };
+  });
+  console.log(`routes by who else flies their pair, day ${day} (way ${arg('--allrm', 'each its own')}, follow gap ${arg('--follow-gap', 'as shipped')})`);
+  console.table(out);
+}
+// --sales-levels: the week-by-week rows kept for connections, city pairs and the world (0076): how many a game week
+// writes and what they weigh, and the world's travellers by what became of them over the whole run
+if (process.argv.includes('--sales-levels') && (await q(`select to_regclass('public.market_week_history') is not null as y`))[0].y) {
+  const last = (await q(`select max(sell_week)::int as w from public.world_week_history where world_id = $1`, [W]))[0].w;
+  console.log(`week-by-week rows kept (0076), day ${DAYS}; the last week of selling is ${last}`);
+  console.table(await q(`
+    select t.name, t.rows::int as rows, t.last_week::int as rows_last_week, pg_size_pretty(pg_total_relation_size(('public.' || t.name)::regclass)) as size,
+           round(pg_total_relation_size(('public.' || t.name)::regclass)::numeric / nullif(t.rows, 0)) as bytes_a_row
+      from (select 'route_week_history' as name, (select count(*) from public.route_week_history) as rows, (select count(*) from public.route_week_history where sell_week = $1) as last_week
+            union all select 'connection_week_history', (select count(*) from public.connection_week_history), (select count(*) from public.connection_week_history where sell_week = $1)
+            union all select 'market_week_history', (select count(*) from public.market_week_history), (select count(*) from public.market_week_history where sell_week = $1)
+            union all select 'world_week_history', (select count(*) from public.world_week_history), (select count(*) from public.world_week_history where sell_week = $1)) t`, [last]));
+  console.table(await q(`
+    select count(distinct (a, b))::int as pairs, count(distinct (a, b)) filter (where routes = 0)::int as by_connection_only,
+           round(sum(look_b + look_l + look_u)) as looked, round(sum(ns_b + ns_l + ns_u)) as nonstop, round(sum(cx_b + cx_l + cx_u)) as connection,
+           round(sum(out_b + out_l + out_u)) as outside, round(sum(none_b + none_l + none_u)) as nothing, round(sum(away_b + away_l + away_u)) as no_seat,
+           round(sum(extra_b + extra_l + extra_u)) as on_top,
+           round((100 * sum(extra_b + extra_l + extra_u) / nullif(sum(look_b + look_l + look_u), 0))::numeric, 2) as on_top_pct_of_looked,
+           round((100 * sum(extra_b + extra_l + extra_u) / nullif(sum(case when routes > 0 then ns_b + ns_l + ns_u end), 0))::numeric, 2) as on_top_pct_of_nonstop
+      from public.market_week_history where world_id = $1`, [W]));
+  console.log('the same on city pairs that have both a nonstop and a connection');
+  console.table(await q(`
+    select count(distinct (a, b))::int as pairs, round(sum(look_b + look_l + look_u)) as looked, round(sum(ns_b + ns_l + ns_u)) as nonstop,
+           round(sum(cx_b + cx_l + cx_u)) as connection, round(sum(extra_b + extra_l + extra_u)) as on_top,
+           round((100 * sum(extra_b + extra_l + extra_u) / nullif(sum(look_b + look_l + look_u), 0))::numeric, 2) as on_top_pct_of_looked
+      from public.market_week_history m where m.world_id = $1 and m.routes > 0
+       and exists (select 1 from public.market_week_history x where x.world_id = m.world_id and x.a = m.a and x.b = m.b and x.cx_b + x.cx_l + x.cx_u > 0)`, [W]));
+  const gaps = (await q(`
+    select max(abs(look_b + extra_b - (ns_b + cx_b + out_b + none_b + away_b)) / greatest(1, look_b)) as b,
+           max(abs(look_l + extra_l - (ns_l + cx_l + out_l + none_l + away_l)) / greatest(1, look_l)) as l,
+           max(abs(look_u + extra_u - (ns_u + cx_u + out_u + none_u + away_u)) / greatest(1, look_u)) as u, min(least(away_b, away_l, away_u)) as away_low
+      from public.market_week_history where world_id = $1`, [W]))[0];
+  console.log('everyone who looked is accounted for: largest gap by type', gaps);
+  const rt = (await q(`
+    with r as (select least(ro.origin, ro.dest) as a, greatest(ro.origin, ro.dest) as b, h.week, h.sell_week, sum(h.b_bs + h.b_bf + h.b_bb + h.b_ls + h.b_lf + h.b_us + h.b_uf)::float8 as n,
+                      sum(h.b_cb + h.b_cl + h.b_cu)::float8 as cx
+                 from public.route_week_history h join public.routes ro on ro.id = h.route_id where ro.world_id = $1 group by 1, 2, 3, 4)
+    select count(*)::int as rows, count(m.a)::int as found, max(abs(r.n - (m.ns_b + m.ns_l + m.ns_u)) / greatest(1, r.n)) as largest_gap, sum(r.cx) as cx_on_routes,
+           (select 2 * sum(c.bk_b + c.bk_l + c.bk_u) from public.connection_week_history c join public.airlines al on al.id = c.airline_id where al.world_id = $1) as cx_journeys_twice
+      from r left join public.market_week_history m on m.world_id = $1 and m.a = r.a and m.b = r.b and m.week = r.week and m.sell_week = r.sell_week`, [W]))[0];
+  console.log('routes against city pairs, and journeys against routes', rt);
 }
 if (process.argv.includes('--fingerprint')) {
   const fp = (await q(`with rw as (

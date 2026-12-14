@@ -14,6 +14,7 @@ import { TurnControl } from './Worlds';
 import { PlacesControl, SpeedControl } from './admin/Clock';
 import { DisruptionsAdmin } from './admin/Disruptions';
 import { StorageAdmin } from './admin/Storage';
+import { BooksAdmin } from './admin/Books';
 import { AutopilotAdmin } from './admin/Autopilot';
 import { ConnectionsAdmin } from './admin/Connections';
 import { LookupsAdmin } from './admin/Lookups';
@@ -100,6 +101,7 @@ export function Admin() {
       {admin && <LookupsAdmin />}
       {admin && <DoorAdmin />}
       {admin && <StorageAdmin />}
+      {admin && <BooksAdmin />}
       {admin && <DisruptionsAdmin />}
       {admin && <StrategiesAdmin />}
       {admin && <BotsAdmin />}
