@@ -2225,6 +2225,51 @@ Operating results are not compared (they drift by hundreds of crores between suc
 
 **Claude's view, put to the owner.** The week as the one grain is worth having: one rule for deciding, working out, keeping and checking; ticket money that is the kept fare times the kept travellers; half the server's time. Its cost is the flight that sells out cheaply inside a week. A weekly rule can answer that without days, and it is the second half of his words of 2 Dec: each week autopilot sets the fare and how many seats may go at it that week; travellers beyond that are offered the dearer fare. Not built, not measured.
 
+**Corrected by 14.68.** "About 3% less ticket money" was one season against one season, and about two thirds of it was luck that differed between the two; the rule's own cost to players is nearer 1%. The seat slice above is dropped for the owner's own design.
+
+### 14.68 One fare a week, its extent and impact; fares that step inside the week with no days (15 Dec 2026; nothing built)
+
+The owner, 15 Dec (12:59 IST), on the seat slice of 14.67: "can we not have dynamic pricing for each seat while the average final fare is shown on the frontend. The audit log is maintained for which fare sold how many seats for each airline, each sector, each departure week, each booking week. I know we will leave a lot of details to this one but its fine as long as it is fair and traceable to the flight-fare-seat sold level, not on day level. The reason I preferred weekly data over daily was because I didn't want users to get bogged down into day to day activities of airlines rather focus on strategy, aircraft acquisition, long term". On the flight that fills inside a week at its first fare: "let me know its extent and impact". On whether to try the seat slice: "read 1 again in my prompt" (it is dropped).
+
+**Measured** [two practice seasons, 200 days, one seed, both on the rules of 0077: seven rounds a week inside 16 weeks, and one round a week (`rm_near_weeks` 0); `season.mjs --fill-dump` writes every flown flight week with each of its weeks of selling; the two comparison scripts are not in git]. A "week of selling" below is one route, one flight week, one week of selling, inside the last 16 weeks.
+
+| Extent | Seven rounds | One fare a week |
+|---|---|---|
+| Players: travellers who chose a flight and found it full | 2,155 (0.07% of seats) | 27,058 (0.87%) |
+| Players: weeks of selling that turned travellers away | 164 of 20,972 (0.8%) | 328 of 20,791 (1.6%) |
+| Players: flight weeks it happened to at least once | 164 of 1,845 (8.9%) | 323 of 1,826 (17.7%) |
+| Players: flight weeks out of seats two weeks or more before flying | 1 (0.1%) | 84 (4.6%) |
+| Computer-run: travellers who found the flight full | 5,140 (0.08%) | 87,734 (1.29%) |
+| Computer-run: flight weeks it happened to at least once | 227 of 1,220 (18.6%) | 410 of 1,182 (34.7%) |
+| Computer-run: flight weeks out of seats two weeks or more before flying | 25 (2.0%) | 81 (6.9%) |
+
+With seven rounds a flight week runs short of seats almost only in its last week of selling; with one fare a week it also happens two to seven weeks before the flight (78 player weeks of selling, 7,966 travellers; one week and 7 travellers with seven rounds).
+
+**Impact on ticket money.** On the 1,770 player flight weeks flown in both seasons with the same seats: Rs 1,731 crore against 1,781, 2.8% less (Rs 50.7 crore). THE TWO SEASONS DID NOT HAVE THE SAME LUCK: players' flights cancelled 3.4% against 2.9% and their brand stood at 39 against 43, and neither depends on selling (brand follows on-time flying and cancellations). The yardstick used: money from bookings made eight weeks or more before the flight, which both rules price the same way (7 of about 7,700 such weeks of selling turned anyone away). It was 2.0% lower too. Taking that much out of the last eight weeks' money leaves about Rs 16 crore, 0.9% of players' ticket money [likely, not exact: one season each, the yardstick is rough, and luck can widen through a season].
+
+| Players' flight weeks, by seats filled (the average of both seasons) | Flight weeks | Money, as measured | Money, luck taken out |
+|---|---|---|---|
+| Full (95% or more) | 409 | 5.5% less | about 1.6% less |
+| Nearly full (85 to 95%) | 238 | 0.5% more | about 1.6% less |
+| Seats to spare | 1,123 | 2.2% less | about 0.6% less |
+
+By when, luck taken out (players): the last week of selling Rs 3.6 crore more; the week before it Rs 9.0 crore less; two to seven weeks before Rs 10.4 crore less. The week before the last is partly the trial, not the rule: the simulated players close Saver 7 days out, which with seven rounds leaves Saver open for one round of that week and with one round for all of it (Flexi 65% of that week's economy bookings against 95%).
+
+Computer-run airlines: 938 flight weeks matched of 1,220 (they change routes more). As measured 0.5% less; luck taken out about 1.8% less (Rs 58 crore of 3,325). Nearly all of it is in the last week of selling (the average fare paid that week 6.7% lower; 37,371 travellers found the flight full against 3,751) and on the flights that fly full (about 5.6% less there; a little more elsewhere).
+
+**What the figures say.** One fare a week makes running out of seats about twice as frequent and about twelve times as large in travellers, and costs about 1% of players' ticket money and about 2% of the computer-run airlines' [likely]. It is a real cost and a small one; it sits on the flights that fill. LESSON: two seasons from one seed stop sharing luck once a rule differs. Before giving the owner a difference in ticket money between two seasons, check it against bookings both rules price alike, and give the range.
+
+**The owner's design, as Claude reads it (put to him; nothing agreed or built).** Fares move inside a week of selling as seats sell; no player sees or sets anything by day; screens show the week's average fare paid; a kept record says which fare sold how many seats, for each airline, route, flight week and week of selling.
+
+1. **Most of it exists.** The seven rounds of 14.67 are fare steps: each sets the fare again from the seats left and sells the next part of the week's travellers. "Day" was Claude's name for a step and nothing a player sees. The game holds no single seat or traveller, so the finest thing it can price is a block of seats; today a block is what a seventh of the week's travellers buy.
+2. **What is missing.** (a) The record: one row per route, flight week, week of selling and fare step, with the Saver, Flexi and business fares, the seats each sold, connecting seats and the money; counted in memory and written once at the week's end (the lesson of 0077), moved to files like the other week-by-week rows. (b) A seventh line in the books: fare times seats, added up over the steps, equals the week's ticket money. (c) The week's average fare paid (money over travellers, both kept today) wherever a screen shows a past week's fare. (d) The airline's own steps as a look-up for its consultant (principle 14; the consultant chat's file).
+3. **One choice inside it: what makes the fare step.** Today each seventh of the week's travellers; the fare can go up or down at a step. The other reading of "each seat" is a block of seats sold, then the next fare: that only goes up inside a week (a week that sells slowly waits for the next week's fare) and is a rewrite of the selling step with every airline of a market worked out in the order its blocks run out. Claude's advice: keep today's trigger. Both give the same record.
+4. **Day rules still inside selling**, each a rule change to measure before it is made: Saver closing 21, 14, 7 or 3 days out (the one place a player meets a day in selling; in weeks it would be 3, 2, 1 or never); the fare test's one day up, next day down; rivals' fares seen as they stood when the week began.
+5. **Sizes** [a guess until built]: inside 16 weeks up to seven narrow rows where there is one today, fewer where the fare did not move; for a world of the live Test World's size 15 to 20 MB in the database if kept 13 weeks.
+6. **Not touched:** flying itself (delays, cancellations, costs) is worked out and kept by day (`run_day`, `airline_daily`, `route_daily`), while time moves a week at a time for players (0018).
+
+Proposed order: first 2a to 2c with no rule change (the fingerprint must not move), then the day rules of 4 one at a time.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -2655,7 +2700,7 @@ The owner, 11 Dec (10:31 IST): "Let's take rm and cco to closure please. I won't
 | 5 | Rule B, the answer to a rival, measured in a practice season (measured 14 Dec: 14.64; ticket money fell, the cause is not understood; on hold for the owner's discussion of the RM levers) | Section 21's last open rule | He sees the figures and says build or drop |
 | 6 | Every route on one page (ASK, RASK, load, health, RASK still to gain), sorted and filtered; several ticked take one forecast with one quote | Stage 4 | His merge |
 | 7 | Real seasons for India's home markets from the DGCA's monthly city-pair counts (reachable from a Claude session: a public copy of its monthly reports on GitHub), each market's own year in place of one for the country | His "most important" of 10 Dec; needed before 8, or a seasonal schedule has nothing to answer | His merge |
-| 8 | Markets that move: each around a direction of its own; what autopilot knows ages, it tries fares again, and health falls when a market turns. Claude's strategy, on his ask of 15 Dec and not agreed: `docs/MOVING-MARKETS.md` | Principle 12 | His word on the strategy, then his merge |
+| 8 | Markets that move: each around a direction of its own; what autopilot knows ages, it tries fares again, and health falls when a market turns. Claude's strategy on his ask of 15 Dec is `docs/MOVING-MARKETS.md`; its direction is agreed (15 Dec, 12:59: "Direction is good"), its sizes, steps and four questions are not | Principle 12 | His word on each step, then his merge |
 | 9 | Summer and winter schedules, decided ahead, with the game's suggestion and with what a change brings and costs shown before it is confirmed (in place of capacity by flight week, stage 5) | His ruling of 11 Dec; stage 5 | His merge |
 | 10 | The CCO's desk: seats against the season with hints and no "best move", routes by health and the routes page in one place; the market's portrait (five traits, travellers by week) on the route page | His CCO of 11 Dec; section 22's pictures | His merge |
 

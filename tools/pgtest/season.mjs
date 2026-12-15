@@ -627,6 +627,26 @@ if (process.argv.includes('--sales-levels') && (await q(`select to_regclass('pub
       from r left join public.market_week_history m on m.world_id = $1 and m.a = r.a and m.b = r.b and m.week = r.week and m.sell_week = r.sell_week`, [W]))[0];
   console.log('routes against city pairs, and journeys against routes', rt);
 }
+// --fill-dump <file>: every flown flight week and each of its weeks of selling, to see where a flight week fills, or
+// stays empty, inside one week of selling (the question of one fare a week against re-pricing inside the week)
+if (arg('--fill-dump', '')) {
+  const fw = await q(`
+    select al.code, al.is_ai, r.origin, r.dest, x.week::int as week, x.seats_e::float8 as seats_e, x.seats_b::float8 as seats_b,
+           x.flown_e::float8 as flown_e, x.flown_b::float8 as flown_b, coalesce(x.spill, 0)::float8 as spill, m.ref_fare::float8 as ref_fare
+      from public.route_weeks x join public.airlines al on al.id = x.airline_id join public.routes r on r.id = x.route_id
+      join public.markets m on m.a = least(r.origin, r.dest) and m.b = greatest(r.origin, r.dest)
+     where x.world_id = $1 and x.flown_e is not null and x.seats_e > 0`, [W]);
+  const hs = await q(`
+    select al.code, r.origin, r.dest, h.week::int as week, h.sell_week::int as sell_week, h.price_s, h.price_f, h.seats_e::float8 as seats_e, h.over_e::float8 as over_e,
+           (h.b_bs + h.b_ls + h.b_us)::float8 as bk_s, (h.b_bf + h.b_lf + h.b_uf)::float8 as bk_f, h.b_bb::float8 as bk_b, (h.b_cb + h.b_cl + h.b_cu)::float8 as bk_cx,
+           (h.t_be + h.t_l + h.t_u + h.t_cx)::float8 as tot_e, (h.rev_e + h.rev_b)::float8 as rev, h.rev_cx::float8 as rev_cx, h.bid_e::float8 as bid_e,
+           h.lost::float8 as lost, h.saver_open, h.rival_low
+      from public.route_week_history h join public.routes r on r.id = h.route_id join public.airlines al on al.id = r.airline_id
+      join public.route_weeks x on x.route_id = h.route_id and x.week = h.week
+     where r.world_id = $1 and x.flown_e is not null and x.seats_e > 0`, [W]);
+  fs.writeFileSync(arg('--fill-dump'), JSON.stringify({ days: DAYS, fw, hs }));
+  console.log(`fill dump: ${fw.length} flown flight weeks, ${hs.length} weeks of selling`);
+}
 if (process.argv.includes('--fingerprint')) {
   const fp = (await q(`with rw as (
       select al.code || ':' || rt.origin || '-' || rt.dest || ':' || w.week || ':' ||
