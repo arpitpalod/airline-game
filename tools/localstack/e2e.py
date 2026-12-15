@@ -122,7 +122,8 @@ with sync_playwright() as p:
     sql("update game_params set num = 1.7 where key = 'conn_calc_detour'")
     print('what a consultant can ask: the list on the Admin screen (migration 0074)')
     lk = page.locator('[data-admin="lookups"]'); lk.wait_for()
-    expect(lk).to_contain_text('17 look-ups');   # 0078: brief
+    expect(lk).to_contain_text('18 look-ups');   # 0078: brief; 0081: casebook
+    expect(lk.locator('[data-lookup="casebook"]')).to_contain_text('never at the door')
     expect(lk.locator('[data-lookup]').first).to_have_attribute('data-lookup', 'brief'); expect(lk.locator('[data-lookup="connection_quote"]')).to_contain_text('up to 30 seconds')
     expect(lk.locator('[data-lookup="context"]')).to_contain_text('through the door only'); expect(lk.locator('[data-prompt]')).to_have_count(5)
     print('the data bank: an admin reads a route\'s truth, read only (migration 0053)')
@@ -785,6 +786,8 @@ with sync_playwright() as p:
     firms = page.locator('[data-firms]'); firms.wait_for()
     expect(firms.locator('[data-firm]')).to_have_count(4)
     expect(firms.locator('[data-firm="kite"]')).to_contain_text('known for Operations')
+    expect(firms.locator('[data-firm-score="banyan"]')).to_contain_text('New: no record yet')   # 0081
+    expect(firms.locator('[data-firm-score="independent"]')).to_have_count(0)
     shot(page, 'p54-firms')
     firms.locator('[data-firm="banyan"]').get_by_role('button', name='Hire').click()
     sh = page.locator('[data-hire-sheet="banyan"]'); sh.wait_for()
@@ -807,6 +810,8 @@ with sync_playwright() as p:
     assert 'covers Operations only' in last['messages'][0]['content'], last['messages'][0]['content'][:200]
     offered = [x for x in last['tools'] if x['name'] == 'submit_report'][0]['input_schema']['properties']['actions']['items']['properties']['fn']['enum']
     assert set(offered) == {'set_maint_plan', 'set_op_style', 'set_rotation', 'return_aircraft'}, offered
+    assert not any(x['name'] == 'casebook' for x in last['tools']), 'a firm with an empty casebook offered it'   # 0081
+    assert sql("select count(*) from firm_cases where firm = 'banyan'") == '0'   # the stub's actions are all outside Operations: none kept
     expect(hired).to_contain_text('5 of 6 reports left')
     shot(page, 'p56-hired')
     firms.locator('[data-firm="independent"]').get_by_role('button', name='Hire').click()
@@ -822,6 +827,7 @@ with sync_playwright() as p:
     door.get_by_role('button', name='Close the door').click()
     toast_ok(page, 'Door closed')
     assert mcp('tools/list', k=ikey)[0] == 401, 'a closed Independent door still answered'
+    assert sql("select game.firm_score('banyan') ->> 'reports' || ' ' || (game.firm_score('banyan') ->> 'cases')") == '1 0'   # 0081: the record the card shows
     go(page, '/admin'); page.reload(); page.wait_for_load_state('networkidle')
     fa = page.locator('[data-admin="firms"]'); fa.wait_for()
     expect(fa.locator('[data-admin-firm="banyan"]')).to_contain_text('1 of'); expect(fa.locator('[data-admin-firm="banyan"]')).to_contain_text('1 reports')
