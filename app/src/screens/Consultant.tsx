@@ -1,6 +1,8 @@
 // The Claude consultant (spec 14.25): pay a fee in game money for a report on your airline from Claude. Three problems
 // with evidence and up to three actions; each action runs only when you tap Do it, through the usual public function.
 // Open to admins only while consultant_open is 0 (testing).
+// 0080: a player asks under a firm's hire (components/Firms.tsx): the report is paid with the hire and written by the
+// firm's models for the area it was hired for; without a hire only a game admin asks, for a fee, to test.
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { askConsultant, call, rows, supabase } from '../lib/api';
@@ -9,10 +11,12 @@ import { inr, pct, weekOf } from '../lib/format';
 import { useAction, useToast } from '../components/toast';
 import { Badge, Button, Empty, Loading, PageHeader, Seg, Sheet } from '../components/ui';
 import { useBands } from './admin/Models';
+import { FirmsCard, HiredCard, type Hire } from '../components/Firms';
 
 export interface ConsultantStatus {
   fee_inr: number; can_ask: boolean; reason: string | null; asked_today: number; per_day: number; this_quarter: number; admin: boolean; busy: boolean;
   on?: boolean; fee_share?: number; fee_min_inr?: number;   // the world's rule (0032)
+  hire?: Hire | null;   // 0080: the firm hired now
 }
 type Tag = 'Certain' | 'Likely' | 'Guessing';
 export interface ConsultantAction { title: string; fn: string; args: Record<string, string | number | boolean | number[]>; why: string; effect: string; risk: string; tag: Tag }
@@ -23,6 +27,7 @@ const usePlayerActions = () =>
   useQuery({ queryKey: ['action-list'], queryFn: () => call<PlayerAction[]>('action_list', { p_consultant: true }), staleTime: Infinity });
 export interface ConsultantReport {
   id: string; game_day: number; created_at: string; status: 'working' | 'done' | 'failed'; fee_inr: number; model: string | null; band?: string | null;
+  firm?: string | null;   // 0080: written under a firm's hire
   tokens_in: number; tokens_cached: number; tokens_out: number; cost_usd: number; error: string | null;
   report: { summary: string; problems: { title: string; evidence: string; tag: Tag }[]; actions: ConsultantAction[];
             missing: string | null; turns?: number; seconds?: number; dropped?: { title: string; fn: string; reason: string }[] } | null;
@@ -81,7 +86,14 @@ export function Consultant() {
   return (
     <div className="stack-lg">
       <PageHeader title="Consultant" back sub="Claude reads your airline's books and the public market, finds your three biggest money problems and suggests up to three actions. Nothing changes until you tap Do it." />
-      {status.isError ? <div className="card small">The consultant could not load: {(status.error as Error).message}</div> : !s ? <Loading /> : (
+      {status.isError ? <div className="card small">The consultant could not load: {(status.error as Error).message}</div> : !s ? <Loading /> : s.hire ? (
+        <div className="card stack" style={{ gap: 10 }} data-hired>
+          <HiredCard h={s.hire} />
+          {s.can_ask && !working
+            ? <Button block onClick={() => setConfirm(true)}>Ask for a report</Button>
+            : <div className="small">{working ? 'A report is being written.' : s.reason}</div>}
+        </div>
+      ) : (s.admin || s.can_ask) && (
         <div className="card stack" style={{ gap: 10 }}>
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
             <div><div className="tiny muted">Fee for a report</div><div className="kpi-s" style={{ fontSize: 22 }}>{inr(s.fee_inr)}</div></div>
@@ -93,13 +105,14 @@ export function Consultant() {
             : <div className="small">{working ? 'A report is being written.' : s.reason}</div>}
         </div>
       )}
+      {s && <FirmsCard />}
       {reports.isLoading ? <Loading /> : list.length === 0
         ? <Empty title="No reports yet">Your reports will show here, newest first.</Empty>
         : list.map((r, i) => <ReportCard key={r.id} r={r} open={i === 0} admin={!!s?.admin} />)}
       {confirm && s && (
         <Sheet title="Ask Claude for a report" onClose={() => setConfirm(false)}>
           <div className="stack">
-            <p>{inr(s.fee_inr)} comes off your cash now. Claude looks only at your own airline and what every airline can see; it never sees the names players gave their airlines.</p>
+            <p>{s.hire ? `${s.hire.firm_name} · one of ${s.hire.left} reports left.` : `${inr(s.fee_inr)} comes off your cash now.`} Claude looks only at your own airline and what every airline can see; it never sees the names players gave their airlines.</p>
             {s.admin && usable.length > 1 && picked && (
               <div className="stack" style={{ gap: 6 }} data-band-pick>
                 <div className="small muted">Who writes it (admins, to compare)</div>
@@ -110,7 +123,7 @@ export function Consultant() {
                 </div>
               </div>
             )}
-            <Button block busy={asking} onClick={ask}>Pay {inr(s.fee_inr)} and ask</Button>
+            <Button block busy={asking} onClick={ask}>{s.hire ? 'Ask' : `Pay ${inr(s.fee_inr)} and ask`}</Button>
           </div>
         </Sheet>
       )}
@@ -132,7 +145,7 @@ function ReportCard({ r, open, admin }: { r: ConsultantReport; open: boolean; ad
     <div className="row link" style={{ justifyContent: 'space-between', alignItems: 'center' }} onClick={() => setShow(!show)}>
       <div><h2 style={{ margin: 0 }}>Week {weekOf(r.game_day)}</h2><div className="tiny muted">{new Date(r.created_at).toLocaleString()}</div></div>
       {r.status === 'working' && !stuck ? <Badge tone="info">Writing…</Badge>
-        : r.status === 'failed' || stuck ? <Badge tone="bad">Fee refunded</Badge> : <Badge tone="good">{inr(r.fee_inr)}</Badge>}
+        : r.status === 'failed' || stuck ? <Badge tone="bad">{r.firm ? 'Not counted' : 'Fee refunded'}</Badge> : <Badge tone="good">{r.firm ? 'Hired' : inr(r.fee_inr)}</Badge>}
     </div>
   );
   if (r.status === 'working' && !stuck) return <div className="card stack">{head}<p className="small muted">Claude is reading your books. This page updates by itself.</p></div>;

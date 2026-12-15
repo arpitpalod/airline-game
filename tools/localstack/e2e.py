@@ -778,6 +778,56 @@ with sync_playwright() as p:
     expect(page.locator('[data-admin="models"] [data-band-model="openrouter:stub/busy:free"]')).to_contain_text('failed')
     bill.scroll_into_view_if_needed(); shot(page, 'p53-ai-bill-bands')
 
+    print('consultant firms (migration 0080): the admin hires Banyan for Operations, asks a report under the hire, opens an Independent door and closes it')
+    sql("update game_params set num = 6 where key = 'consultant_per_day'")
+    go(page, '/'); page.get_by_role('button', name='Menu').click()
+    page.locator('.sheet .item', has_text='Consultant').click()
+    firms = page.locator('[data-firms]'); firms.wait_for()
+    expect(firms.locator('[data-firm]')).to_have_count(4)
+    expect(firms.locator('[data-firm="kite"]')).to_contain_text('known for Operations')
+    shot(page, 'p54-firms')
+    firms.locator('[data-firm="banyan"]').get_by_role('button', name='Hire').click()
+    sh = page.locator('[data-hire-sheet="banyan"]'); sh.wait_for()
+    sh.get_by_role('button', name='Operations').click(); sh.get_by_role('tab', name='3 months').click()
+    expect(sh).to_contain_text('12 game weeks · 6 reports')
+    shot(page, 'p55-hire-sheet')
+    sh.get_by_role('button', name='Hire for').click()
+    toast_ok(page, 'Banyan Group hired')
+    hired = page.locator('[data-hired]'); hired.wait_for()
+    expect(hired).to_contain_text('Operations'); expect(hired).to_contain_text('6 of 6 reports left')
+    hired.get_by_role('button', name='Ask for a report').click()
+    page.locator('.sheet').get_by_role('button', name='Ask', exact=True).click()
+    toast_ok(page, 'Claude is reading your books')
+    page.wait_for_function("() => document.querySelectorAll('.badge').length > 0 && [...document.querySelectorAll('.badge')].some((b) => b.textContent === 'Hired')", timeout=30000)
+    assert sql("select firm || ' ' || band || ' ' || status || ' ' || fee_inr::int from consultant_reports order by created_at desc limit 1") == 'banyan mid done 0'
+    assert sql("select used || '/' || reports || ' ' || area from consultant_hires where firm = 'banyan'") == '1/6 operations'
+    req = [json.loads(l) for l in open('/tmp/claude_stub.log')]
+    last = [r for r in req if r.get('api') == 'anthropic'][-1]['body']
+    assert '## The area you were hired for' in last['system'][0]['text'] and 'You were hired for Operations' in last['system'][0]['text']
+    assert 'covers Operations only' in last['messages'][0]['content'], last['messages'][0]['content'][:200]
+    offered = [x for x in last['tools'] if x['name'] == 'submit_report'][0]['input_schema']['properties']['actions']['items']['properties']['fn']['enum']
+    assert set(offered) == {'set_maint_plan', 'set_op_style', 'set_rotation', 'return_aircraft'}, offered
+    expect(hired).to_contain_text('5 of 6 reports left')
+    shot(page, 'p56-hired')
+    firms.locator('[data-firm="independent"]').get_by_role('button', name='Hire').click()
+    page.locator('[data-hire-sheet="independent"]').get_by_role('button', name='Hire for').click()
+    made = page.locator('[data-door-made]'); made.wait_for()
+    ikey = made.locator('input').nth(1).input_value()
+    assert re.fullmatch(r'door_[0-9a-f]{64}', ikey), ikey
+    assert mcp('tools/list', k=ikey)[0] == 200
+    shot(page, 'p57-independent-key')
+    made.get_by_role('button', name='Done').click()
+    door = page.locator('[data-independent]'); door.wait_for()
+    expect(door).to_contain_text('Door open')
+    door.get_by_role('button', name='Close the door').click()
+    toast_ok(page, 'Door closed')
+    assert mcp('tools/list', k=ikey)[0] == 401, 'a closed Independent door still answered'
+    go(page, '/admin'); page.reload(); page.wait_for_load_state('networkidle')
+    fa = page.locator('[data-admin="firms"]'); fa.wait_for()
+    expect(fa.locator('[data-admin-firm="banyan"]')).to_contain_text('1 of'); expect(fa.locator('[data-admin-firm="banyan"]')).to_contain_text('1 reports')
+    expect(fa.locator('[data-admin-hire]')).to_have_count(2)
+    fa.scroll_into_view_if_needed(); shot(page, 'p58-admin-firms')
+
     print('the logs (migration 0051): the player\'s decisions, join attempts, a crash the app reports')
     uid = sql(f"select id from auth.users where email = '{EMAIL}'")
     assert int(sql(f"select count(*) from activity_log where user_id = '{uid}' and api_role = 'authenticated' and action = 'public.found_airline'")) >= 1

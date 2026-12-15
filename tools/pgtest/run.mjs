@@ -66,6 +66,7 @@ import { checks59 } from './checks_59.mjs';
 import { checks60 } from './checks_60.mjs';
 import { checks61 } from './checks_61.mjs';
 import { checks62 } from './checks_62.mjs';
+import { checks63 } from './checks_63.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
@@ -174,6 +175,8 @@ const shipped64 = Object.fromEntries((await db.query(`select key, num::float fro
 await db.exec(`update public.game_params set num = case key when 'ps_market_sd' then 0 else 1 end
   where key in ('autopilot_skill', 'bot_skill', 'ps_market_sd')`);
 await db.exec(`update public.game_params set num = 0 where key = 'ptest_auto'`);
+// 0080: the older checks ask for the consultant's one-off report, as players did before firms; checks_63 hires them
+await db.exec(`update public.game_params set num = 0 where key = 'consultant_needs_hire'`);
 
 // 0058: the airlines of the checks written before it start as airlines did then: on autopilot, with standard
 // overbooking and Saver closing 7 days out; checks_44 founds its own on the price list.
@@ -266,5 +269,6 @@ await checks59(t);   // 0075, the consultant's door and passes
 await checks60(t);   // 0076, week-by-week sales for connections, city pairs and the world
 await checks61(t);   // 0078, the consultant's brief and the AI bill
 await checks62(t);   // 0079, bands of models for the consultant
+await checks63(t);   // 0080, consultant firms and hiring
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
