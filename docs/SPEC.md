@@ -2847,7 +2847,7 @@ The ready questions read `brief` then `actions` first; the door's brief says so;
 | Sterling Rao & Co | top band (Claude Opus) | whole airline, finance | 3% of the last 28 days' revenue | 4 | 2 |
 | Banyan Group | mid band (Claude Sonnet) | commercial | 2% | 2 | 3 |
 | Kite Advisory | budget band (OpenRouter) | operations | 1% | 1 | 5 |
-| Independent | the player's own AI, through a door | | 3% (always the whole airline) | none: it asks the door itself | no limit |
+| Independent | the player's own AI, through a door | | 3% (always the whole airline, so 6% a month) | none: it asks the door itself | no limit |
 
 The whole airline costs `firm_whole_mult` (G, 2) times one area. "Known for" changes nothing in a report yet: it is what the firm's knowledge bank (step 4) builds on.
 

@@ -154,7 +154,7 @@ export async function checks63(t) {
   const dup = await err(`select public.hire_firm($1, 'independent', null, 1)`, [B]);
   await as(null);
   const opened = await one(`select (public.door_open($1)) ->> 'airline_code'`, [ind.door.key]);
-  ok('Independent costs 3% a month for the whole airline (₹18 crore here), opens a door whose key is shown once, one door at a time',
+  ok('Independent is always the whole airline, so 6% a month (₹18 crore here), opens a door whose key is shown once, one door at a time',
     ind.firm === 'independent' && ind.area === null && Number(ind.price_inr) === 18 * CR && /^door_[0-9a-f]{64}$/.test(ind.door.key)
     && opened === 'QB' && ind.door_open === true && /already has a door/.test(dup), dup);
   await as(P2);
