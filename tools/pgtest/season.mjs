@@ -612,6 +612,48 @@ if (process.argv.includes('--sales-levels') && (await q(`select to_regclass('pub
            round((100 * sum(extra_b + extra_l + extra_u) / nullif(sum(look_b + look_l + look_u), 0))::numeric, 2) as on_top_pct_of_looked
       from public.market_week_history m where m.world_id = $1 and m.routes > 0
        and exists (select 1 from public.market_week_history x where x.world_id = m.world_id and x.a = m.a and x.b = m.b and x.cx_b + x.cx_l + x.cx_u > 0)`, [W]));
+  // 0082: which fare sold how many seats. How many lines a week of selling leaves, what they weigh, whether each fare
+  // times its seats is the ticket money, and how far the fare of a week's first step stands from the fares of its other
+  // six (flight weeks less than rm_near_weeks out; Saver fares, weighted by the seats each sold)
+  if ((await q(`select to_regclass('public.route_week_fares') is not null as y`))[0].y) {
+    console.log('fare-by-fare lines (0082)');
+    console.table(await q(`
+      select (select count(*) from public.route_week_fares)::int as lines, (select count(*) from public.route_week_fares where sell_week = $1)::int as lines_last_week,
+             pg_size_pretty(pg_total_relation_size('public.route_week_fares')) as size,
+             round(pg_total_relation_size('public.route_week_fares')::numeric / nullif((select count(*) from public.route_week_fares), 0)) as bytes_a_line`, [last]));
+    console.table(await q(`
+      with g as (
+        select f.route_id, f.week, f.sell_week, count(*)::int as lines, sum(f.steps)::int as steps,
+               sum((coalesce(f.fare_s, 0)::float8 * f.n_s + f.fare_f::float8 * f.n_f + coalesce(f.fare_b, 0)::float8 * f.n_b) * f.fxm + f.money_cx) as priced,
+               sum(f.n_s + f.n_f + f.n_b + f.n_cx)::float8 as seats
+          from public.route_week_fares f group by 1, 2, 3)
+      select case when al.is_ai then 'computer-run' else 'players' end as who, case when g.week - g.sell_week < 16 then 'inside 16 weeks' else '16 weeks or more out' end as when_,
+             count(*)::int as weeks_of_selling, round(avg(g.lines), 2) as lines_each, round(100.0 * count(*) filter (where g.lines = 1) / count(*), 1) as one_line_pct,
+             max(g.lines) as most, round(sum(g.seats)) as seats,
+             max(abs(g.priced - (h.rev_e + h.rev_b)) / greatest(1, h.rev_e + h.rev_b)) as money_gap,
+             max(abs(g.seats - (h.b_bs + h.b_bf + h.b_ls + h.b_lf + h.b_us + h.b_uf + h.b_bb + h.b_cb + h.b_cl + h.b_cu)) / greatest(1, g.seats)) as seats_gap
+        from g join public.route_week_history h on h.route_id = g.route_id and h.week = g.week and h.sell_week = g.sell_week
+        join public.routes r on r.id = g.route_id join public.airlines al on al.id = r.airline_id
+       where r.world_id = $1 group by 1, 2 order by 1, 2`, [W]));
+    console.log('a fare on sale in the first step of a week only, against the fares of its other steps (Saver, where both sold; flight weeks inside 16 weeks)');
+    console.table(await q(`
+      with g as (
+        select f.route_id, f.week, f.sell_week,
+               sum(f.fare_s::float8 * f.n_s) filter (where f.step = 1 and f.steps = 1) / nullif(sum(f.n_s) filter (where f.step = 1 and f.steps = 1), 0) as first,
+               sum(f.fare_s::float8 * f.n_s) filter (where f.step > 1) / nullif(sum(f.n_s) filter (where f.step > 1), 0) as rest,
+               sum(f.n_s)::float8 as n_s, sum(f.n_s) filter (where f.step = 1 and f.steps = 1)::float8 as n_first, count(*)::int as lines
+          from public.route_week_fares f where f.week - f.sell_week < 16 and f.fare_s is not null and f.n_s > 0 group by 1, 2, 3)
+      select case when al.is_ai then 'computer-run' else 'players' end as who, count(*)::int as weeks_of_selling,
+             round(100.0 * count(*) filter (where g.first is null or g.rest is null) / count(*), 1) as nothing_to_compare_pct,
+             round(100.0 * count(*) filter (where abs(g.first / g.rest - 1) > 0.05) / count(*), 1) as first_step_5pct_off,
+             round(100.0 * count(*) filter (where abs(g.first / g.rest - 1) > 0.10) / count(*), 1) as first_step_10pct_off,
+             round(100.0 * count(*) filter (where g.first / g.rest - 1 > 0.10) / count(*), 1) as dearer_by_10pct,
+             round(100.0 * count(*) filter (where g.first / g.rest - 1 < -0.10) / count(*), 1) as cheaper_by_10pct,
+             round((100 * sum(g.n_first) filter (where abs(g.first / g.rest - 1) > 0.10) / sum(g.n_s))::numeric, 2) as saver_seats_at_such_a_first_step_pct,
+             round((100 * (percentile_cont(0.5) within group (order by g.first / g.rest) filter (where g.first is not null and g.rest is not null) - 1))::numeric, 1) as middle_gap_pct
+        from g join public.routes r on r.id = g.route_id join public.airlines al on al.id = r.airline_id
+       where r.world_id = $1 group by 1 order by 1`, [W]));
+  }
   const gaps = (await q(`
     select max(abs(look_b + extra_b - (ns_b + cx_b + out_b + none_b + away_b)) / greatest(1, look_b)) as b,
            max(abs(look_l + extra_l - (ns_l + cx_l + out_l + none_l + away_l)) / greatest(1, look_l)) as l,

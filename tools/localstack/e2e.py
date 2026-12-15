@@ -135,6 +135,10 @@ with sync_playwright() as p:
     page.get_by_title('Week 20', exact=True).click()   # a flight week after the pre-launch, picked on the year's bars
     page.get_by_role('columnheader', name='Rival low').first.wait_for()   # 0054: each airline's rows, week of selling by week of selling
     page.get_by_text('kept').first.wait_for()
+    # 0082: which fare sold how many seats, a line for each fare inside a week of selling
+    fl = page.locator('[data-fares]').first; fl.wait_for()
+    assert fl.locator('tbody tr[data-fare-line]').count() >= 1 and fl.locator('tbody tr[data-fares-week]').count() >= 1, 'no fare lines on the data bank'
+    page.get_by_text('Which fare sold how many seats').first.wait_for()
     shot(page, 'p04c-databank-airlines')
     # on a phone the browser widens the window to fit the page, so compare with the phone's own 390, and every card with its content
     assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the data bank page is wider than the phone'
@@ -387,6 +391,8 @@ with sync_playwright() as p:
     page.get_by_text('Last flights').wait_for()
     expect(page.locator('.card', has_text='Last flights')).to_contain_text('flew of')
     expect(page.locator('.card', has_text='Last flights')).to_contain_text('A typical flight in week')
+    expect(page.locator('.card', has_text='Last flights').locator('[data-last-fare]')).to_contain_text('Average fare')   # 0082: ticket money over travellers
+    expect(page.locator('.card', has_text='Last flights')).to_contain_text(re.compile(r'seats · fare '))
     go(page, '/insights'); page.wait_for_timeout(600)
     expect(page.get_by_text('Practice flight')).to_have_count(0)
     page.get_by_text("Last week's profit").wait_for()   # the old address leads Home
@@ -539,6 +545,7 @@ with sync_playwright() as p:
     for w in picked: wkc.locator(f'[data-chair-week="{w}"]').click()
     picc = page.locator('[data-chair="picture"]'); picc.wait_for()
     expect(picc).to_contain_text(f'Weeks {picked[0]} to {picked[1]}'); expect(picc).to_contain_text('weeks out'); expect(picc).to_contain_text('sold')
+    expect(picc.locator('[data-chair-fare]')).to_contain_text(re.compile(r'Average fare .+ in the latest week'))   # 0082: the average fare paid
     callc = page.locator('[data-chair="call"]'); callc.wait_for()
     expect(callc).to_contain_text(re.compile('Forecast for these weeks|the forecast for these weeks')); expect(callc).to_contain_text('Acts from next week')
     start_pct = callc.locator('.stepper .val').inner_text()
@@ -676,9 +683,11 @@ with sync_playwright() as p:
     import urllib.request, urllib.error
     go(page, '/admin')
     door = page.locator('[data-admin="door"]'); door.wait_for()
-    # 0076: do the books add up? the week-by-week rows of routes, connections, city pairs and the world against each other
+    # 0076: do the books add up? the week-by-week rows of routes, connections, city pairs and the world against each other;
+    # 0082: and the fare-by-fare record against the routes (its seats, and each fare times its seats)
     bk = page.locator('[data-admin="books"]'); bk.wait_for()
-    expect(bk).to_contain_text('Yes, all 6'); expect(bk.locator('[data-books][data-ok="yes"]')).to_have_count(6)
+    expect(bk).to_contain_text('Yes, all 8'); expect(bk.locator('[data-books][data-ok="yes"]')).to_have_count(8)
+    expect(bk.locator('[data-books="fare_money"]')).to_contain_text('Each fare times its seats')
     expect(bk.locator('[data-books][data-ok="no"]')).to_have_count(0)
     bk.scroll_into_view_if_needed(); shot(page, 'p49-books')
     # 0078: the AI bill: the report just written, split into the playbook, each look-up and the writing; each look-up's read
@@ -1107,6 +1116,23 @@ assert kinds == ('conn,market,route' if cf else 'market,route'), f'the files are
 assert len(glob.glob('/tmp/e2e-storage/history/*/week_*.csv.gz')) == len(ready), "the routes' own files are untouched"
 print(f"  {len(mf)} city-pair files and {len(cf)} connection files ({sum(os.path.getsize(f) for f in mf + cf) // 1024} KB for {before2 - left2} rows); {left2} rows stay")
 sql("update game_params set num = 13 where key = 'history_keep_weeks_pairs'; update game_params set num = 6 where key = 'history_batch'")
+
+print('the fare-by-fare lines move the same way (migration 0082)')
+sql("update game_params set num = 3 where key = 'history_keep_weeks_fares'")
+ready3 = [r for r in json.loads(sql("select public.history_next2(1000)")) if r['kind'] == 'fares']
+before3 = int(sql("select count(*) from route_week_fares"))
+assert len(ready3) >= 3 and all(r['rows'] > 0 for r in ready3), f'flight weeks of fare lines ready to move: {len(ready3)}'
+while archive()['files'] > 0: pass
+ff = sorted(glob.glob('/tmp/e2e-storage/history/*/fares_week_*.csv.gz'))
+assert len(ff) == len(ready3), f'{len(ff)} files of fare lines for {len(ready3)} flight weeks'
+fl = gzip.open(ff[0], 'rt').read().strip().split('\n')
+assert fl[0].startswith('airline,origin,dest,week,sell_week,step,steps,fare_s,fare_f,fare_b,n_s') and len(fl) - 1 == ready3[0]['rows'], f'{fl[0][:60]} / {len(fl) - 1} rows'
+left3 = int(sql("select count(*) from route_week_fares"))
+assert left3 == before3 - sum(r['rows'] for r in ready3), 'exactly the moved fare lines left the database'
+assert sql("select public.history_next2(10)") == '[]', 'nothing is left waiting'
+assert 'fares' in sql("select string_agg(k, ',' order by k) from (select distinct kind as k from history_files) x"), 'the files of fare lines are on record'
+print(f"  {len(ff)} files of fare lines ({sum(os.path.getsize(f) for f in ff) // 1024} KB for {before3 - left3} lines); {left3} lines stay")
+sql("update game_params set num = 13 where key = 'history_keep_weeks_fares'")
 print('\nerrors:' if errors else '\nno page errors')
 for e in errors: print(' ', e)
 sys.exit(1 if errors else 0)

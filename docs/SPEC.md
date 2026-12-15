@@ -2270,6 +2270,42 @@ Computer-run airlines: 938 flight weeks matched of 1,220 (they change routes mor
 
 Proposed order: first 2a to 2c with no rule change (the fingerprint must not move), then the day rules of 4 one at a time.
 
+### 14.69 Which fare sold how many seats (15 Dec 2026; migration 0082)
+
+The owner, 15 Dec (18:31 IST), on 14.68: on what makes the fare step, "keep it today's"; on flying being worked out by day, "that's ops. Let's look at it later"; "Please go ahead with next". Built: points 2a to 2c of 14.68. **No game rule changes**: nothing here is read by the engine, and the 200-day fingerprint is 0077's. (Built and tested as migration 0080; the consultant firms of 25.8 took that number meanwhile and an open pull request of theirs holds 0081, so it is 0082; rebuilt on top of them the file is the same byte for byte.)
+
+**The record.** `public.route_week_fares`, a line per route, flight week, week of selling and fare: `step` (the first of the week's steps the fares were on sale in, 1 to 7) and `steps` (how many of the week's steps sold at them), `fare_s` (Saver; null while Saver is closed), `fare_f` (Flexi), `fare_b` (the business cabin; null without one), the seats each sold (`n_s`, `n_f`, `n_b`), connecting travellers seated in those steps (`n_cx`; their fare is the connection's own), the money the engine booked (`money`, and `money_cx` for this route's part of the connecting travellers'), and `fxm` (money over fares: 1, or the rupee's effect on tickets sold abroad). An airline reads its own lines, a game admin all of them.
+
+How it is made, without touching a rule: after each step's booking `game.rm_fares_note` copies every flight week's fares and its running sums of the week into a working table (`pg_temp._fs`, made by `game.rm_sell`; a quote has none and records nothing); at the week's end `game.rm_fares_write` takes each step's own sales as the difference from the step before and writes the week once (the lesson of 0077: count in memory, write once). The steps that sold at the same fares are one line, whether or not they follow one another: the record is by fare, as he asked, not by time (in a check world one fare flipped between Rs 3,980 and Rs 4,080 step after step; that is two lines, not seven). A line that sold nothing is not kept; less than 1e-30 of a seat or a rupee is none. Every recording statement is fenced: a failure is a warning in the log, never a stopped world (`checks_65` proves it with a constraint that refuses every line).
+
+**The books** (`public.admin_books`, the Admin card "Do the books add up?") get two lines for a week of selling that has fare lines: `fare_seats`, the seats sold fare by fare against the routes' bookings, and `fare_money`, each fare times its seats (times `fxm`, plus the connecting money) against the ticket money. A week sold before 0082 keeps its six lines.
+
+**Old lines move to files** like the other week-by-week rows: kind `fares` in `history_next2`, `history_take2` and `history_done2`, after `history_keep_weeks_fares` (G, 13) weeks; the file is `fares_week_<n>.csv.gz` with the airline's code and the route's two airports first. The edge function `archive` (version 2) moves any kind it is given, so it is not deployed again.
+
+**Screens.**
+
+| Where | What | The rule behind it |
+|---|---|---|
+| Route page, the chosen flight weeks' picture | "Average fare Rs x · Rs y in the latest week" | Ticket money over travellers booked, for the chosen flight weeks over every week of selling so far, and over the latest week of selling alone (`public.chair_picture`: `fare`, `money`, `booked`; a connecting traveller counts with this route's part of the fare). Before 0082 `fare` was the fare on sale at the week's end and no screen drew it |
+| Route page, Last flights | "Average fare" of the latest flown flight week, and "fare Rs x" on each flown week's line | `route_weeks`: ticket money over travellers booked for that flight week |
+| Admin, Data bank, each airline on a pair and flight week | A table "Which fare sold how many seats": the last four weeks of selling, a line per fare | `game.truth_route`: each week's lines from `route_week_fares` (`history[].fares`, `history[].booked`) |
+| Admin, Storage | The fare lines counted with the city pairs' and connections' rows | `public.admin_storage`: `fares_bytes`, `fares_rows`, `fares_keep_weeks` |
+
+No button is added (principle 11 has nothing to ask). Principle 13: the average fare beside the seats filled tells cheap and full (seats are short) from dear and empty (seats to spare), which is the capacity decision of the same page. Principle 14: the consultant is told nothing new; the airline's own lines are in its books (read-own), so they may become a look-up, which is the consultant chat's file.
+
+**Measured** [the 200-day practice season, one seed].
+
+- The fingerprint is unchanged (weeks `533ce594...`, days `baf85969...`), so no flight week and no airline-day moved.
+- The season left 313,892 fare lines beside 176,819 route rows; its last week of selling wrote 12,727 lines beside 7,745 route rows, at 167 bytes a line with its index (50 MB in all).
+- A flight week 16 weeks or more out always has one line. Inside 16 weeks a week of selling has 2.95 lines on players' routes (41 in 100 have a single line: one fare all week) and 4.57 on computer-run airlines' routes (20 in 100 a single line); seven at most. A first build that kept a line per run of steps wrote 3.78 and 5.07: the difference is a fare that comes back after another one (0.8 and 0.5 times a week of selling).
+- Over all 176,219 weeks of selling, each fare times its seats differs from the ticket money by at most 2 parts in 10 million, and the seats by at most 3 parts in 10 million.
+- Day 200 came in 1,276 seconds (and in 1,310 with the full checks running beside it) against 1,199 for 0077: 6% more, inside the spread seen between identical runs (1,190 to 1,300), so this test cannot tell a cost.
+- For the live Test World (54 routes) about 4,600 lines and 0.8 MB a game week, levelling off near 25 MB with 13 weeks kept [an estimate; the database holds 149 MB of its 500 today].
+
+**Seen in the record, told to the owner, not changed.** Inside 16 weeks the first of a week's seven steps is priced by a wide search and the other six by a narrow one around the fare before. On players' routes the first step's Saver fare is on sale in that step alone and stands more than 10% away from the fares that follow in 3.7 in 100 weeks of selling (dearer in 2.9, cheaper in 0.9; 0.8% of Saver seats are sold at such a first step); on computer-run airlines' routes in 10.1 in 100 (dearer in 6.6, cheaper in 3.5; 2.9% of Saver seats). The middle week shows no gap. (Counted on the first build as the first step against all six others: 4.3 and 10.7 in 100.) Why the two searches disagree there is not checked. Also seen and not checked: a fare that goes back and forth between two close values step after step (the 0.8 and 0.5 above).
+
+**His word of 18:31 on Saver closing** ("no need of that. Let the market drive the fares"), read as: no closing rule at all, fares moved only by seats and travellers. Not built: it removes a setting he kept airline-wide on 3 Dec (principle 10; section 21) and one of the three quick wins of 5 Dec (14.46), and it is a rule change to measure first. Asked which stands.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.

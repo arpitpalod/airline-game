@@ -138,6 +138,8 @@ export function LastFlights({ route }: { route: Route }) {
   const tr = Math.max(1, w0.trips);
   const pf = { seats: Math.round(v0.seats / tr), flown: Math.round(v0.flown / tr), turned: Math.round(v0.turned / tr) };
   const empty = Math.max(0, pf.seats - pf.flown);
+  // 0082: the average fare paid, ticket money over travellers booked (a connecting traveller counts with this route's part)
+  const fare = (w: RouteWeek) => (sold(w) >= 1 ? (w.rev_e + w.rev_b) / sold(w) : null);
   const booked = flown.reduce((s, w) => s + sold(w), 0);
   const noShows = flown.reduce((s, w) => s + (w.noshow ?? 0), 0);
   // 0049: denied counts every traveller sold who did not fly; comp only those bumped by overbooking (the rest were on flights cut)
@@ -156,6 +158,7 @@ export function LastFlights({ route }: { route: Route }) {
           <div><div className="tiny muted">Seats filled</div><div className="kpi-s">{num(pf.flown)} of {num(pf.seats)}</div></div>
           <div><div className="tiny muted">Empty seats</div><div className="kpi-s">{num(empty)}</div></div>
           <div><div className="tiny muted">Turned away</div><div className="kpi-s">{num(pf.turned)}</div></div>
+          {fare(w0) != null && <div data-last-fare><div className="tiny muted">Average fare</div><div className="kpi-s">{inr(fare(w0)!)}</div></div>}
         </div>
       </div>
       <div className="tiny muted">Week by week</div>
@@ -166,7 +169,7 @@ export function LastFlights({ route }: { route: Route }) {
         return (
           <div key={w.week} className="stack" style={{ gap: 4 }}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span className="small"><span className="faint num">Wk {w.week}</span> · {num(Math.round(v.flown))} flew of {num(v.seats)} seats</span>
+              <span className="small"><span className="faint num">Wk {w.week}</span> · {num(Math.round(v.flown))} flew of {num(v.seats)} seats{fare(w) != null ? ` · fare ${inr(fare(w)!)}` : ''}</span>
               <Badge tone={v.kind === 'full' ? 'warn' : v.kind === 'empty' ? 'bad' : 'good'}>{v.kind === 'full' ? 'Too full' : v.kind === 'empty' ? 'Too empty' : 'About right'}</Badge>
             </div>
             <div className="fbar" aria-label={`${num(Math.round(v.flown))} flew, ${num(Math.round(v.empty))} seats empty, ${num(Math.round(v.turned))} turned away`}>

@@ -165,7 +165,7 @@ export async function checks60(t) {
   // ---------- do the books add up? ----------
   await as(ADMIN);
   const bk = await one(`select public.admin_books($1)`, [W]);
-  ok('the Admin screen\'s check: the latest week of selling, six lines, every one adds up', bk.sell_week === now && bk.lines.length === 6 && bk.lines.every((l) => l.ok === true)
+  ok('the Admin screen\'s check: the latest week of selling, six lines and the two of the fare-by-fare record (0082), every one adds up', bk.sell_week === now && bk.lines.length === 8 && bk.lines.every((l) => l.ok === true)
     && bk.pairs === 10 && bk.looked > 0 && bk.booked > 0 && bk.counted_twice === 0 && bk.lines.every((l) => l.say.length > 10 && l.left > 0),
     bk.lines.map((l) => `${l.key} ${l.left}/${l.right}`).join(' | '));
   const bk2 = await one(`select public.admin_books($1, $2)`, [W, now - 3]);

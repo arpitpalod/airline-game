@@ -123,7 +123,8 @@ export interface ChairWeek { week: number; n: number; seats: number; sold: numbe
 /** `calls` (0068): the airline's own forecasts on this route that have flown, and how many were nearer to what came than autopilot's. */
 export interface ChairWeeks { week_now: number; pricing: 'list' | 'autopilot'; usual: { n: number; share: number }[]; weeks: ChairWeek[];
   calls?: { n: number; closer: number } }
-export interface ChairPoint { n: number; share: number | null; fare: number | null }
+/** `fare` (0082): the average fare paid in that week of selling, ticket money over travellers; `money` and `booked` are its two halves. */
+export interface ChairPoint { n: number; share: number | null; fare: number | null; money?: number; booked?: number }
 export interface LeverQuote { weeks: number[]; pct: number; seats: number; ask: number;
   as_expected: { hold: number; set: number }; as_set: { hold: number; set: number } }
 /** 0063: a route's price test (public.price_test). open: one can be started (its cost, and what the price guesses cost a week

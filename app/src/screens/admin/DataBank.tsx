@@ -27,7 +27,10 @@ type Airline = {
   autopilot?: { flown_weeks: number; first_guess: string; forecast_pct: number; route_pct: number; price_estimate: number; price_truth: number } | null;
   // 0054: the flight week, week of selling by week of selling, nearest first
   history?: { weeks_out: number; business: number; leisure: number; budget: number; business_cabin: number; saver: number | null;
-              rival_low: number | null; turned_away: number; taken: number; by_hand: boolean }[];
+              rival_low: number | null; turned_away: number; taken: number; by_hand: boolean; booked?: number;
+              // 0082: which fare sold how many seats that week of selling (null: sold before the record was kept)
+              fares?: { saver: number | null; flexi: number; business: number | null; saver_seats: number; flexi_seats: number;
+                        business_seats: number; connecting: number; money: number; steps: number }[] | null }[];
 };
 export type DataBankRoute = {
   pair: { a: string; b: string; city_a: string; city_b: string; km: number; international: boolean; week: number; week_now: number; flown: boolean };
@@ -429,6 +432,18 @@ function Airlines({ d }: { d: DataBankRoute }) {
                     <td className="r">{num(h.budget)}</td><td className="r">{h.saver == null ? '–' : inr(h.saver)}</td><td className="r">{h.rival_low == null ? '–' : inr(h.rival_low)}</td></tr>))}</tbody>
               </table>
               <div className="tiny muted">Booked each week of selling · {num(hist.length)} {hist.length === 1 ? 'week' : 'weeks'} kept</div>
+            </>}
+            {hist.some((h) => h.fares?.length) && <>
+              <table className="table expect" data-fares>
+                <thead><tr><th className="r">Saver</th><th className="r">Seats</th><th className="r">Flexi</th><th className="r">Seats</th><th className="r">Other</th><th className="r">Taken</th></tr></thead>
+                <tbody>{hist.slice(0, 4).flatMap((h) => (!h.fares?.length ? [] : [
+                  <tr key={`w${h.weeks_out}`} data-fares-week><td colSpan={6} className="tiny muted">{h.weeks_out} {h.weeks_out === 1 ? 'week' : 'weeks'} out</td></tr>,
+                  ...h.fares.map((f, i) => (
+                    <tr key={`${h.weeks_out}-${i}`} data-fare-line><td className="r">{f.saver == null ? '–' : num(f.saver)}</td><td className="r">{num(f.saver_seats, 1)}</td>
+                      <td className="r">{num(f.flexi)}</td><td className="r">{num(f.flexi_seats, 1)}</td><td className="r">{num(f.business_seats + f.connecting, 1)}</td><td className="r">{inr(f.money)}</td></tr>)),
+                ]))}</tbody>
+              </table>
+              <div className="tiny muted">Which fare sold how many seats · a line for each fare inside a week of selling · Other: business cabin and connecting</div>
             </>}
             {hand.length > 0 && <div className="row" style={{ flexWrap: 'wrap' }}>{hand.map(([k, v]) => <Badge key={k} tone="accent">By hand: {k.replace(/_/g, ' ')} {String(v)}</Badge>)}</div>}
           </div>
