@@ -2835,3 +2835,38 @@ The ready questions read `brief` then `actions` first; the door's brief says so;
 **Measured.** `checks_62` (15 checks: the rule on a made-up list of thirteen models; the bands' turns and quotes; who may pick; the fallback model kept; the bill by provider) and the app test, where the real function talks to a stub of OpenRouter: the admin builds the budget band (5 of 6 candidates), asks a budget report, the first free model answers 429, the second writes it in two turns, the busy one shows as failed on the Admin card and the bill shows OpenRouter at $0. Not tried from a session: the real OpenRouter (the session cannot reach it; the owner's "Build from OpenRouter" on his phone is that test). What a report costs, estimated from the two real Sonnet reports (14 to 16 thousand fresh tokens, 14 thousand cached, 4 to 5 thousand written): mid about $0.08 to $0.09 (₹7 to 8; measured); top about twice the price per token and up to 12 turns, so about $0.15 to $0.30 (₹14 to 27; a guess until one is written); budget $0 on a free model, and on a paid one about 70 thousand tokens read over 4 turns at a fraction of a dollar a million: about a cent (₹1; a guess). OpenRouter's free models allow 20 requests a minute and 50 a day on an account that has bought less than $10 of credit (1,000 a day from $10): about 12 budget reports a day before the paid model takes over.
 
 **Known.** The band is the admins' choice until the firms (step 3) put a firm on each band. The budget band's quality is not yet measured: the exam (step 5) does it. A model OpenRouter retires fails and falls back until the band is built again.
+
+### 25.8 Consultant firms and hiring (migration 0080, 15 Dec 2026; the consultant firms, step 3 of 5)
+
+**His words.** The firms' design of 14 and 15 Dec (25.5, the Project doc `airline-game/CONSULTANT-FIRMS.md`); 15 Dec, 18:18 IST, on 0079's two questions: the paid last resort may be "cheapest or no cost model", and a failed model needs no alert for now ("yes fine"); "On to next".
+
+**The firms** (`public.consultant_firms`, G, public; `public.admin_set_firm`):
+
+| Firm | Models | Known for | A month, one area | Reports a month | Places per 10 in a world |
+|---|---|---|---|---|---|
+| Sterling Rao & Co | top band (Claude Opus) | whole airline, finance | 3% of the last 28 days' revenue | 4 | 2 |
+| Banyan Group | mid band (Claude Sonnet) | commercial | 2% | 2 | 3 |
+| Kite Advisory | budget band (OpenRouter) | operations | 1% | 1 | 5 |
+| Independent | the player's own AI, through a door | | 3% (always the whole airline, so 6% a month) | none: it asks the door itself | no limit |
+
+The whole airline costs `firm_whole_mult` (G, 2) times one area. "Known for" changes nothing in a report yet: it is what the firm's knowledge bank (step 4) builds on.
+
+**The areas** (`public.consultant_areas`, G, public): Commercial (fares, selling, routes, connections, studies), Operations (maintenance, operating style, round trips, returning aircraft), Finance (hedges, borrowing, repaying, returning aircraft), Customer (marketing, operating style). A report for an area gets the area's brief added to the playbook, is offered only the area's actions and reads the area's look-ups first. A whole-airline report gets every action.
+
+**A hire** (`public.consultant_hires`, read-own; `public.hire_firm(airline, firm, area, months)`, `end_hire`, `hire_new_key`; the card is `public.firm_offer`). 1, 3 or 6 months of 4 game weeks each. The whole term is paid when hired: price = the firm's share × (2 for the whole airline) × months × the last 28 days' revenue × the firm's multiple this quarter × the world's rule, rounded to a lakh. Ending early pays nothing back. One firm and one Independent door at a time. The reports are the firm's reports a month × months, asked for when the player wants (at most `consultant_per_day` a real day); a report that could not be written goes back to the hire. Opposites: not hiring keeps the cash; a short hire costs less now, a long one keeps the price and the place for its term (the price moves each quarter and places are few).
+
+**Who may hire.** An airline with at least `firm_min_revenue_28d` (G, ₹250 crore) of revenue over its last 28 days; a game admin may hire without it, to test. Places: `seats_per_10` × places ÷ 10, at least 1 (a 25-place world holds 5 Sterling clients, 8 Banyan, 13 Kite). Once `firm_book_at_budget` (G, 80%) of the month's AI budget is spent, the three firms on the game's AI take no new client (admins still may); Independent costs the game no AI.
+
+**The price that moves** (`game.firm_mult`, worked out from the hires, nothing stored). At each game quarter's end (every 91 days) since firms opened in the world (`firm_from_day`, a world value: the day of the migration for worlds that existed, 0 for new ones): every place taken, the price rises `firm_price_step` (G, 10%); a third of the places or fewer taken, it falls as much; never below `firm_price_min_mult` or above `firm_price_max_mult` (G, 0.5 and 2) of the rate card. Claude's reading of the design's "empty seats": "a third or fewer taken", since "any seat empty" would push every firm to the floor.
+
+**The world's rule** (world option `consultant`, now about firms): Off (no consultants), Free (firms charge nothing), Standard (the rate card), Premium (half as much again): world value `firm_price_mult` 0, 1 or 1.5.
+
+**Without a hire** a player cannot ask for a report (`consultant_needs_hire`, G, 1; 0 brings back the one-off report of 0030 to 0032 for a fee). A game admin may still ask without a hire, for that fee, to test; the band picker of 0079 stays for admins.
+
+**Independent.** Hiring it opens a door (a pass of 0075, `consultant_passes.hire_id`) for the hire's term; the key is shown once (`game.hire_pass`); `hire_new_key` makes a new one and stops the old; `game.door_pass` closes the door when the hire ends. It is the door of 25.4's stage 5, now with its price in game money and its opposite (the player's own AI pays the tokens; the firm writes nothing).
+
+**For admins.** The card "Consultant firms" (`screens/admin/Firms.tsx`, `public.admin_firms`): each firm's places taken, its price move this quarter, fees taken, reports written and their AI cost in dollars, the AI budget used, and every hire.
+
+**Measured.** `checks_63` (22 checks) and the app test: the admin hires Banyan Group for Operations for 3 months, asks a report under the hire (Claude is told it covers Operations only and offered the four Operations actions; nothing more is paid; 5 of 6 reports left), opens an Independent door (the key answers at the door) and closes it (the key is refused).
+
+**Known.** The computer-run airlines do not hire yet. Success fees and Run selling (25.5) need a settlement at the end of a hire or a week: a later merge. A firm's books are only its fees; its knowledge bank is step 4, the exam step 5.
