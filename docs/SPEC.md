@@ -2153,7 +2153,7 @@ The owner, 14 Dec (18:47 IST), on a connection having no booking curve: "Add it.
 
 The rule that must hold, type by type: `look + extra = ns + cx + out + none + away`. The count is made inside the engine's booking step (`game.rm_book`, seven times a week; `game.rm_sell` for the connections) from that step's demand, apart from the routes' own rows, so the two can be checked against each other. `game.rm_levels` writes the rows as the last step of a week of selling.
 
-**What the count found: travellers counted on top.** [Measured.] A connection sells its whole week on the week's first day. Inside the last 16 weeks before a flight (`rm_near_weeks`) the nonstops sell day by day, a seventh of the week's travellers each day, and on the six later days the travellers who took the connection are not taken off: they are still among those the nonstops sell to. So on a city pair that has both a nonstop and a connection, six sevenths of the travellers who chose the connection inside 16 weeks are counted twice. In the 200-day practice season that is 136,521 travellers: 0.67 in every 100 who looked in the whole world, 1.21 in every 100 on the 25 city pairs that have both. It is the nonstops on those pairs that gain (at most 1.8% more travellers than they should carry, less whatever part would have booked nothing). Not changed: it is a rule of the engine, and changing it is the owner's word.
+**What the count found: travellers counted on top.** [Measured.] A connection sells its whole week on the week's first day. Inside the last 16 weeks before a flight (`rm_near_weeks`) the nonstops sell day by day, a seventh of the week's travellers each day, and on the six later days the travellers who took the connection are not taken off: they are still among those the nonstops sell to. So on a city pair that has both a nonstop and a connection, six sevenths of the travellers who chose the connection inside 16 weeks are counted twice. In the 200-day practice season that is 136,521 travellers: 0.67 in every 100 who looked in the whole world, 1.21 in every 100 on the 25 city pairs that have both. It is the nonstops on those pairs that gain (at most 1.8% more travellers than they should carry, less whatever part would have booked nothing). Not changed here: it is a rule of the engine, and changing it is the owner's word. He gave it on 15 Dec ("correct it"): migration 0077, section 14.66.
 
 **Do the books add up?** `public.admin_books(world, week of selling)` (game admins, read only; the Admin screen's card of that name, `screens/admin/Books.tsx`) takes one week of selling, the latest unless another is asked for, and compares: (1) travellers booked on a nonstop, routes against city pairs; (2) connecting travellers, journeys counted twice (two flights each) against routes; (3) connecting travellers, journeys against city pairs; (4) ticket money, routes against city pairs; (5) the city pairs against the world's total; (6) everyone who looked, with those counted on top, against the five ends. A line adds up when its two sides differ by less than five in ten thousand. The card shows each line with both figures, and the travellers counted on top.
 
@@ -2166,6 +2166,64 @@ The rule that must hold, type by type: `look + extra = ns + cx + out + none + aw
 **Claude's choices inside the owner's words.** (1) Only city pairs with something on sale get rows. (2) A connection has a row for a week only when it was open and somebody chose it; a week without a row means it was closed or nobody looked. (3) The city pairs' and the world's rows are for admins only, like the data bank; an airline reads its own connections' rows. (4) Thirteen weeks in the database after flying, then files: a game value. (5) The money in the connection's rows is what each route takes (with the currency effect of where an international route sells), so it adds up with the routes' rows; `connection_weeks` of 0072 keeps it without that effect. (6) A worked example, Kochi to Guwahati in `checks_60` over eight weeks of selling: 3,609 travellers looked and 529 were counted on top, 4,138 in all; 1,875 booked the nonstop, 696 the connection through Hyderabad, 1,536 booked nothing and 31 found no seat: 4,138.
 
 **Known.** Rows start with the first week of selling after the migration is live; nothing is filled in for earlier weeks. The files cannot be read back from the app or from a Claude session yet (the same is true of the routes' files): a reader is not built. The free plan's file store is 1 GB. The consultant reads none of this (admins' data, as the data bank). `checks_60` (invite `test6076`); `season.mjs --sales-levels`.
+
+### 14.66 Connections sell day by day inside 16 weeks, like the nonstops (15 Dec 2026; migration 0077)
+
+The owner, 15 Dec (00:12 IST), on the travellers counted twice that the books of 14.65 found: "correct it. And many more to come". He also asked how days come into a game built on weeks. The answer, for the record: what a player decides and what is kept is by the week; inside the last 16 weeks before a flight (`rm_near_weeks`) the engine works a week of selling out in seven daily steps, so that fares move day by day near departure (his ask of 2 Dec: pricing "truly dynamic, not one price for a whole week"; migration 0052). Only the week's totals are kept.
+
+**The rule that changes.** One rule; the fingerprint is new and recorded.
+
+- Before: a connection sold its whole week's travellers on the week's first day, at the day's conditions. On the six later days it was taken out of the travellers' choice, so the nonstops of the same city pair sold to a pool that still held the travellers the connection had already carried.
+- Now: a connection sells as its two flights do. While the flight week is 16 weeks or more out, the whole week at once (as before). Inside 16 weeks, a seventh of the week's travellers a day: it stays in the travellers' choice all week, and each day it takes seats from what its two flights have left that day. Its fare, its cut (14.61) and whether it is open are still worked out once, on the week's first day.
+- A city pair joined by connection only sells the same way.
+- Less than a million-millionth of a traveller is none, and less than a millionth of a seat is no room (see "Found on the way").
+
+So nobody is counted twice: `look = ns + cx + out + none + away`, type by type, and `market_week_history.extra` is 0 from now on (the column stays; the books' sixth line still adds it).
+
+**Built.** `game.rm_connect` (the step's share `dw / 7` of the week's travellers; the connecting seats sold counted into `s_cx` as it goes, so the next day's room is what is left; the two slivers). `game.rm_sell`: the connections stay in `_m2.cb_` all week; `game.rm_connect` runs on each of the seven days; a city pair by connection only stays in `_m2` inside `rm_near_weeks`; far connections are zeroed after day one. `public.connection_quote`: the same in its copy of the step (PATCH BOTH), on every slice. The records of 0072 and 0076 move out of `game.rm_sell`: `game.rm_connect_note` keeps each connection's running count for the week on `pg_temp._cn2` (`ask_*`, `got_*`) and `game.rm_connect_write` writes `connection_weeks`, `connection_week_history` and the city pairs' count once, at the week's end.
+
+**Found on the way.** [Measured.] The first practice season with the fix stopped part-way: a number too small for a stored figure. Several connections share the room left on a flight; where a connection with almost no travellers got its share of almost no room, the product fell below what a `real` column can hold, and the database refused it. The insert it stopped in is 0072's, which is not fenced: live, that would have stopped the world. It had been possible since 12 Dec (a week's first day only, and never seen in a season); selling on seven days with shrinking room made it happen. The two slivers above close it at the source.
+
+**Measured** (the 200-day practice season, the same seed, against 0076; one season each, so only ticket money, travellers and seats filled are compared):
+
+| | before (0076) | after (0077) |
+|---|---|---|
+| Travellers counted on top | 136,521 | 0 |
+| Booked a nonstop, whole world | 10,890,628 | 10,780,325 (1.0% fewer) |
+| Booked a connection, whole world | 354,405 | 385,291 (8.7% more) |
+| On the 25 city pairs with both: nonstop | 7,580,612 | 7,403,217 (2.3% fewer) |
+| On the 25 city pairs with both: connection | 187,834 | 219,972 (17% more) |
+| Players' ticket money, Rs crore | 2,739 | 2,703 (1.3% less) |
+| Computer-run airlines' ticket money, Rs crore | 4,612 | 4,516 (2.1% less) |
+| Seats filled: players, computer-run | 83%, 81% | 83%, 80% |
+
+The nonstops lose the travellers they were sold twice (2.3% on the pairs that have both; 14.65 had put the gain at "at most 1.8%", an estimate that left out how fares answer). The connections gain: they now sell at each day's conditions, and near departure the nonstops' fares rise while the connection's fare stays the week's. The worked example of 14.65, Kochi to Guwahati over eight weeks of selling in `checks_60`: 3,609 travellers looked; before, 1,875 booked the nonstop, 696 the connection, 1,536 nothing and 31 found no seat, 4,138 in all (529 on top); now 1,935 the nonstop, 470 the connection and 1,204 nothing: 3,609.
+
+**The server's time.** Timed on a real Postgres 16 with a world of the live size (46 routes), three runs each of the same selling day: 8.2 seconds with the fix against 7.3 without, about a tenth more (six more days on which the connections sell). The 200-day practice season shows nothing (1,199 seconds against 1,197 to 1,300 before). A first build that wrote the records after each of the seven days took half as long again and left the connection rows twice as heavy; that is why the week's count is kept in memory and written once.
+
+`checks_60` (nobody counted on top; the books add up with `extra` 0), `checks_55` to `57` unchanged and passing.
+
+### 14.67 One fare a week, measured (15 Dec 2026; nothing built, the owner to decide)
+
+The owner, 15 Dec (12:24 IST), on the seven daily steps inside the last 16 weeks: "let's discuss that again and decide if we need one average fare for the whole week. This will actually lead to the whole game running consistently with lowest business grain of week." On 2 Dec he had asked for pricing "truly dynamic (not one price for a whole week)", with "only a slice of seats [selling] at each fare before it steps up".
+
+**What the days are today.** A flight week is one product (every departure of that week). In the last 16 weeks before it flies (`rm_near_weeks`), a week of selling is worked out in seven rounds: each round sets the fare again from the seats left and sells a seventh of the week's travellers. They are rounds of re-pricing, not days before any one flight. Only the week's totals and the fares of its last round are kept, so ticket money cannot be worked out again from a kept fare times kept travellers. Hanging on the rounds: Saver closing 21, 14, 7 or 3 days out, the fare test's up-one-day, down-the-next, rivals' fares seen as they stood when the week began, the slices of the quotes, and 0077's connections.
+
+**Measured** [one practice season each, 200 days, the same seed; `rm_near_weeks` set to 0 on the rules of 0076, so that every week sells in one round; compared with the daily rounds before and after 0077]:
+
+| | Daily rounds (0076) | Daily rounds (0077) | One round a week |
+|---|---|---|---|
+| Players' ticket money, Rs crore | 2,739 | 2,703 | 2,634 (3.8% and 2.6% less) |
+| Computer-run airlines' ticket money | 4,612 | 4,516 | 4,568 (about level) |
+| Seats filled: players, computer-run | 83%, 81% | 83%, 80% | 81%, 84% |
+| Travellers who found no seat anywhere | 32,592 | 36,625 | 86,956 (about 2.5 times) |
+| Connecting travellers | 354,405 | 385,291 | 303,285 |
+| Travellers counted twice | 136,521 | 0 | 0 |
+| Time to day 200 | 1,300 s | 1,199 s | 663 s (about half) |
+
+Operating results are not compared (they drift by hundreds of crores between such runs). What the figures say: with one round a week the double count is gone by itself (0077's rule would not be needed, its guard against a number too small to store would), the server's work for a week halves, and players take about 3% less ticket money while two and a half times as many travellers find no seat. Likely, not checked week by week: a flight that fills inside a week sells the whole week at the fare of its first morning. Not a clean build of weekly selling: with the value at 0 the fare test moves no fare (and still teaches), Saver's closing days fall on whole weeks, and the rule on rivals' fares changes.
+
+**Claude's view, put to the owner.** The week as the one grain is worth having: one rule for deciding, working out, keeping and checking; ticket money that is the kept fare times the kept travellers; half the server's time. Its cost is the flight that sells out cheaply inside a week. A weekly rule can answer that without days, and it is the second half of his words of 2 Dec: each week autopilot sets the fare and how many seats may go at it that week; travellers beyond that are offered the dearer fare. Not built, not measured.
 
 ## 15. Screens
 
@@ -2597,7 +2655,7 @@ The owner, 11 Dec (10:31 IST): "Let's take rm and cco to closure please. I won't
 | 5 | Rule B, the answer to a rival, measured in a practice season (measured 14 Dec: 14.64; ticket money fell, the cause is not understood; on hold for the owner's discussion of the RM levers) | Section 21's last open rule | He sees the figures and says build or drop |
 | 6 | Every route on one page (ASK, RASK, load, health, RASK still to gain), sorted and filtered; several ticked take one forecast with one quote | Stage 4 | His merge |
 | 7 | Real seasons for India's home markets from the DGCA's monthly city-pair counts (reachable from a Claude session: a public copy of its monthly reports on GitHub), each market's own year in place of one for the country | His "most important" of 10 Dec; needed before 8, or a seasonal schedule has nothing to answer | His merge |
-| 8 | Markets that move: each around a direction of its own; what autopilot knows ages, it tries fares again, and health falls when a market turns | Principle 12 | His merge |
+| 8 | Markets that move: each around a direction of its own; what autopilot knows ages, it tries fares again, and health falls when a market turns. Claude's strategy, on his ask of 15 Dec and not agreed: `docs/MOVING-MARKETS.md` | Principle 12 | His word on the strategy, then his merge |
 | 9 | Summer and winter schedules, decided ahead, with the game's suggestion and with what a change brings and costs shown before it is confirmed (in place of capacity by flight week, stage 5) | His ruling of 11 Dec; stage 5 | His merge |
 | 10 | The CCO's desk: seats against the season with hints and no "best move", routes by health and the routes page in one place; the market's portrait (five traits, travellers by week) on the route page | His CCO of 11 Dec; section 22's pictures | His merge |
 

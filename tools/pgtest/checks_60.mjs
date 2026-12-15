@@ -101,19 +101,17 @@ export async function checks60(t) {
     select count(*)::int as rows, count(j.a)::int as with_cx,
            max(abs(m.cx_b - coalesce(j.kb, 0))) as db, max(abs(m.cx_l - coalesce(j.kl, 0))) as dl, max(abs(m.cx_u - coalesce(j.ku, 0))) as du,
            max(abs(m.rev_cx - coalesce(j.rev, 0)) / greatest(1, m.rev_cx)) as drev,
-           -- counted on top: six sevenths of those who chose a connection, only where a nonstop sells day by day
-           max(abs(m.extra_b - case when m.routes > 0 and m.week - m.sell_week < 16 then 6.0 / 7 * coalesce(j.ab, 0) else 0 end)) as dxb,
-           max(abs(m.extra_l - case when m.routes > 0 and m.week - m.sell_week < 16 then 6.0 / 7 * coalesce(j.al_, 0) else 0 end)) as dxl,
-           max(abs(m.extra_u - case when m.routes > 0 and m.week - m.sell_week < 16 then 6.0 / 7 * coalesce(j.au, 0) else 0 end)) as dxu,
-           sum(m.extra_b + m.extra_l + m.extra_u) as extra, sum(case when m.routes = 0 or m.week - m.sell_week >= 16 then m.extra_b + m.extra_l + m.extra_u else 0 end) as extra_far,
+           -- 0077: nobody is counted on top any more (before it: six sevenths of those who chose a connection where a nonstop sells day by day)
+           max(abs(m.extra_b) + abs(m.extra_l) + abs(m.extra_u)) as dx, sum(m.extra_b + m.extra_l + m.extra_u) as extra,
+           sum(case when m.routes > 0 and m.week - m.sell_week < 16 then coalesce(j.ab, 0) + coalesce(j.al_, 0) + coalesce(j.au, 0) else 0 end) as near_ask,
            bool_and(j.fare is null or (j.fare <= j.pfare and j.fare >= 0.49 * j.pfare)) as fares
       from public.market_week_history m
       left join j on j.a = m.a and j.b = m.b and j.week = m.week and j.sell_week = m.sell_week
      where m.world_id = $1`, [W]))[0];
   ok('a city pair\'s connecting travellers and their money are its journeys\' rows added up; a connection\'s fare sits under the pair\'s own',
     jm.with_cx > 100 && n(jm.db) < 1e-3 && n(jm.dl) < 1e-3 && n(jm.du) < 1e-3 && n(jm.drev) < 1e-4 && jm.fares === true, JSON.stringify(jm));
-  ok('travellers counted on top are six sevenths of those who chose a connection where a nonstop sells day by day, and none elsewhere',
-    n(jm.dxb) < 1e-3 && n(jm.dxl) < 1e-3 && n(jm.dxu) < 1e-3 && n(jm.extra) > 1 && n(jm.extra_far) === 0, `${n(jm.extra).toFixed(1)} on top; ${jm.extra_far} outside the near weeks`);
+  ok('nobody is counted on top (0077): a connection beside a nonstop inside 16 weeks sells a seventh a day, and its travellers are taken off the nonstops\' days',
+    n(jm.dx) === 0 && n(jm.extra) === 0 && n(jm.near_ask) > 20, `${n(jm.near_ask).toFixed(1)} chose a connection beside a nonstop inside 16 weeks; ${jm.extra} on top`);
   const run = (await q(`
     select count(*)::int as rows, max(abs(t.bk - (cw.bk_b + cw.bk_l + cw.bk_u)) / greatest(1, t.bk)) as d, sum(t.bk) as bk, sum(t.ask) as ask, max(t.sells) as sells
       from (select c.airline_id, c.a, c.b, c.hub, c.week, sum(c.bk_b + c.bk_l + c.bk_u)::float8 as bk, sum(c.ask_b + c.ask_l + c.ask_u)::float8 as ask, count(*)::int as sells
@@ -144,8 +142,8 @@ export async function checks60(t) {
   const far = await by('DXB', 'SIN'), mix = await by('COK', 'GAU'), full = await by('GAU', 'HYD');
   ok('Dubai to Singapore, joined only through Hyderabad: no nonstop and nothing counted on top; some connect, some take an airline outside the world, the rest book nothing',
     far.routes === 0 && n(far.ns) === 0 && n(far.extra) === 0 && n(far.cx) > 0 && n(far.out_) > 0 && n(far.none_) > 0 && far.fare === null, JSON.stringify(far));
-  ok('Kochi to Guwahati, a nonstop and a connection: both sell, and the connection\'s travellers inside 16 weeks are counted on top',
-    mix.routes === 1 && n(mix.ns) > 0 && n(mix.cx) > 0 && n(mix.extra) > 0 && n(mix.out_) === 0 && mix.fare > 0, JSON.stringify(mix));
+  ok('Kochi to Guwahati, a nonstop and a connection: both sell, and nobody is counted on top',
+    mix.routes === 1 && n(mix.ns) > 0 && n(mix.cx) > 0 && n(mix.extra) === 0 && n(mix.out_) === 0 && mix.fare > 0, JSON.stringify(mix));
   ok('Guwahati to Hyderabad, five flights a week beside a weekly one: two routes on the pair', full.routes === 2 && n(full.ns) > 0, JSON.stringify(full));
 
   // ---------- city pairs against the world ----------
@@ -168,7 +166,7 @@ export async function checks60(t) {
   await as(ADMIN);
   const bk = await one(`select public.admin_books($1)`, [W]);
   ok('the Admin screen\'s check: the latest week of selling, six lines, every one adds up', bk.sell_week === now && bk.lines.length === 6 && bk.lines.every((l) => l.ok === true)
-    && bk.pairs === 10 && bk.looked > 0 && bk.booked > 0 && bk.counted_twice > 0 && bk.lines.every((l) => l.say.length > 10 && l.left > 0),
+    && bk.pairs === 10 && bk.looked > 0 && bk.booked > 0 && bk.counted_twice === 0 && bk.lines.every((l) => l.say.length > 10 && l.left > 0),
     bk.lines.map((l) => `${l.key} ${l.left}/${l.right}`).join(' | '));
   const bk2 = await one(`select public.admin_books($1, $2)`, [W, now - 3]);
   ok('any earlier week of selling can be asked for; a week with no rows gives no lines', bk2.sell_week === now - 3 && bk2.lines.every((l) => l.ok)
