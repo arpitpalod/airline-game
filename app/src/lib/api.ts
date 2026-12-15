@@ -74,7 +74,17 @@ export async function checkInvite(invite: string) {
 
 // The Claude consultant (spec 14.25): the consultant edge function charges the fee and starts the report, then answers
 // at once; the report is written in the background and read from consultant_reports.
-export async function askConsultant(airline: string): Promise<string> {
+// band (0079): which models write it; game admins only, to compare them (the database refuses anyone else).
+export async function askConsultant(airline: string, band?: string): Promise<string> {
+  const body = await consultantFn({ airline_id: airline, ...(band ? { band } : {}) }, airline);
+  return body.report_id as string;
+}
+
+// The budget band, built from OpenRouter's model and benchmark lists by the game's rule (0079; game admins).
+export interface BandBuilt { built: boolean; why?: string; candidates?: number; models_listed?: number; band?: { model: string; free: boolean; score: number }[] }
+export const buildBudgetBand = () => consultantFn({ action: 'build_band' }, null) as unknown as Promise<BandBuilt>;
+
+async function consultantFn(payload: Record<string, unknown>, airline: string | null): Promise<Record<string, unknown>> {
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error('Your sign-in has expired. Sign in again.');
   let res: Response;
@@ -82,7 +92,7 @@ export async function askConsultant(airline: string): Promise<string> {
     res = await fetch(`${SUPABASE_URL}/functions/v1/consultant`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', apikey: SUPABASE_KEY, authorization: `Bearer ${data.session.access_token}` },
-      body: JSON.stringify({ airline_id: airline }),
+      body: JSON.stringify(payload),
     });
   } catch (e) {
     logEvent('failed', 'consultant', { p_airline: airline }, String((e as Error).message));
@@ -91,8 +101,8 @@ export async function askConsultant(airline: string): Promise<string> {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const m = body.error || body.message || body.msg || 'The consultant could not start';
-    logEvent(res.status === 400 ? 'refused' : 'failed', 'consultant', { p_airline: airline }, m, { status: res.status });
+    logEvent(res.status === 400 || res.status === 403 ? 'refused' : 'failed', 'consultant', { p_airline: airline, action: payload.action ?? null }, m, { status: res.status });
     throw new Error(cleanError(m));
   }
-  return body.report_id as string;
+  return body;
 }

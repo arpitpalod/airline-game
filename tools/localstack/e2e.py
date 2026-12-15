@@ -663,7 +663,7 @@ with sync_playwright() as p:
     assert [r['name'] for r in tq['results']] == ['connection_quote', 'price_quote', 'connection_quote'], tq['results']
     assert '"error"' not in tq['results'][0]['content'] and '"error"' not in tq['results'][1]['content'], tq['results']
     assert "not one of this airline's routes" in tq['results'][2]['content'], tq['results'][2]
-    assert tr['fn_version'] == 6 and tr['end']['ok'] and tr['opening'].startswith("Write this week's report"), tr.get('end')
+    assert tr['fn_version'] == 7 and tr['band'] == 'mid' and tr['end']['ok'] and tr['opening'].startswith("Write this week's report"), tr.get('end')
     assert [b['type'] for b in t1['content']] == ['text', 'tool_use', 'tool_use', 'tool_use'] and t1['stop_reason'] == 'tool_use'
     assert [r['name'] for r in t1['results']] == ['overview', 'routes', 'fleet'] and all(r['content'] and r['chars'] > 0 for r in t1['results'])
     assert t1['attempts'][0]['status'] == 200 and t1['usage']['cache_creation_input_tokens'] == 2600
@@ -734,6 +734,49 @@ with sync_playwright() as p:
     toast_ok(page, 'Door closed')
     expect(door.locator('[data-pass]')).to_have_count(0)
     assert mcp('tools/list')[0] == 401, 'an ended door still answered'
+
+    print('bands of models (migration 0079): the admin builds the budget band from OpenRouter (a stub); a report falls back past a busy free model')
+    go(page, '/admin')
+    mo = page.locator('[data-admin="models"]'); mo.wait_for()
+    expect(mo.locator('[data-band="mid"]')).to_contain_text('In use')
+    expect(mo.locator('[data-band="budget"]')).to_contain_text('No models yet')
+    mo.get_by_role('button', name='Build from OpenRouter').click()
+    toast_ok(page, 'Budget band: 5 models from 6 that qualify')
+    expect(mo.locator('[data-band="budget"] [data-band-model]')).to_have_count(5)
+    assert sql("select string_agg(model, ',' order by rank) from ai_models where band = 'budget'") == 'stub/busy:free,stub/fine:free,stub/third:free,stub/fourth:free,stub/paid'
+    gets = [json.loads(l) for l in open('/tmp/claude_stub.log')]
+    assert sorted(r['get'].split('?')[0] for r in gets if r.get('get')) == ['/api/v1/benchmarks', '/api/v1/models'] and all(r['headers']['key'] for r in gets if r.get('get'))
+    mo.scroll_into_view_if_needed(); shot(page, 'p51-models')
+    go(page, '/'); page.get_by_role('button', name='Menu').click()
+    page.locator('.sheet .item', has_text='Consultant').click()
+    page.get_by_role('button', name='Ask Claude').click()
+    pick = page.locator('[data-band-pick]'); pick.wait_for()
+    pick.get_by_role('tab', name='Budget').click()
+    expect(pick).to_contain_text('Stub: Busy (free), then Stub: Fine (free)')
+    shot(page, 'p52-band-pick')
+    page.locator('.sheet').get_by_role('button', name='Pay').click()
+    toast_ok(page, 'Claude is reading your books')
+    page.get_by_text('Budget stub report by stub/fine:free').wait_for(timeout=30000)
+    assert sql("select band || ' ' || model || ' ' || status || ' ' || quotes from consultant_reports order by created_at desc limit 1") == 'budget openrouter:stub/fine:free done 0'
+    orq = [r for r in (json.loads(l) for l in open('/tmp/claude_stub.log')) if r.get('api') == 'openrouter' and 'body' in r]
+    assert [r['body']['model'] for r in orq] == ['stub/busy:free', 'stub/fine:free', 'stub/fine:free'], [r['body']['model'] for r in orq]
+    assert all(r['headers']['key'] for r in orq) and orq[0]['body']['messages'][0]['role'] == 'system' and orq[0]['body']['tool_choice'] == 'auto'
+    names = [x['function']['name'] for x in orq[1]['body']['tools']]   # the budget band has no quote that sells forward
+    assert 'rm_preview' not in names and 'connection_quote' not in names and 'price_quote' in names and names[0] == 'brief' and names[-1] == 'submit_report', names
+    assert [m['role'] for m in orq[2]['body']['messages']] == ['system', 'user', 'assistant', 'tool', 'tool'], [m['role'] for m in orq[2]['body']['messages']]
+    assert [c['function']['name'] for c in orq[2]['body']['messages'][2]['tool_calls']] == ['brief', 'routes']
+    tr = json.loads(sql("select t.trace::text from consultant_traces t join consultant_reports r on r.id = t.report_id where r.band = 'budget'"))
+    assert tr['fn_version'] == 7 and tr['models'][0] == 'openrouter:stub/busy:free' and tr['turns'][0]['model'] == 'openrouter:stub/fine:free', tr.get('models')
+    assert 'openrouter:stub/busy:free failed (OpenRouter answered 429' in tr['turns'][0]['attempts'][1]['fallback'], tr['turns'][0]['attempts']
+    assert tr['turns'][1]['usage'] == {'input_tokens': 3900, 'cache_creation_input_tokens': 0, 'cache_read_input_tokens': 0, 'output_tokens': 250}
+    assert sql("select fails || ' ' || (last_fail like '%429%') from ai_models where id = 'openrouter:stub/busy:free'") == '1 true'
+    assert sql("select (fails = 0 and last_ok_at is not null)::text from ai_models where id = 'openrouter:stub/fine:free'") == 'true'
+    go(page, '/admin'); page.reload(); page.wait_for_load_state('networkidle')   # the bill and the bands are kept a minute
+    bill = page.locator('[data-admin="ai-bill"]'); bill.wait_for()
+    expect(bill.locator('[data-bill-report]')).to_have_count(2)
+    expect(bill.locator('[data-bill-provider="openrouter"]')).to_contain_text('$0.0000')
+    expect(page.locator('[data-admin="models"] [data-band-model="openrouter:stub/busy:free"]')).to_contain_text('failed')
+    bill.scroll_into_view_if_needed(); shot(page, 'p53-ai-bill-bands')
 
     print('the logs (migration 0051): the player\'s decisions, join attempts, a crash the app reports')
     uid = sql(f"select id from auth.users where email = '{EMAIL}'")

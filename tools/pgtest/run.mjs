@@ -65,6 +65,7 @@ import { checks58 } from './checks_58.mjs';
 import { checks59 } from './checks_59.mjs';
 import { checks60 } from './checks_60.mjs';
 import { checks61 } from './checks_61.mjs';
+import { checks62 } from './checks_62.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
@@ -264,5 +265,6 @@ await checks58(t);   // 0074, the consultant's list
 await checks59(t);   // 0075, the consultant's door and passes
 await checks60(t);   // 0076, week-by-week sales for connections, city pairs and the world
 await checks61(t);   // 0078, the consultant's brief and the AI bill
+await checks62(t);   // 0079, bands of models for the consultant
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
