@@ -2203,6 +2203,28 @@ The nonstops lose the travellers they were sold twice (2.3% on the pairs that ha
 
 `checks_60` (nobody counted on top; the books add up with `extra` 0), `checks_55` to `57` unchanged and passing.
 
+### 14.67 One fare a week, measured (15 Dec 2026; nothing built, the owner to decide)
+
+The owner, 15 Dec (12:24 IST), on the seven daily steps inside the last 16 weeks: "let's discuss that again and decide if we need one average fare for the whole week. This will actually lead to the whole game running consistently with lowest business grain of week." On 2 Dec he had asked for pricing "truly dynamic (not one price for a whole week)", with "only a slice of seats [selling] at each fare before it steps up".
+
+**What the days are today.** A flight week is one product (every departure of that week). In the last 16 weeks before it flies (`rm_near_weeks`), a week of selling is worked out in seven rounds: each round sets the fare again from the seats left and sells a seventh of the week's travellers. They are rounds of re-pricing, not days before any one flight. Only the week's totals and the fares of its last round are kept, so ticket money cannot be worked out again from a kept fare times kept travellers. Hanging on the rounds: Saver closing 21, 14, 7 or 3 days out, the fare test's up-one-day, down-the-next, rivals' fares seen as they stood when the week began, the slices of the quotes, and 0077's connections.
+
+**Measured** [one practice season each, 200 days, the same seed; `rm_near_weeks` set to 0 on the rules of 0076, so that every week sells in one round; compared with the daily rounds before and after 0077]:
+
+| | Daily rounds (0076) | Daily rounds (0077) | One round a week |
+|---|---|---|---|
+| Players' ticket money, Rs crore | 2,739 | 2,703 | 2,634 (3.8% and 2.6% less) |
+| Computer-run airlines' ticket money | 4,612 | 4,516 | 4,568 (about level) |
+| Seats filled: players, computer-run | 83%, 81% | 83%, 80% | 81%, 84% |
+| Travellers who found no seat anywhere | 32,592 | 36,625 | 86,956 (about 2.5 times) |
+| Connecting travellers | 354,405 | 385,291 | 303,285 |
+| Travellers counted twice | 136,521 | 0 | 0 |
+| Time to day 200 | 1,300 s | 1,199 s | 663 s (about half) |
+
+Operating results are not compared (they drift by hundreds of crores between such runs). What the figures say: with one round a week the double count is gone by itself (0077's rule would not be needed, its guard against a number too small to store would), the server's work for a week halves, and players take about 3% less ticket money while two and a half times as many travellers find no seat. Likely, not checked week by week: a flight that fills inside a week sells the whole week at the fare of its first morning. Not a clean build of weekly selling: with the value at 0 the fare test moves no fare (and still teaches), Saver's closing days fall on whole weeks, and the rule on rivals' fares changes.
+
+**Claude's view, put to the owner.** The week as the one grain is worth having: one rule for deciding, working out, keeping and checking; ticket money that is the kept fare times the kept travellers; half the server's time. Its cost is the flight that sells out cheaply inside a week. A weekly rule can answer that without days, and it is the second half of his words of 2 Dec: each week autopilot sets the fare and how many seats may go at it that week; travellers beyond that are offered the dearer fare. Not built, not measured.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.
@@ -2633,7 +2655,7 @@ The owner, 11 Dec (10:31 IST): "Let's take rm and cco to closure please. I won't
 | 5 | Rule B, the answer to a rival, measured in a practice season (measured 14 Dec: 14.64; ticket money fell, the cause is not understood; on hold for the owner's discussion of the RM levers) | Section 21's last open rule | He sees the figures and says build or drop |
 | 6 | Every route on one page (ASK, RASK, load, health, RASK still to gain), sorted and filtered; several ticked take one forecast with one quote | Stage 4 | His merge |
 | 7 | Real seasons for India's home markets from the DGCA's monthly city-pair counts (reachable from a Claude session: a public copy of its monthly reports on GitHub), each market's own year in place of one for the country | His "most important" of 10 Dec; needed before 8, or a seasonal schedule has nothing to answer | His merge |
-| 8 | Markets that move: each around a direction of its own; what autopilot knows ages, it tries fares again, and health falls when a market turns | Principle 12 | His merge |
+| 8 | Markets that move: each around a direction of its own; what autopilot knows ages, it tries fares again, and health falls when a market turns. Claude's strategy, on his ask of 15 Dec and not agreed: `docs/MOVING-MARKETS.md` | Principle 12 | His word on the strategy, then his merge |
 | 9 | Summer and winter schedules, decided ahead, with the game's suggestion and with what a change brings and costs shown before it is confirmed (in place of capacity by flight week, stage 5) | His ruling of 11 Dec; stage 5 | His merge |
 | 10 | The CCO's desk: seats against the season with hints and no "best move", routes by health and the routes page in one place; the market's portrait (five traits, travellers by week) on the route page | His CCO of 11 Dec; section 22's pictures | His merge |
 
