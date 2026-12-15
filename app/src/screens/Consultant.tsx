@@ -7,7 +7,8 @@ import { askConsultant, call, rows, supabase } from '../lib/api';
 import { useFleet, useGame, useInvalidate, useRoutes } from '../lib/data';
 import { inr, pct, weekOf } from '../lib/format';
 import { useAction, useToast } from '../components/toast';
-import { Badge, Button, Empty, Loading, PageHeader, Sheet } from '../components/ui';
+import { Badge, Button, Empty, Loading, PageHeader, Seg, Sheet } from '../components/ui';
+import { useBands } from './admin/Models';
 
 export interface ConsultantStatus {
   fee_inr: number; can_ask: boolean; reason: string | null; asked_today: number; per_day: number; this_quarter: number; admin: boolean; busy: boolean;
@@ -21,7 +22,7 @@ interface PlayerAction { fn: string; title: string; say: string | null; fields: 
 const usePlayerActions = () =>
   useQuery({ queryKey: ['action-list'], queryFn: () => call<PlayerAction[]>('action_list', { p_consultant: true }), staleTime: Infinity });
 export interface ConsultantReport {
-  id: string; game_day: number; created_at: string; status: 'working' | 'done' | 'failed'; fee_inr: number; model: string | null;
+  id: string; game_day: number; created_at: string; status: 'working' | 'done' | 'failed'; fee_inr: number; model: string | null; band?: string | null;
   tokens_in: number; tokens_cached: number; tokens_out: number; cost_usd: number; error: string | null;
   report: { summary: string; problems: { title: string; evidence: string; tag: Tag }[]; actions: ConsultantAction[];
             missing: string | null; turns?: number; seconds?: number; dropped?: { title: string; fn: string; reason: string }[] } | null;
@@ -55,14 +56,18 @@ export function Consultant() {
   const toast = useToast();
   const [confirm, setConfirm] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [band, setBand] = useState<string | null>(null);   // 0079: admins pick which models write it
   const s = status.data;
+  const bands = useBands(!!s?.admin);
+  const usable = (bands.data ?? []).filter((b) => b.models.some((m) => m.active));
+  const picked = band ?? usable.find((b) => b.default)?.key ?? null;
   const list = reports.data ?? [];
   const working = list.some((r) => r.status === 'working' && Date.now() - Date.parse(r.created_at) < STUCK_MS);
 
   async function ask() {
     setAsking(true);
     try {
-      await askConsultant(airline.id);
+      await askConsultant(airline.id, s?.admin && picked ? picked : undefined);
       toast('Claude is reading your books. The report takes about a minute.');
       setConfirm(false);
       await invalidate();
@@ -95,6 +100,16 @@ export function Consultant() {
         <Sheet title="Ask Claude for a report" onClose={() => setConfirm(false)}>
           <div className="stack">
             <p>{inr(s.fee_inr)} comes off your cash now. Claude looks only at your own airline and what every airline can see; it never sees the names players gave their airlines.</p>
+            {s.admin && usable.length > 1 && picked && (
+              <div className="stack" style={{ gap: 6 }} data-band-pick>
+                <div className="small muted">Who writes it (admins, to compare)</div>
+                <Seg block value={picked} onChange={setBand} options={usable.map((b) => ({ value: b.key, label: b.name }))} />
+                <div className="tiny muted">
+                  {usable.find((b) => b.key === picked)!.models.filter((m) => m.active).map((m) => m.name).join(', then ')}
+                  {' · '}{usable.find((b) => b.key === picked)!.max_turns} turns, {usable.find((b) => b.key === picked)!.max_quotes} quotes
+                </div>
+              </div>
+            )}
             <Button block busy={asking} onClick={ask}>Pay {inr(s.fee_inr)} and ask</Button>
           </div>
         </Sheet>
@@ -143,7 +158,7 @@ function ReportCard({ r, open, admin }: { r: ConsultantReport; open: boolean; ad
             : rep.actions.map((a, i) => <ActionRow key={i} a={a} reportId={r.id} n={i} />)}
           {rep.missing && <p className="small muted">Missing: {rep.missing}</p>}
           {admin && (rep.dropped ?? []).map((d, i) => <p key={i} className="tiny muted">Left out: {d.title || 'actions'} ({d.fn || 'none'}): {d.reason}</p>)}
-          {admin && <p className="tiny muted">{r.model} · {rep.turns ?? '?'} turns · {rep.seconds ?? '?'} s · {r.tokens_in.toLocaleString()} in, {r.tokens_cached.toLocaleString()} cached, {r.tokens_out.toLocaleString()} out · ${Number(r.cost_usd).toFixed(3)}</p>}
+          {admin && <p className="tiny muted">{r.band ? `${r.band} · ` : ''}{r.model} · {rep.turns ?? '?'} turns · {rep.seconds ?? '?'} s · {r.tokens_in.toLocaleString()} in, {r.tokens_cached.toLocaleString()} cached, {r.tokens_out.toLocaleString()} out · ${Number(r.cost_usd).toFixed(3)}</p>}
         </>
       )}
     </div>
