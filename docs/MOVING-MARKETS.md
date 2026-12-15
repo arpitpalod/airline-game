@@ -1,6 +1,6 @@
 # Markets that move: a strategy
 
-Version 1, 15 Dec 2026. Claude's proposal on the owner's ask ("let's make a strategy for that please"). **Nothing here is agreed or built.** It is item 8 of the closing list (spec section 23), with items 7 and 9 around it.
+Version 1, 15 Dec 2026. Claude's proposal on the owner's ask ("let's make a strategy for that please"). **The direction is agreed** (the owner, 15 Dec, 12:59 IST: "this is good. We can add more elements but it's good for starters. Direction is good."). **Nothing is built**, and the sizes, each step and the four questions of section 12 still need his word. It is item 8 of the closing list (spec section 23), with items 7 and 9 around it.
 
 ## 1. Why
 
