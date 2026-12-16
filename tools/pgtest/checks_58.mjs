@@ -9,9 +9,9 @@ export async function checks58(t) {
   // ---------- the list itself ----------
   const rows = await q(`select name, kind, slow, outside_only, call from public.consultant_lookups where active order by sort`);
   const kinds = (k) => rows.filter((x) => x.kind === k).map((x) => x.name);
-  // 0078 adds a tenth answer, brief, first on the list
-  ok('the list holds the ten answers (nine, and brief since 0078), the five quotes, the context and the prompts',
-    kinds('data').length === 10 && kinds('data')[0] === 'brief' && kinds('quote').join() === 'connection_quote,lever_quote,rm_preview,price_quote,cut_quote'
+  // 0078 adds a tenth answer, brief, first on the list; 0081 an eleventh, casebook, for the game's own consultant only
+  ok('the list holds the ten answers (nine, and brief since 0078; and casebook since 0081), the five quotes, the context and the prompts',
+    kinds('data').length === 11 && kinds('data')[0] === 'brief' && kinds('data').includes('casebook') && kinds('quote').join() === 'connection_quote,lever_quote,rm_preview,price_quote,cut_quote'
     && kinds('context').length === 1 && kinds('prompts').length === 1 && rows.filter((x) => x.slow).length === 3, rows.map((x) => x.name).join(', '));
   ok('and it has no gap', (await q(`select name from game.lookup_gaps()`)).length === 0);
   await db.exec('begin');

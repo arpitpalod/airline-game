@@ -1,7 +1,8 @@
 // Consultant firms (migration 0080, spec 25.8): the hire card on the Consultant screen. Each firm with its price a month
 // (a share of the last 28 days' revenue; the whole airline twice that), how many of its seats in this world are taken,
 // and what it is known for; a hire for 1, 3 or 6 months paid in full at once. Independent opens a door to the airline's
-// books for the player's own AI; its key is shown once. Every figure comes from public.firm_offer.
+// books for the player's own AI; its key is shown once. Each firm's record (0081): its reports, and how many of the moves
+// it advised worked 13 weeks after they were taken. Every figure comes from public.firm_offer.
 import { useQuery } from '@tanstack/react-query';
 import { useState, type CSSProperties } from 'react';
 import { call } from '../lib/api';
@@ -17,12 +18,18 @@ export interface Hire {
 interface Firm {
   key: string; name: string; line: string; strong_in: string[]; reports_month: number; models: string[] | null;
   seats: number | null; taken: number; mult: number; month_area_inr: number; month_whole_inr: number; why_not: string | null;
+  score: Score | null;   // 0081: its record across every world (none for Independent)
 }
 interface Offer {
   on: boolean; admin: boolean; revenue_28d: number; min_revenue_28d: number; big_enough: boolean;
   hire: Hire | null; independent: Hire | null; areas: { key: string; name: string; line: string }[]; firms: Firm[];
 }
 type Door = { key: string; address: string };
+// 0081: a firm's record across every world: its advice judged 13 weeks after the airline took it, against the middle airline
+type Score = { reports: number; cases: number; taken: number; judged: number; worked: number; average_inr: number | null };
+const record = (r: Score) => r.reports === 0 ? 'New: no record yet'
+  : `Record: ${r.reports} report${r.reports > 1 ? 's' : ''} · ${r.judged === 0 ? 'no advice judged yet'
+    : `${r.worked} of ${r.judged} moves worked · average ${Number(r.average_inr) >= 0 ? '+' : '−'}${inr(Math.abs(Number(r.average_inr)))}`}`;
 
 export function useOffer() {
   const { airline, world } = useGame();
@@ -79,6 +86,7 @@ export function FirmsCard() {
               <span className="num small">{inr(f.key === 'independent' ? f.month_whole_inr : f.month_area_inr)} a month</span>
             </div>
             <div className="tiny muted">{f.line}</div>
+            {f.score && <div className="tiny" data-firm-score={f.key}>{record(f.score)}</div>}
             <div style={row}>
               <span className="tiny muted">
                 {f.seats == null ? 'No limit on clients' : full ? 'Full' : `${f.seats - f.taken} of ${f.seats} places free`}
