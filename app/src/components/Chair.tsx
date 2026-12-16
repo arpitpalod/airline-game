@@ -253,6 +253,10 @@ function ChairWeeksCards({ route }: { route: Route }) {
   const soFar: (number | null)[] = Array(52).fill(null), usual: (number | null)[] = Array(52).fill(null);
   for (const p of pic.data ?? []) if (p.n >= 0 && p.n < 52) soFar[p.n] = p.share;
   for (const u of d.usual) if (u.n >= 0 && u.n < 52) usual[u.n] = u.share;
+  // 0082: the average fare paid for these flight weeks so far (ticket money over travellers), and in the latest week of selling
+  const paid = (pic.data ?? []).filter((p) => (p.booked ?? 0) >= 0.5);
+  const paidMoney = paid.reduce((s, p) => s + (p.money ?? 0), 0), paidSeats = paid.reduce((s, p) => s + (p.booked ?? 0), 0);
+  const latest = paid.length > 1 ? paid.reduce((a, b) => (b.n < a.n ? b : a)) : null;
   const up = pctSet > 0;
   const mine = quote && quote.key === key ? quote : null;
   const qd = mine?.data;
@@ -299,6 +303,9 @@ function ChairWeeksCards({ route }: { route: Route }) {
           <CurveChart label={`${name}: seats sold by weeks before departure`} max={1} fmt={(v) => pct(v)}
             series={[{ name: 'So far', v: soFar }, { name: 'Usual', v: usual, dash: '4 3', color: 'var(--muted)' }]} />
           <p className="small" data-chair-pace>{pct(seats > 0 ? sold / seats : 0)} sold{usualSeats != null && seats > 0 ? ` · usually ${pct(usualSeats / seats)} by now` : ''}</p>
+          {paidSeats >= 1 && (
+            <p className="small" data-chair-fare>Average fare {inr(paidMoney / paidSeats)}{latest?.fare != null ? ` · ${inr(latest.fare)} in the latest week` : ''}</p>
+          )}
         </div>
       )}
 

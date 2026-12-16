@@ -1,7 +1,8 @@
 // The Admin screen's "Do the books add up?" card (migration 0076, spec 14.65): the latest week of selling in this
 // world, with the week-by-week rows kept for routes, connections, city pairs and the whole world checked against each
 // other (public.admin_books; game admins only, read only). The rule behind each line: both sides are sums over that
-// one week of selling; a line adds up when they differ by less than five in ten thousand.
+// one week of selling; a line adds up when they differ by less than five in ten thousand. Since 0082 two more lines
+// check the fare-by-fare record: its seats against the routes' bookings, and each fare times its seats against the money.
 import { useQuery } from '@tanstack/react-query';
 import { call } from '../../lib/api';
 import { useGame } from '../../lib/data';
