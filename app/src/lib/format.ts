@@ -52,6 +52,13 @@ export function num(x: number | null | undefined, digits = 0) {
   return new Intl.NumberFormat('en-IN', { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(x);
 }
 
+/** A count of seats or travellers: whole on a screen, whatever the engine keeps behind it (the owner, 16 Dec 2026).
+ *  Under half of one shows as "<1", so that a line never reads as nothing where something was sold. */
+export function whole(x: number | null | undefined) {
+  if (x == null || !isFinite(x)) return '–';
+  return x > 0 && x < 0.5 ? '<1' : num(Math.round(x));
+}
+
 /** Seat-km and passenger-km as airlines report them: 57.3 mn, 1.24 bn. */
 export function big(x: number | null | undefined) {
   if (x == null || !isFinite(x)) return '–';
