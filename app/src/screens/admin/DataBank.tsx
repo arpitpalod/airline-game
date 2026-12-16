@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { call } from '../../lib/api';
 import { useGame } from '../../lib/data';
-import { inr, num, pct, unit, weekLabel } from '../../lib/format';
+import { inr, num, pct, unit, weekLabel, whole } from '../../lib/format';
 import { Badge, Empty, ErrorBox, Field, Kpi, Loading, PageHeader, Stepper } from '../../components/ui';
 
 type ByType = { business: number; leisure: number; budget: number };
@@ -439,8 +439,8 @@ function Airlines({ d }: { d: DataBankRoute }) {
                 <tbody>{hist.slice(0, 4).flatMap((h) => (!h.fares?.length ? [] : [
                   <tr key={`w${h.weeks_out}`} data-fares-week><td colSpan={6} className="tiny muted">{h.weeks_out} {h.weeks_out === 1 ? 'week' : 'weeks'} out</td></tr>,
                   ...h.fares.map((f, i) => (
-                    <tr key={`${h.weeks_out}-${i}`} data-fare-line><td className="r">{f.saver == null ? '–' : num(f.saver)}</td><td className="r">{num(f.saver_seats, 1)}</td>
-                      <td className="r">{num(f.flexi)}</td><td className="r">{num(f.flexi_seats, 1)}</td><td className="r">{num(f.business_seats + f.connecting, 1)}</td><td className="r">{inr(f.money)}</td></tr>)),
+                    <tr key={`${h.weeks_out}-${i}`} data-fare-line><td className="r">{f.saver == null ? '–' : num(f.saver)}</td><td className="r">{whole(f.saver_seats)}</td>
+                      <td className="r">{num(f.flexi)}</td><td className="r">{whole(f.flexi_seats)}</td><td className="r">{whole(f.business_seats + f.connecting)}</td><td className="r">{inr(f.money)}</td></tr>)),
                 ]))}</tbody>
               </table>
               <div className="tiny muted">Which fare sold how many seats · a line for each fare inside a week of selling · Other: business cabin and connecting</div>

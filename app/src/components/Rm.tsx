@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { call } from '../lib/api';
 import { useAirlineRm, useGame, useRoutes, useStrategies } from '../lib/data';
-import { inr, num, pct } from '../lib/format';
+import { inr, num, pct, whole } from '../lib/format';
 import type { Overbook, RmOutcome, RmPreview, StrategyKey } from '../lib/types';
 import { useAction } from './toast';
 import { Button, Seg } from './ui';
@@ -93,7 +93,7 @@ export function PreviewTable({ rows, names }: { rows: RmOutcome[]; names: string
         {line('Average fare', (o) => inr(o.avg_fare), (o) => o.avg_fare ?? 0, 0)}
         {line('Turned away (spill)', (o) => num(o.spill), (o) => o.spill, -1)}
         {line('Flew empty (spoil)', (o) => num(o.spoil), (o) => o.spoil, -1)}
-        {line('Bumped', (o) => num(o.bumped, 1), (o) => o.bumped, -1)}
+        {line('Bumped', (o) => whole(o.bumped), (o) => o.bumped, -1)}
         {line('Takings, both ways', (o) => inr(o.revenue), (o) => o.revenue, 1)}
         {line('Compensation', (o) => inr(o.compensation), (o) => o.compensation, -1)}
         {line('Net', (o) => inr(o.net), (o) => o.net, 1)}

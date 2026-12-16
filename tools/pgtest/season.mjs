@@ -106,6 +106,17 @@ const LIST = +arg('--list', 0);
 const HAS_LIST = await one(`select exists (select 1 from information_schema.columns where table_name = 'airline_rm' and column_name = 'pricing')`);
 const quickWins = (ids) => q(`update public.airline_rm set pricing = 'autopilot', overbook = 'standard', saver_days = 7 where airline_id = any($1::uuid[])`, [ids]);
 if (HAS_LIST && !LIST) await quickWins(players.map((p) => p.id));
+// --saver-days N (a trial, 16 Dec 2026; spec 14.70): every airline's Saver closes N days before the flight (0 = never),
+// the computer-run airlines too. They have no airline_rm row (game.rm_setup gives them 7 days, 14 if full service), so
+// the trial writes one with the engine's own defaults for the rest (standard overbooking, autopilot's fares).
+const SAVER = arg('--saver-days', '');
+const saverAll = async (n) => {
+  await q(`update public.airline_rm n set saver_days = $2 from public.airlines a where a.id = n.airline_id and a.world_id = $1 and n.saver_days <> $2`, [W, n]);
+  await q(`insert into public.airline_rm (airline_id, policy, overbook, saver_days, pricing)
+           select a.id, 'balanced', 'standard', $2, 'autopilot' from public.airlines a where a.world_id = $1 and a.is_ai
+           on conflict (airline_id) do nothing`, [W, n]);
+};
+if (SAVER !== '') await saverAll(+SAVER);
 // 0057: --forecast splits the simulated players' routes in four, by the route's id, so every player and way of selling
 // is in each group: (0) the forecast is never touched; (1) every flight week's forecast is set to the market's
 // expected travellers, cancelling autopilot's error; (2) to the travellers that will really come (the week's swing
@@ -284,6 +295,7 @@ for (let d = 1; d <= DAYS; d++) {
   await q(`select game.run_day($1)`, [W]);
   if (d % 7 === 1) for (const p of players) await act(p, d);
   if (d % 7 === 0 && FC) { await setForecasts(d); await nudgeForecasts(d); }   // before the next week's selling
+  if (SAVER !== '' && (d % 7 === 0 || d === 1)) await saverAll(+SAVER);        // airlines founded since; before the next week's selling
   if (d % 7 === 0 && PTEST) {
     await q(`select public.start_price_test(al.id, x.route_id)
       from public.airlines al cross join lateral game.ptest_routes(al.id) x
@@ -668,6 +680,73 @@ if (process.argv.includes('--sales-levels') && (await q(`select to_regclass('pub
            (select 2 * sum(c.bk_b + c.bk_l + c.bk_u) from public.connection_week_history c join public.airlines al on al.id = c.airline_id where al.world_id = $1) as cx_journeys_twice
       from r left join public.market_week_history m on m.world_id = $1 and m.a = r.a and m.b = r.b and m.week = r.week and m.sell_week = r.sell_week`, [W]))[0];
   console.log('routes against city pairs, and journeys against routes', rt);
+}
+// --saver-trial (16 Dec 2026; spec 14.70): from the season's last day, eight more weeks played twice, each rolled back, with
+// nothing random and no simulated player acting, so the only difference is the rule: Saver closing as it is today (players
+// 7 days before the flight, computer-run airlines 7, or 14 if full service), and Saver never closing for anybody.
+if (process.argv.includes('--saver-trial')) {
+  const nxt = Number(await one(`select (game_day + 6) / 7 + 1 from public.worlds where id = $1`, [W]));
+  const TODAY = `update public.airline_rm n set saver_days = 7 from public.airlines a where a.id = n.airline_id and a.world_id = '${W}' and not a.is_ai;
+    delete from public.airline_rm n using public.airlines a where a.id = n.airline_id and a.world_id = '${W}' and a.is_ai;`;
+  const NEVER = `update public.airline_rm n set saver_days = 0 from public.airlines a where a.id = n.airline_id and a.world_id = '${W}';
+    insert into public.airline_rm (airline_id, policy, overbook, saver_days, pricing)
+      select a.id, 'balanced', 'standard', 0, 'autopilot' from public.airlines a where a.world_id = '${W}' and a.is_ai on conflict (airline_id) do nothing;`;
+  const WEEKS = 8;
+  const arm = async (pre) => {
+    await db.exec('begin');
+    try {
+      await db.exec(`update public.game_params set num = 0 where key in ('demand_noise_sd', 'event_fuel_prob_day', 'event_fx_prob_day',
+        'event_engine_prob_day', 'ground_prob_day', 'event_duty_prob_day', 'event_airport_prob_day', 'event_airspace_prob_day', 'late_delivery_prob');
+        delete from public.world_params where world_id = '${W}' and key like 'event_%';`);
+      await db.exec(pre);
+      await db.exec(`select setseed(0.31)`);
+      for (let i = 0; i < 7 * WEEKS; i++) await q(`select game.run_day($1)`, [W]);
+      // flight weeks flown inside the trial whose last three weeks of selling were all inside it
+      return await q(`
+        select h.route_id, al.is_ai, coalesce(ba.style, 'player') as style, h.week::int as week, x.seats_e::float8 as seats, x.flown_e::float8 as flown,
+               coalesce(x.spill, 0)::float8 as spill, m.ref_fare::float8 as ref,
+               sum(h.rev_e + h.rev_b)::float8 as rev, sum(h.rev_cx)::float8 as rev_cx,
+               sum(h.b_bs + h.b_ls + h.b_us)::float8 as n_s, sum(h.b_bf + h.b_lf + h.b_uf)::float8 as n_f,
+               sum(h.b_bs + h.b_bf)::float8 as n_biz, sum(h.b_ls + h.b_lf)::float8 as n_lei, sum(h.b_us + h.b_uf)::float8 as n_bud,
+               sum(h.b_cb + h.b_cl + h.b_cu)::float8 as n_cx, sum(h.lost)::float8 as lost,
+               sum(h.rev_e + h.rev_b) filter (where h.week - h.sell_week <= 1)::float8 as rev_last2,
+               sum(h.b_bs + h.b_ls + h.b_us + h.b_bf + h.b_lf + h.b_uf) filter (where h.week - h.sell_week <= 1)::float8 as n_last2,
+               sum(h.lost) filter (where h.week - h.sell_week <= 1)::float8 as lost_last2
+          from public.route_week_history h join public.routes r on r.id = h.route_id join public.airlines al on al.id = r.airline_id
+          left join public.bot_airlines ba on ba.code = al.code and al.is_ai
+          join public.route_weeks x on x.route_id = h.route_id and x.week = h.week
+          join public.markets m on m.a = least(r.origin, r.dest) and m.b = greatest(r.origin, r.dest)
+         where r.world_id = $1 and h.sell_week >= $2 and h.week between $2 + 2 and $2 + ${WEEKS - 1} and x.flown_e is not null and x.seats_e > 0
+         group by 1, 2, 3, 4, 5, 6, 7, 8`, [W, nxt]);
+    } finally { await db.exec('rollback'); }
+  };
+  const A = await arm(TODAY), B = await arm(NEVER);
+  const key = (x) => x.route_id + ':' + x.week, bm = new Map(B.map((x) => [key(x), x]));
+  const pairs = A.filter((a) => bm.has(key(a))).map((a) => ({ a, b: bm.get(key(a)) }));
+  const sum = (l, f) => l.reduce((t, x) => t + f(x), 0), pc = (x) => (100 * x).toFixed(2) + '%';
+  const line = (name, l) => {
+    if (!l.length) return;
+    const S = (f) => [sum(l, (p) => f(p.a)), sum(l, (p) => f(p.b))];
+    const [ra, rb] = S((x) => x.rev + x.rev_cx), [la, lb] = S((x) => x.rev_last2), [na, nb] = S((x) => x.n_last2), [fa, fb] = S((x) => x.flown), [st] = S((x) => x.seats);
+    const [sa, sb] = S((x) => x.n_s), [xa, xb] = S((x) => x.n_f), [ta, tb] = S((x) => x.lost_last2), [pa, pb] = S((x) => x.spill);
+    const [ba_, bb_] = S((x) => x.n_biz), [ua, ub] = S((x) => x.n_bud);
+    const better = l.filter((p) => p.b.rev + p.b.rev_cx > (p.a.rev + p.a.rev_cx) * 1.0005).length, worse = l.filter((p) => p.b.rev + p.b.rev_cx < (p.a.rev + p.a.rev_cx) * 0.9995).length;
+    console.log(`  ${name}: ${l.length} flight weeks, ${new Set(l.map((p) => p.a.route_id)).size} routes`);
+    console.log(`    ticket money booked in the trial, Rs crore: closing ${(ra / 1e7).toFixed(2)}, never closing ${(rb / 1e7).toFixed(2)} (${pc(rb / ra - 1)}); flight weeks better ${better}, worse ${worse}, same ${l.length - better - worse}`);
+    console.log(`    the last two weeks of selling: money ${(la / 1e7).toFixed(2)} against ${(lb / 1e7).toFixed(2)} (${pc(lb / la - 1)}); travellers ${Math.round(na)} against ${Math.round(nb)} (${pc(nb / na - 1)}); `
+      + `average fare ${Math.round(la / na)} against ${Math.round(lb / nb)}; turned away ${Math.round(ta)} against ${Math.round(tb)}`);
+    console.log(`    seats filled ${pc(fa / st)} against ${pc(fb / st)}; found the flight full ${Math.round(pa)} against ${Math.round(pb)}; Saver seats ${Math.round(sa)} against ${Math.round(sb)}, Flexi ${Math.round(xa)} against ${Math.round(xb)}; `
+      + `business travellers ${Math.round(ba_)} against ${Math.round(bb_)}, budget ${Math.round(ua)} against ${Math.round(ub)}`);
+  };
+  console.log(`Saver closing against never closing, flight weeks ${nxt + 2} to ${nxt + WEEKS - 1}, the same ${WEEKS} weeks played twice (nothing random, nobody acting):`);
+  line('players', pairs.filter((p) => !p.a.is_ai));
+  line('computer-run, closing 7 days out', pairs.filter((p) => p.a.is_ai && !/^full service/i.test(p.a.style)));
+  line('computer-run, full service (closing 14 days out)', pairs.filter((p) => p.a.is_ai && /^full service/i.test(p.a.style)));
+  line('everybody', pairs);
+  const full = (l) => l.filter((p) => p.a.flown / p.a.seats >= 0.9), thin = (l) => l.filter((p) => p.a.flown / p.a.seats < 0.7);
+  line('everybody, flight weeks 90% full or more with closing', full(pairs));
+  line('everybody, flight weeks under 70% full with closing', thin(pairs));
+  if (arg('--saver-trial-dump', '')) fs.writeFileSync(arg('--saver-trial-dump'), JSON.stringify(pairs));
 }
 // --fill-dump <file>: every flown flight week and each of its weeks of selling, to see where a flight week fills, or
 // stays empty, inside one week of selling (the question of one fare a week against re-pricing inside the week)

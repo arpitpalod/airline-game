@@ -2306,6 +2306,50 @@ No button is added (principle 11 has nothing to ask). Principle 13: the average 
 
 **His word of 18:31 on Saver closing** ("no need of that. Let the market drive the fares"), read as: no closing rule at all, fares moved only by seats and travellers. Not built: it removes a setting he kept airline-wide on 3 Dec (principle 10; section 21) and one of the three quick wins of 5 Dec (14.46), and it is a rule change to measure first. Asked which stands.
 
+### 14.70 Seats as whole numbers; the cheap fare never closing, measured (16 Dec 2026)
+
+The owner's words of 16 Dec (20:08 IST), on the report of 14.69.
+
+**1. Seats show as whole numbers on a screen**, "even though it's stored with decimals on the backend". Built, app only (it rides with 14.69's merge): `whole()` in `app/src/lib/format.ts` rounds a count of seats or travellers and writes "<1" for less than half of one, so that a line never reads as nothing where something was sold. Used where a count of people still showed a decimal: the data bank's fare lines and "Bumped" in the airline-wide selling preview (`components/Rm.tsx`). Every other count of seats or travellers in the app was whole already. The database, the books and the consultant's look-ups keep their decimals. The app test refuses a decimal point in the fare lines' seats.
+
+**2. "Measure the game without cheap fare closing first. Let the market drive the fares."** Measured, NOTHING BUILT. Today the cheap fare (Saver) closes some days before the flight: 7 for a player who took that quick win (Never, 3, 7, 14 or 21 by the airline-wide setting), 7 for a computer-run airline and 14 for a full-service one. Once it has closed everybody pays the flexible fare (Flexi), which is the moving Saver fare plus a quarter of the route's reference fare. In the season of 14.68 that is why 95 to 100 in 100 travellers of the last two weeks of selling paid Flexi, and those two weeks bring 23% of players' ticket money and 36% of the computer-run airlines'.
+
+*How it was measured* (`season.mjs --saver-days 0 --saver-trial`; the trial sets every airline's closing, the computer-run airlines' too, through an `airline_rm` row; no engine function is changed):
+
+- **The same eight weeks played twice** from day 200, each rolled back, with nothing random and no simulated player acting: closing as today, then never closing for anybody. Counted on the 1,002 flight weeks (167 routes) flown in weeks 32 to 37, whose last three weeks of selling lie inside the trial.
+- **Two whole seasons** of 200 days from one seed, never closing against today's (the season of 14.68), on the flight weeks flown in both with the same seats. Luck is taken out with the bookings made eight weeks or more ahead, which both rules price alike; they differ by 0.02% and 0.19% here, so the two seasons stayed close.
+
+*The same eight weeks, closing against never closing:*
+
+| | Flight weeks | Money booked in the trial, Rs crore | The last two weeks' money | The last two weeks' travellers | Flight weeks better / worse without closing |
+|---|---|---|---|---|---|
+| Players | 696 | 351.2 → 341.4 (-2.8%) | -5.2% | -1.4% | 286 / 367 |
+| Computer-run, 7 days | 228 | 248.1 → 244.1 (-1.6%) | -1.5% | +14.8% | 88 / 122 |
+| Computer-run, full service, 14 days | 78 | 304.6 → 293.8 (-3.6%) | -6.0% | +1.7% | 21 / 54 |
+| Everybody | 1,002 | 903.9 → 879.2 (-2.7%) | -4.5% | +5.9% | 395 / 543 |
+| Flight weeks 90% full or more | 329 | 348.4 → 333.7 (-4.2%) | -7.4% | +1.5% | 58 / 243 |
+| Flight weeks under 70% full | 405 | 250.7 → 248.6 (-0.8%) | -1.3% | +7.8% | 266 / 123 |
+
+Seats filled 78.0% → 78.8%; travellers who found the flight full 1,869 → 2,453. The money per traveller of the last two weeks falls by about a tenth for everybody (about 4% for players, 14% for the computer-run airlines that close 7 days out, 8% for the full-service ones). The trial counts the bookings made inside it, which for these flight weeks is about half of their ticket money; turned into a share of all their ticket money with the shares above, it is about 1.3% less for players and 1.5% less for the computer-run airlines [likely: a conversion, not a count].
+
+*Two whole seasons, never closing against today's:*
+
+| | Flight weeks in both | Ticket money, Rs crore | The last two weeks' money | Net of luck, of all the ticket money | Found the flight full |
+|---|---|---|---|---|---|
+| Players | 1,828 | 1,788 against 1,801 (-0.7%) | -2.4% | -0.7% | 2,976 against 2,111 |
+| Computer-run | 1,143 | 3,907 against 3,952 (-1.1%) | -3.7% | -1.3% | 6,428 against 4,964 |
+
+The seasons' own totals cannot show it: players' tickets Rs 2,726 crore against 2,703 (0.9% more) and the computer-run airlines' 4,494 against 4,516 (0.5% less), over routes and flight weeks that are not the same in both; the operating results (-437 against -377, 167 against 248) drift with random events and are not comparable (the lesson of 14.64).
+
+*What it says.*
+
+- **Without closing, every airline takes about 1% less ticket money**: 0.7 to 1.3% for players, 1.3 to 1.5% for the computer-run airlines, by the two ways of measuring.
+- **Late bookers still pay more.** With Saver open to the end, three in four of the players' travellers of the last two weeks still choose Flexi (355,005 against 117,184 on Saver), and autopilot's fare still rises as a flight fills.
+- **The setting has two real sides.** On flight weeks that fly 90% full, never closing is worse on 243 of 329; on flight weeks under 70% full it is better on 266 of 405 (more late travellers at a lower fare). It is set for the whole airline, so a player picks one for a mixed network.
+- **Players lose late travellers to rivals** when nobody closes (1.4% fewer, while the computer-run airlines that closed 7 days out carry 15% more at a fare 14% lower) [likely the cause; not checked route by route].
+
+*What removing it would take* (a rule change, to be built only on his word): Saver sold to the last day for every airline; the airline-wide setting and the second of the three quick wins of 14.46 go (two taps left: autopilot's fares, overbooking), with the register's row and the consultant's text; the 75 to 84 journey of a new airline measured again. Against his words of 3 Dec (the setting kept airline-wide, principle 10) and 5 Dec (a quick win): ASKED WHICH STANDS, with the figures above.
+
 ## 15. Screens
 
 Home (cash, yesterday's results, alerts, coming up, news) · Map and network · Route detail (fares, rivals, load factor, how it sells) · Fleet · Ops (hedging, maintenance, operating style) · Configurator · Aircraft market · Finance · Studies · Leaderboard and news · Airline setup · Admin.

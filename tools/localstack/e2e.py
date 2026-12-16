@@ -140,6 +140,9 @@ with sync_playwright() as p:
     fl = page.locator('[data-fares]').first; fl.wait_for()
     assert fl.locator('tbody tr[data-fare-line]').count() >= 1 and fl.locator('tbody tr[data-fares-week]').count() >= 1, 'no fare lines on the data bank'
     page.get_by_text('Which fare sold how many seats').first.wait_for()
+    # seats show as whole numbers on a screen, whatever the engine keeps (the owner, 16 Dec 2026)
+    odd = fl.evaluate("t => [...t.querySelectorAll('tr[data-fare-line]')].flatMap(r => [1, 3, 4].map(i => r.children[i].textContent)).filter(x => /[.]/.test(x))")
+    assert not odd, f'seats on the data bank are not whole numbers: {odd[:5]}'
     shot(page, 'p04c-databank-airlines')
     # on a phone the browser widens the window to fit the page, so compare with the phone's own 390, and every card with its content
     assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'the data bank page is wider than the phone'
