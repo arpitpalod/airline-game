@@ -49,7 +49,8 @@ export async function checks20(t) {
   await as(ADMIN);
   const st = await one(`select public.consultant_start($1)`, [A]);
   await as(null);
-  await q(`update public.consultant_reports set created_at = now() - interval '11 minutes' where id = $1`, [st.report_id]);
+  // 0083: stalled counts from its last sign of life (alive_at), no longer from its start
+  await q(`update public.consultant_reports set created_at = now() - interval '11 minutes', alive_at = now() - interval '11 minutes' where id = $1`, [st.report_id]);
   await as(ADMIN);
   const st2 = await one(`select public.consultant_start($1)`, [A]);
   await as(null);

@@ -84,6 +84,11 @@ export async function askConsultant(airline: string, band?: string): Promise<str
 export interface BandBuilt { built: boolean; why?: string; candidates?: number; models_listed?: number; band?: { model: string; free: boolean; score: number }[] }
 export const buildBudgetBand = () => consultantFn({ action: 'build_band' }, null) as unknown as Promise<BandBuilt>;
 
+// The consultant exam (0083; game admins; the world must be paused): every firm writes a report on the same airlines,
+// then the game runs each airline forward with and without the advice. The edge function starts the reports.
+export const startExam = (world: string) =>
+  consultantFn({ action: 'exam', world_id: world }, null) as unknown as Promise<{ exam_id: string; firms: string[]; airlines: number }>;
+
 async function consultantFn(payload: Record<string, unknown>, airline: string | null): Promise<Record<string, unknown>> {
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error('Your sign-in has expired. Sign in again.');

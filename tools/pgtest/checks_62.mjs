@@ -111,7 +111,7 @@ export async function checks62(t) {
   await as(null);
   ok('a game admin can pick the budget band: its models come in order, free first, with 4 turns and no quote that sells forward',
     sb.band === 'budget' && sb.models.map((m) => m.model).join() === bud.map((m) => m.model).join() && sb.models[0].provider === 'openrouter'
-    && sb.models[0].free === true && sb.max_turns === 4 && sb.max_quotes === 0 && sb.wait_seconds === 60,
+    && sb.models[0].free === true && sb.max_turns === 4 && sb.max_quotes === 0 && sb.wait_seconds === null,   // 0083: no 60-second wait (the owner, 16 Dec)
     JSON.stringify(sb.models));
   const slow = await one(`select public.consultant_lookup($1, 'rm_preview', '{}')`, [sb.report_id]);
   ok('the band\'s own number of quotes holds: none for the budget band', /No more quotes/.test(slow?.error ?? ''), JSON.stringify(slow));

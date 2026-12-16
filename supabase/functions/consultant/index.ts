@@ -19,7 +19,13 @@
 // its cost in dollars. ai_model_seen marks every model answered or failed. {action: 'build_band'} (game admins) fetches
 // OpenRouter's model list and benchmark list and has ai_band_build form the budget band by rule. OPENROUTER_API_KEY is
 // a Supabase secret (set 14 Dec 2026).
-// Deployed with verify_jwt on (version 2 from 22 Nov 2026: registrations and route codes accepted, dropped actions kept;
+// Version 8 (migration 0083): no clock. A model gets the band's wait if it has one, else as long as one run allows (the
+// owner, 16 Dec 2026: "let's remove that 60 seconds cap on waiting"); a report goes on in fresh runs of this function
+// (game.consultant_states, consultant_hold / consultant_resume, a one-time key) until it is done or consultant_max_minutes
+// pass. {action: 'exam', world_id} (game admins): the consultant exam, one line of reports per firm. Deployed with JWT
+// checks OFF from version 8: consultant_start, admin_exam_start and ai_band_can_build refuse anyone not signed in as
+// they must be, and a hand-over ({action: 'continue'}) carries its own key.
+// Deployed with verify_jwt on until version 7 (version 2 from 22 Nov 2026: registrations and route codes accepted, dropped actions kept;
 // version 3 from 2 Dec 2026: the trace). ANTHROPIC_API_KEY is a Supabase secret; SUPABASE_URL, SUPABASE_ANON_KEY and
 // SUPABASE_SERVICE_ROLE_KEY are provided by the platform. None of them is ever returned or logged.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
@@ -38,10 +44,15 @@ const cors = {
 const reply = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-// The function stops at 150 seconds on the Free plan: ask for the report by 85 s, give up on Claude at 140 s.
-const FORCE_AT_MS = 85_000, GIVE_UP_AT_MS = 140_000, MAX_RESULT_CHARS = 40_000;
-const QUOTE_UNTIL_MS = 60_000;   // a quote that sells forward takes up to 30 seconds: none is started later than this
-const FN_VERSION = 7;   // the tools below belong to this version: a trace names it, so its requests can be rebuilt
+// A run of this function stops at 150 seconds on the Free plan. Since version 8 (migration 0083) a report is no longer cut
+// to fit one run: before a step that might not fit in what the run has left, it is saved and a fresh run takes it over.
+const WORKER_MS = Number(Deno.env.get('CONSULTANT_WORKER_MS') ?? 140_000);   // a run's time, less room to save and hand over
+const CALL_MAX_MS = Math.min(110_000, WORKER_MS - 25_000);   // the longest one model may take: as long as one run allows
+const LOOK_MS = Math.min(50_000, Math.round(WORKER_MS * 0.4));   // a turn's look-ups, a quote among them (45 s in the database)
+const HOP_TEST = Deno.env.get('CONSULTANT_HOP_TEST') === '1';   // local test only: hand over before every turn but a run's first
+const SELF_URL = Deno.env.get('CONSULTANT_SELF_URL') ?? `${Deno.env.get('SUPABASE_URL')}/functions/v1/consultant`;
+const MAX_RESULT_CHARS = 40_000;
+const FN_VERSION = 8;   // the tools below belong to this version: a trace names it, so its requests can be rebuilt
 
 // What the consultant may ask comes from the game's list of look-ups (migration 0074, table consultant_lookups, handed
 // over by consultant_start): the nine answers of consultant_data and the quotes. A look-up added to the list is
@@ -142,27 +153,50 @@ type Prices = { in: number; cache_write: number; cache_read: number; out: number
 type Model = { id: string; provider: string; model: string; name?: string; free?: boolean; usd_mtok: Prices };   // 0079
 type Start = { report_id: string; model: string; playbook: string; max_turns: number; actions?: Action[];
                lookups?: Lookup[]; opening?: { ask: string; read_first: string[] }; max_quotes?: number;   // 0074
-               band?: string; models?: Model[]; wait_seconds?: number;   // 0079
+               band?: string; models?: Model[]; wait_seconds?: number | null;   // 0079
+               max_minutes?: number;   // 0083
                usd_mtok: Prices };
 // What one call to a model gives back, whatever its provider: Anthropic's shape, with OpenRouter's cost where it sends one
 type Reply = { id?: string; stop_reason?: string; usage: Usage; content: Block[]; cost_usd?: number };
 class Unusable extends Error {}   // the model answered, but nothing in it can be used: the next model is tried
 
 Deno.serve(async (req) => {
+  const t0 = Date.now();   // this run's 150 seconds start now
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply(405, { error: 'Use POST' });
   const auth = req.headers.get('Authorization') ?? '';
-  let input: { airline_id?: string; band?: string; action?: string };
+  let input: { airline_id?: string; band?: string; action?: string; report_id?: string; hop?: number; key?: string; world_id?: string };
   try { input = await req.json(); } catch { return reply(400, { error: 'Send the airline' }); }
   const url = Deno.env.get('SUPABASE_URL')!;
   const asPlayer = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
     global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false },
   });
   const server = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+
+  // 0083: a report going on in a fresh run. Only the run that saved it holds the key, and the key works once.
+  if (input.action === 'continue') {
+    const id = String(input.report_id ?? ''), key = String(input.key ?? ''), hop = Number(input.hop);
+    if (!UUID.test(id) || !/^[0-9a-f]{64}$/.test(key) || !Number.isInteger(hop)) return reply(400, { error: 'Nothing to go on with' });
+    const { data, error } = await server.rpc('consultant_resume', { p_report: id, p_hop: hop, p_key_hash: await sha256(key) });
+    if (error || !data) return reply(404, { error: 'Nothing to go on with' });
+    later(run(server, data as State, t0));
+    return reply(202, { ok: true });
+  }
+  // the checks below need a signed-in player or admin: the database refuses anyone else (JWT checks are off since 0083)
   if (input.action === 'build_band') return await buildBand(asPlayer, server);   // 0079, game admins
-  const airline = String(input.airline_id ?? '');
-  if (!/^[0-9a-f-]{36}$/i.test(airline)) return reply(400, { error: 'Send the airline' });
   if (!Deno.env.get('ANTHROPIC_API_KEY')) return reply(503, { error: 'The consultant is not set up yet' });
+  if (input.action === 'exam') {   // 0083: game admins; the world must be paused
+    const world = String(input.world_id ?? '');
+    if (!UUID.test(world)) return reply(400, { error: 'Send the world' });
+    const { data, error } = await asPlayer.rpc('admin_exam_start', { p_world: world });
+    if (error) return reply(400, { error: error.message });
+    const ex = data as { exam_id: string; firms: string[]; airlines: number };
+    // one line of reports per firm, so no firm waits for another and no provider gets them all at once
+    later(Promise.all(ex.firms.map((f) => examNext(server, ex.exam_id, f))));
+    return reply(202, ex);
+  }
+  const airline = String(input.airline_id ?? '');
+  if (!UUID.test(airline)) return reply(400, { error: 'Send the airline' });
 
   const band = typeof input.band === 'string' && /^[a-z_]{1,20}$/.test(input.band) ? input.band : null;   // 0079: admins only (checked by the database)
   const { data, error } = await asPlayer.rpc('consultant_start', band ? { p_airline: airline, p_band: band } : { p_airline: airline });
@@ -173,129 +207,196 @@ Deno.serve(async (req) => {
       p_tokens_out: 0, p_cost_usd: 0, p_error: 'OpenRouter is not set up yet' });
     return reply(503, { error: 'OpenRouter is not set up yet' });
   }
-  later(write(server, start));
+  later(run(server, newState(start), t0));
   return reply(202, { report_id: start.report_id });
 });
 
-async function write(db: SupabaseClient, s: Start) {
-  const t0 = Date.now();
-  const used = { in: 0, cw: 0, cr: 0, out: 0 };
-  // the band's models in order (0079); before it, the one model the report was started with
-  const models: Model[] = s.models?.length ? s.models : [{ id: `anthropic:${s.model}`, provider: 'anthropic', model: s.model, usd_mtok: s.usd_mtok }];
-  const at = { i: 0 };   // the model now writing: once one fails, the report stays with the next
-  let costUsd = 0;       // each call's own cost: OpenRouter's figure where it sends one, else from the model's prices
-  const finish = (ok: boolean, report: unknown, err: string | null) => db.rpc('consultant_finish', {
-    p_report: s.report_id, p_ok: ok, p_report_json: report, p_tokens_in: used.in + used.cw, p_tokens_cached: used.cr,
-    p_tokens_out: used.out, p_cost_usd: Number(costUsd.toFixed(6)), p_error: err,
-    ...(s.models?.length ? { p_model: models[Math.min(at.i, models.length - 1)].id } : {}),
-  });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+const sha256 = async (t: string) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))));
+
+type Used = { in: number; cw: number; cr: number; out: number };
+type Trace = Record<string, unknown> & { turns: Turn[]; runs: Record<string, unknown>[]; end: unknown };
+type Turn = Record<string, unknown> & { results?: Record<string, unknown>[] };
+// Everything a report needs to go on in another run of this function (0083), kept in game.consultant_states between runs
+type State = {
+  s: Start; t0: number; hop: number; turn: number; at: number; used: Used; costUsd: number;
+  messages: Msg[]; pending: Block[] | null;   // the look-ups the last turn asked for and that have not run yet
+  seen: string[]; alias: [string, string][]; looked: string[]; trace: Trace;
+  exam: { exam_id: string; firm: string } | null;
+};
+
+function newState(s: Start, exam: State['exam'] = null): State {
+  const opening = `${s.opening?.ask ?? "Write this week's report for the airline."} You have at most ${s.max_turns} turns; call several look-ups in one turn where you can. Start with ${said(s.opening?.read_first ?? ['actions', 'overview', 'selling', 'routes'])}, then look deeper where the problems are, then call submit_report with three problems and up to three actions the player can take now. An action names its route or aircraft by the route_id or aircraft_id from the look-ups.`;
+  const models = modelsOf(s);
+  return {
+    s, t0: Date.now(), hop: 0, turn: 0, at: 0, used: { in: 0, cw: 0, cr: 0, out: 0 }, costUsd: 0,
+    messages: [{ role: 'user', content: opening }], pending: null, seen: [], alias: [], looked: [], exam,
+    // the whole conversation, for admins (migration 0050): saved after every turn, so a report that dies part-way shows how far it got
+    trace: { fn_version: FN_VERSION, model: s.model, band: s.band ?? null, models: models.map((m) => m.id), max_turns: s.max_turns,
+             started_at: new Date().toISOString(), opening, exam: exam ?? undefined, turns: [], runs: [], end: null },
+  };
+}
+// the band's models in order (0079); before it, the one model the report was started with
+const modelsOf = (s: Start): Model[] => s.models?.length ? s.models : [{ id: `anthropic:${s.model}`, provider: 'anthropic', model: s.model, usd_mtok: s.usd_mtok }];
+
+// Saves the report as it stands and hands it to a fresh run of this function (0083), with a key that works once
+async function handover(db: SupabaseClient, st: State) {
+  const key = hex(crypto.getRandomValues(new Uint8Array(32)));
+  st.hop += 1;
+  const { error } = await db.rpc('consultant_hold', { p_report: st.s.report_id, p_hop: st.hop, p_key_hash: await sha256(key), p_state: st });
+  if (error) throw new Error(`The report could not be saved to go on: ${error.message}`.slice(0, 300));
+  const r = await fetch(SELF_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ action: 'continue', report_id: st.s.report_id, hop: st.hop, key }) });
+  await r.body?.cancel();
+  if (!r.ok) throw new Error(`The next run did not start (${r.status})`);
+}
+
+// The exam (0083): the next report this firm writes, each in a fresh run of its own; none left, nothing to do
+async function examNext(db: SupabaseClient, exam: string, firm: string) {
+  try {
+    const { data, error } = await db.rpc('consultant_exam_open', { p_exam: exam, p_firm: firm });
+    if (error || !data) return;
+    await handover(db, newState(data as Start, { exam_id: exam, firm }));
+  } catch { /* the scorer moves the exam on once its reports go quiet */ }
+}
+
+// The report from where it stands, in this run of the function. It hands over to a fresh run before a model call or a
+// turn's look-ups that might not fit in what this run has left, so a report has no clock but consultant_max_minutes.
+async function run(db: SupabaseClient, st: State, w0: number) {
+  const s = st.s, models = modelsOf(s), at = { i: st.at }, used = st.used;
+  const left = () => w0 + WORKER_MS - Date.now();
+  const maxMs = Number(s.max_minutes ?? 30) * 60_000;
   // without quotes in its band, a quote that sells forward is not offered at all (0079)
   const list = s.lookups?.length ? s.lookups.filter((l) => !(l.slow && s.max_quotes === 0)) : null;   // none before 0074
   const byName = new Map((list ?? []).map((l) => [l.name, l]));
   const actions = s.actions ?? [], tools = toolsFor(actions, list);   // from the register; none before migration 0065
-  const seen = new Set<string>();            // every id the consultant was shown: actions may only use these
-  const alias = new Map<string, string>();   // registrations and route codes it was shown, to the ids they stand for
-  const looked: string[] = [];
-  const messages: { role: string; content: unknown }[] = [{
-    role: 'user',
-    content: `${s.opening?.ask ?? "Write this week's report for the airline."} You have at most ${s.max_turns} turns; call several look-ups in one turn where you can. Start with ${said(s.opening?.read_first ?? ['actions', 'overview', 'selling', 'routes'])}, then look deeper where the problems are, then call submit_report with three problems and up to three actions the player can take now. An action names its route or aircraft by the route_id or aircraft_id from the look-ups.`,
-  }];
-  // the whole conversation, for admins (migration 0050): saved after every turn, so a report that dies part-way shows how far it got
-  type Turn = Record<string, unknown> & { results?: Record<string, unknown>[] };
-  const trace = { fn_version: FN_VERSION, model: s.model, band: s.band ?? null, models: models.map((m) => m.id), max_turns: s.max_turns, started_at: new Date(t0).toISOString(),
-                  opening: '', turns: [] as Turn[], end: null as unknown };
+  const seen = new Set<string>(st.seen);   // every id the consultant was shown: actions may only use these
+  const alias = new Map<string, string>(st.alias);   // registrations and route codes it was shown, to the ids they stand for
+  const trace = st.trace;
+  trace.runs.push({ hop: st.hop, at_ms: Date.now() - st.t0 });
+  const secs = () => Math.round((Date.now() - st.t0) / 1000);
   const save = async () => {   // never lets a failed save stop the report
     try { await db.rpc('consultant_trace', { p_report: s.report_id, p_trace: trace }); } catch { /* the report matters more */ }
   };
-  trace.opening = String(messages[0].content);
+  const finish = async (ok: boolean, report: unknown, err: string | null) => {
+    await db.rpc('consultant_finish', {
+      p_report: s.report_id, p_ok: ok, p_report_json: report, p_tokens_in: used.in + used.cw, p_tokens_cached: used.cr,
+      p_tokens_out: used.out, p_cost_usd: Number(st.costUsd.toFixed(6)), p_error: err,
+      ...(s.models?.length ? { p_model: models[Math.min(at.i, models.length - 1)].id } : {}),
+    });
+    if (st.exam) await examNext(db, st.exam.exam_id, st.exam.firm);   // 0083: this firm's next exam report
+  };
+  const hold = async () => {
+    st.at = at.i; st.seen = [...seen]; st.alias = [...alias];
+    await save();
+    await handover(db, st);
+  };
+  let did = false;   // anything done in this run: a fresh run always gets one step, so it can never hand over for nothing
   try {
-    for (let turn = 0; turn < s.max_turns; turn++) {
-      const force = turn === s.max_turns - 1 || Date.now() - t0 > FORCE_AT_MS;
-      const tt: Turn = { turn: turn + 1, at_ms: Date.now() - t0, forced: force, attempts: [] };
+    for (;;) {
+      if (st.pending) {   // the look-ups the last turn asked for
+        if (did && left() < LOOK_MS) return await hold();
+        const tt = trace.turns[trace.turns.length - 1];
+        st.messages.push({ role: 'user', content: await lookups(db, s, st, tt, list, byName, seen, alias, maxMs) });
+        st.pending = null; did = true;
+        await save();
+      }
+      if (st.turn >= s.max_turns) {
+        trace.end = { ok: false, error: 'No report after the most turns', seconds: secs() };
+        await save(); await finish(false, null, 'No report after the most turns'); return;
+      }
+      if (did && (left() < CALL_MAX_MS + 5_000 || HOP_TEST)) return await hold();
+      const force = st.turn === s.max_turns - 1 || Date.now() - st.t0 > maxMs;
+      const tt: Turn = { turn: st.turn + 1, at_ms: Date.now() - st.t0, run: st.hop, forced: force, attempts: [] };
       trace.turns.push(tt);
-      const res = await ask(db, s, models, at, tools, messages, force, t0 + GIVE_UP_AT_MS, tt.attempts as Record<string, unknown>[]);
+      const res = await ask(db, s, models, at, tools, st.messages, force, w0, tt.attempts as Record<string, unknown>[]);
+      did = true;
+      if (res === 'hold') { tt.handed_over = true; return await hold(); }
+      st.turn += 1;
       const u = res.usage;
       used.in += u.input_tokens ?? 0; used.cw += u.cache_creation_input_tokens ?? 0;
       used.cr += u.cache_read_input_tokens ?? 0; used.out += u.output_tokens ?? 0;
       const px = models[at.i].usd_mtok;
-      costUsd += res.cost_usd ?? ((u.input_tokens ?? 0) * px.in + (u.cache_creation_input_tokens ?? 0) * px.cache_write
-                                  + (u.cache_read_input_tokens ?? 0) * px.cache_read + (u.output_tokens ?? 0) * px.out) / 1e6;
+      st.costUsd += res.cost_usd ?? ((u.input_tokens ?? 0) * px.in + (u.cache_creation_input_tokens ?? 0) * px.cache_write
+                                     + (u.cache_read_input_tokens ?? 0) * px.cache_read + (u.output_tokens ?? 0) * px.out) / 1e6;
       const blocks = res.content;
-      Object.assign(tt, { ms: Date.now() - t0 - (tt.at_ms as number), model: models[at.i].id, id: res.id, stop_reason: res.stop_reason,
+      Object.assign(tt, { ms: Date.now() - st.t0 - (tt.at_ms as number), model: models[at.i].id, id: res.id, stop_reason: res.stop_reason,
                           usage: res.usage, cost_usd: res.cost_usd ?? null, content: structuredClone(blocks) });
       const done = blocks.find((b) => b.type === 'tool_use' && b.name === 'submit_report');
       if (done) {
         const report = check(done.input ?? {}, seen, alias, actions);
-        trace.end = { ok: true, seconds: Math.round((Date.now() - t0) / 1000) };
+        trace.end = { ok: true, seconds: secs(), runs: st.hop + 1 };
         await save();
-        await finish(true, { ...report, turns: turn + 1, looked_up: looked, seconds: Math.round((Date.now() - t0) / 1000) }, null);
+        await finish(true, { ...report, turns: st.turn, looked_up: st.looked, seconds: secs(), runs: st.hop + 1 }, null);
         return;
       }
-      messages.push({ role: 'assistant', content: blocks });
+      st.messages.push({ role: 'assistant', content: blocks });
       const calls = blocks.filter((b) => b.type === 'tool_use');
       if (calls.length === 0) {
         tt.nudge = 'Now call submit_report.';
-        messages.push({ role: 'user', content: 'Now call submit_report.' }); await save(); continue;
+        st.messages.push({ role: 'user', content: 'Now call submit_report.' }); await save(); continue;
       }
-      tt.results = [];
-      const results = await Promise.all(calls.map(async (c) => {
-        let out: string;
-        const r: Record<string, unknown> = { tool_use_id: c.id, name: c.name, input: c.input ?? {} };
-        tt.results!.push(r);
-        const t1 = Date.now();
-        const row = byName.get(c.name ?? '');
-        if (list ? !row : !(LOOKUPS as readonly string[]).includes(c.name ?? '')) out = JSON.stringify({ error: 'Unknown look-up' });
-        else if (row?.slow && Date.now() - t0 > QUOTE_UNTIL_MS) out = JSON.stringify({ error: 'No time left in this report for a quote that sells forward: advise from what you have' });
-        else {
-          looked.push(c.name!);
-          const { data, error } = list
-            ? await db.rpc('consultant_lookup', { p_report: s.report_id, p_name: c.name, p_args: c.input ?? {} })
-            : await db.rpc('consultant_data', { p_report: s.report_id, p_tool: c.name, p_args: c.input ?? {} });
-          if (error) r.error = `${error.code ?? ''} ${error.message ?? ''}`.trim().slice(0, 500);
-          out = error ? JSON.stringify({ error: 'That look-up failed' }) : JSON.stringify(data);
-          for (const m of out.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)) seen.add(m[0]);
-          for (const m of out.matchAll(/"(?:from|to|a|b)":"([A-Z]{3})"/g)) seen.add(m[1]);
-          const rows = Array.isArray(data) ? data : c.name === 'selling' && Array.isArray((data as Record<string, unknown>)?.routes) ? (data as Record<string, unknown>).routes : [];
-          if (!error) for (const x of rows as Record<string, unknown>[]) {
-            if (c.name === 'fleet' && x.reg && x.aircraft_id) alias.set(String(x.reg).toUpperCase(), String(x.aircraft_id));
-            if ((c.name === 'routes' || c.name === 'selling') && x.from && x.to && x.route_id) {
-              alias.set(`${x.from}-${x.to}`, String(x.route_id)); alias.set(`${x.to}-${x.from}`, String(x.route_id));
-            }
-          }
-          r.chars = out.length;
-          const most = Math.min(MAX_RESULT_CHARS, row?.max_chars ?? MAX_RESULT_CHARS);
-          if (out.length > most) { out = out.slice(0, most) + ' …(cut: too long)'; r.cut = true; }
-        }
-        r.ms = Date.now() - t1;
-        r.content = out;   // exactly what Claude was sent
-        return { type: 'tool_result', tool_use_id: c.id, content: out };
-      }));
-      // cache everything up to here, so the next turn reads it from the cache
-      (results[results.length - 1] as Record<string, unknown>).cache_control = { type: 'ephemeral' };
-      messages.push({ role: 'user', content: results });
-      await save();
+      st.pending = calls;
     }
-    trace.end = { ok: false, error: 'No report after the most turns', seconds: Math.round((Date.now() - t0) / 1000) };
-    await save();
-    await finish(false, null, 'No report after the most turns');
   } catch (e) {
-    trace.end = { ok: false, error: (e as Error).message.slice(0, 2000), stack: String((e as Error).stack ?? '').slice(0, 2000),
-                  seconds: Math.round((Date.now() - t0) / 1000) };
+    trace.end = { ok: false, error: (e as Error).message.slice(0, 2000), stack: String((e as Error).stack ?? '').slice(0, 2000), seconds: secs() };
     await save();
-    await finish(false, null, (e as Error).message.slice(0, 300));
+    try { await finish(false, null, (e as Error).message.slice(0, 300)); } catch { /* the stall rule gives the fee back */ }
   }
 }
 
+// One turn's look-ups, all at once; the answers as the model is sent them
+async function lookups(db: SupabaseClient, s: Start, st: State, tt: Turn, list: Lookup[] | null, byName: Map<string, Lookup>,
+                       seen: Set<string>, alias: Map<string, string>, maxMs: number) {
+  tt.results = [];
+  const results = await Promise.all((st.pending ?? []).map(async (c) => {
+    let out: string;
+    const r: Record<string, unknown> = { tool_use_id: c.id, name: c.name, input: c.input ?? {} };
+    tt.results!.push(r);
+    const t1 = Date.now();
+    const row = byName.get(c.name ?? '');
+    if (list ? !row : !(LOOKUPS as readonly string[]).includes(c.name ?? '')) out = JSON.stringify({ error: 'Unknown look-up' });
+    else if (row?.slow && Date.now() - st.t0 > maxMs) out = JSON.stringify({ error: 'No time left in this report for a quote that sells forward: advise from what you have' });
+    else {
+      st.looked.push(c.name!);
+      const { data, error } = list
+        ? await db.rpc('consultant_lookup', { p_report: s.report_id, p_name: c.name, p_args: c.input ?? {} })
+        : await db.rpc('consultant_data', { p_report: s.report_id, p_tool: c.name, p_args: c.input ?? {} });
+      if (error) r.error = `${error.code ?? ''} ${error.message ?? ''}`.trim().slice(0, 500);
+      out = error ? JSON.stringify({ error: 'That look-up failed' }) : JSON.stringify(data);
+      for (const m of out.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)) seen.add(m[0]);
+      for (const m of out.matchAll(/"(?:from|to|a|b)":"([A-Z]{3})"/g)) seen.add(m[1]);
+      const rows = Array.isArray(data) ? data : c.name === 'selling' && Array.isArray((data as Record<string, unknown>)?.routes) ? (data as Record<string, unknown>).routes : [];
+      if (!error) for (const x of rows as Record<string, unknown>[]) {
+        if (c.name === 'fleet' && x.reg && x.aircraft_id) alias.set(String(x.reg).toUpperCase(), String(x.aircraft_id));
+        if ((c.name === 'routes' || c.name === 'selling') && x.from && x.to && x.route_id) {
+          alias.set(`${x.from}-${x.to}`, String(x.route_id)); alias.set(`${x.to}-${x.from}`, String(x.route_id));
+        }
+      }
+      r.chars = out.length;
+      const most = Math.min(MAX_RESULT_CHARS, row?.max_chars ?? MAX_RESULT_CHARS);
+      if (out.length > most) { out = out.slice(0, most) + ' …(cut: too long)'; r.cut = true; }
+    }
+    r.ms = Date.now() - t1;
+    r.content = out;   // exactly what the model was sent
+    return { type: 'tool_result', tool_use_id: c.id, content: out } as Record<string, unknown>;
+  }));
+  // cache everything up to here, so the next turn reads it from the cache
+  results[results.length - 1].cache_control = { type: 'ephemeral' };
+  return results;
+}
+
 // One turn: the band's models in order from the one now writing, each a fallback for the one before (0079). A model that
-// fails is marked and the report stays with the next; the last one's failure ends the report.
+// fails is marked and the report stays with the next; the last one's failure ends the report. Every model gets its whole
+// time (the band's wait, or as long as one run allows: the owner, 16 Dec 2026, no 60 seconds): where this run has less
+// left, the turn goes to a fresh run ('hold') with the same model.
 async function ask(db: SupabaseClient, s: Start, models: Model[], at: { i: number }, tools: Tool[], messages: Msg[], force: boolean,
-                   deadline: number, attempts: Record<string, unknown>[]): Promise<Reply> {
+                   w0: number, attempts: Record<string, unknown>[]): Promise<Reply | 'hold'> {
+  const ms = Math.min(s.wait_seconds ? s.wait_seconds * 1_000 : CALL_MAX_MS, CALL_MAX_MS);
   for (;; at.i++) {
     const m = models[at.i], last = at.i >= models.length - 1;
-    const msLeft = deadline - Date.now();
-    if (msLeft < 5_000) throw new Error('Out of time');
-    // a model with another behind it gets the band's wait; the last one gets whatever time is left
-    const ms = last ? msLeft : Math.min(msLeft, (s.wait_seconds ?? 60) * 1_000);
+    if (w0 + WORKER_MS - Date.now() - 3_000 < ms) return 'hold';
     try {
       const r = m.provider === 'openrouter'
         ? await openrouter(s, m, tools, messages, force, ms, attempts)
@@ -306,9 +407,9 @@ async function ask(db: SupabaseClient, s: Start, models: Model[], at: { i: numbe
       if (s.models?.length) await seen(db, m.id, true);
       return r;
     } catch (e) {
-      const why = `${e instanceof Unusable ? 'unusable: ' : ''}${(e as Error).message}`.slice(0, 300);
+      const why = `${e instanceof Unusable ? 'unusable: ' : ''}${(e as Error).name === 'TimeoutError' ? `no answer within ${Math.round(ms / 1000)} seconds` : (e as Error).message}`.slice(0, 300);
       if (s.models?.length) await seen(db, m.id, false, why);
-      if (last) throw new Error(models.length > 1 ? `Every model in the band failed; the last: ${why}` : (e as Error).message);
+      if (last) throw new Error(models.length > 1 ? `Every model in the band failed; the last: ${why}` : why);
       attempts.push({ fallback: `${m.id} failed (${why}); next ${models[at.i + 1].id}` });
     }
   }
@@ -324,6 +425,7 @@ type Msg = { role: string; content: unknown };
 // attempts: every call to the API this turn, with its status, time and any error, for the trace
 async function claude(s: Start, m: Model, tools: Tool[], messages: Msg[], force: boolean, msLeft: number, attempts: Record<string, unknown>[] = []): Promise<Reply> {
   if (msLeft < 5_000) throw new Error('Out of time');
+  const until = Date.now() + msLeft;   // a second try after a busy answer shares the same time
   // only the latest tool results keep a cache mark (the API allows four)
   for (const x of messages.slice(0, -1) as { content: unknown }[])
     if (Array.isArray(x.content)) for (const b of x.content as Record<string, unknown>[]) delete b.cache_control;
@@ -340,7 +442,7 @@ async function claude(s: Start, m: Model, tools: Tool[], messages: Msg[], force:
     let r: Response;
     try {
       r = await fetch(CLAUDE_URL, {
-        method: 'POST', body, signal: AbortSignal.timeout(Math.max(1_000, msLeft - 2_000)),
+        method: 'POST', body, signal: AbortSignal.timeout(Math.max(1_000, until - Date.now() - 2_000)),
         headers: { 'x-api-key': Deno.env.get('ANTHROPIC_API_KEY')!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       });
     } catch (e) {   // no answer at all: timed out or the network failed
@@ -352,7 +454,7 @@ async function claude(s: Start, m: Model, tools: Tool[], messages: Msg[], force:
     const j = await r.json().catch(() => ({}));
     Object.assign(a, { ms: Date.now() - t, error_type: j?.error?.type ?? null, error_message: String(j?.error?.message ?? '').slice(0, 1000) });
     const busy = r.status === 429 || r.status === 529 || r.status >= 500;
-    if (busy && attempt === 0 && msLeft > 30_000) { await new Promise((ok) => setTimeout(ok, 3_000)); continue; }
+    if (busy && attempt === 0 && until - Date.now() > 30_000) { await new Promise((ok) => setTimeout(ok, 3_000)); continue; }
     throw new Error(`Claude answered ${r.status}${j?.error?.type ? ` (${j.error.type})` : ''}`);
   }
 }

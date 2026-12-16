@@ -19,7 +19,7 @@ SERVICE=$(sed -n 's/service key: //p' /tmp/shim.log)
 rm -f /tmp/claude_stub.log
 cd "$HERE" && node claude_stub.mjs > /tmp/claude_stub.out 2>&1 &
 SUPABASE_URL=http://localhost:54321 SUPABASE_ANON_KEY=$ANON SUPABASE_SERVICE_ROLE_KEY=$SERVICE ANTHROPIC_API_KEY=stub \
-  CONSULTANT_CLAUDE_URL=http://127.0.0.1:54331/v1/messages OPENROUTER_API_KEY=stub CONSULTANT_OPENROUTER_URL=http://127.0.0.1:54331/api/v1 NO_PROXY=localhost,127.0.0.1 \
+  CONSULTANT_CLAUDE_URL=http://127.0.0.1:54331/v1/messages CONSULTANT_SELF_URL=http://127.0.0.1:54330 CONSULTANT_HOP_TEST=1 OPENROUTER_API_KEY=stub CONSULTANT_OPENROUTER_URL=http://127.0.0.1:54331/api/v1 NO_PROXY=localhost,127.0.0.1 \
   DENO_SERVE_ADDRESS=tcp:127.0.0.1:54330 "$HERE/node_modules/.bin/deno" run --allow-net --allow-env "$HERE/../../supabase/functions/consultant/index.ts" > /tmp/consultant.log 2>&1 &
 # The archive (migration 0055): the real edge function under Deno; the shim keeps its files under /tmp/e2e-storage.
 rm -rf /tmp/e2e-storage
