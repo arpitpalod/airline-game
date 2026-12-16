@@ -26,7 +26,7 @@ interface PlayerAction { fn: string; title: string; say: string | null; fields: 
 const usePlayerActions = () =>
   useQuery({ queryKey: ['action-list'], queryFn: () => call<PlayerAction[]>('action_list', { p_consultant: true }), staleTime: Infinity });
 export interface ConsultantReport {
-  id: string; game_day: number; created_at: string; status: 'working' | 'done' | 'failed'; fee_inr: number; model: string | null; band?: string | null;
+  id: string; game_day: number; created_at: string; alive_at?: string | null; status: 'working' | 'done' | 'failed'; fee_inr: number; model: string | null; band?: string | null;
   firm?: string | null;   // 0080: written under a firm's hire
   tokens_in: number; tokens_cached: number; tokens_out: number; cost_usd: number; error: string | null;
   report: { summary: string; problems: { title: string; evidence: string; tag: Tag }[]; actions: ConsultantAction[];
@@ -34,7 +34,8 @@ export interface ConsultantReport {
 }
 
 const TAG_TONE: Record<Tag, 'good' | 'info' | 'warn'> = { Certain: 'good', Likely: 'info', Guessing: 'warn' };
-const STUCK_MS = 10 * 60_000;
+const STUCK_MS = 10 * 60_000;   // since 0083 from its last sign of life, as the server counts it (consultant_stall_minutes)
+const quiet = (r: { created_at: string; alive_at?: string | null }) => Date.now() - Date.parse(r.alive_at ?? r.created_at);
 
 function useStatus() {
   const { airline, world } = useGame();
@@ -48,6 +49,7 @@ function useReports() {
   return useQuery({
     queryKey: ['a', airline.id, 'consultant_reports'],
     queryFn: () => rows<ConsultantReport>(supabase.from('consultant_reports').select('*').eq('airline_id', airline.id)
+      .is('exam_id', null)   // 0083: the consultant exam's reports are an admin's test, not advice to the airline
       .order('created_at', { ascending: false }).limit(10)),
     refetchInterval: (q) => ((q.state.data as ConsultantReport[] | undefined)?.some((r) => r.status === 'working') ? 4000 : false),
   });
@@ -67,7 +69,7 @@ export function Consultant() {
   const usable = (bands.data ?? []).filter((b) => b.models.some((m) => m.active));
   const picked = band ?? usable.find((b) => b.default)?.key ?? null;
   const list = reports.data ?? [];
-  const working = list.some((r) => r.status === 'working' && Date.now() - Date.parse(r.created_at) < STUCK_MS);
+  const working = list.some((r) => r.status === 'working' && quiet(r) < STUCK_MS);
 
   async function ask() {
     setAsking(true);
@@ -140,7 +142,7 @@ function feeRule(s: ConsultantStatus) {
 
 function ReportCard({ r, open, admin }: { r: ConsultantReport; open: boolean; admin: boolean }) {
   const [show, setShow] = useState(open);
-  const stuck = r.status === 'working' && Date.now() - Date.parse(r.created_at) >= STUCK_MS;
+  const stuck = r.status === 'working' && quiet(r) >= STUCK_MS;
   const head = (
     <div className="row link" style={{ justifyContent: 'space-between', alignItems: 'center' }} onClick={() => setShow(!show)}>
       <div><h2 style={{ margin: 0 }}>Week {weekOf(r.game_day)}</h2><div className="tiny muted">{new Date(r.created_at).toLocaleString()}</div></div>

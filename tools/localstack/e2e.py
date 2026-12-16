@@ -674,7 +674,10 @@ with sync_playwright() as p:
     assert [r['name'] for r in tq['results']] == ['connection_quote', 'price_quote', 'connection_quote'], tq['results']
     assert '"error"' not in tq['results'][0]['content'] and '"error"' not in tq['results'][1]['content'], tq['results']
     assert "not one of this airline's routes" in tq['results'][2]['content'], tq['results'][2]
-    assert tr['fn_version'] == 7 and tr['band'] == 'mid' and tr['end']['ok'] and tr['opening'].startswith("Write this week's report"), tr.get('end')
+    assert tr['fn_version'] == 8 and tr['band'] == 'mid' and tr['end']['ok'] and tr['opening'].startswith("Write this week's report"), tr.get('end')
+    # 0083: no clock: the run hands the report on (here before every turn but a run's first: CONSULTANT_HOP_TEST)
+    assert tr['end']['runs'] == 3 and [r['hop'] for r in tr['runs']] == [0, 1, 2] and [x['run'] for x in tr['turns']] == [0, 1, 2], tr['runs']
+    assert sql("select (report->>'runs') || ' ' || (alive_at is not null) || ' ' || (select count(*) from game.consultant_states) from consultant_reports") == '3 true 0'
     assert [b['type'] for b in t1['content']] == ['text', 'tool_use', 'tool_use', 'tool_use'] and t1['stop_reason'] == 'tool_use'
     assert [r['name'] for r in t1['results']] == ['overview', 'routes', 'fleet'] and all(r['content'] and r['chars'] > 0 for r in t1['results'])
     assert t1['attempts'][0]['status'] == 200 and t1['usage']['cache_creation_input_tokens'] == 2600
@@ -779,7 +782,7 @@ with sync_playwright() as p:
     assert [m['role'] for m in orq[2]['body']['messages']] == ['system', 'user', 'assistant', 'tool', 'tool'], [m['role'] for m in orq[2]['body']['messages']]
     assert [c['function']['name'] for c in orq[2]['body']['messages'][2]['tool_calls']] == ['brief', 'routes']
     tr = json.loads(sql("select t.trace::text from consultant_traces t join consultant_reports r on r.id = t.report_id where r.band = 'budget'"))
-    assert tr['fn_version'] == 7 and tr['models'][0] == 'openrouter:stub/busy:free' and tr['turns'][0]['model'] == 'openrouter:stub/fine:free', tr.get('models')
+    assert tr['fn_version'] == 8 and tr['models'][0] == 'openrouter:stub/busy:free' and tr['turns'][0]['model'] == 'openrouter:stub/fine:free', tr.get('models')
     assert 'openrouter:stub/busy:free failed (OpenRouter answered 429' in tr['turns'][0]['attempts'][1]['fallback'], tr['turns'][0]['attempts']
     assert tr['turns'][1]['usage'] == {'input_tokens': 3900, 'cache_creation_input_tokens': 0, 'cache_read_input_tokens': 0, 'output_tokens': 250}
     assert sql("select fails || ' ' || (last_fail like '%429%') from ai_models where id = 'openrouter:stub/busy:free'") == '1 true'
@@ -845,6 +848,32 @@ with sync_playwright() as p:
     expect(fa.locator('[data-admin-firm="banyan"]')).to_contain_text('1 of'); expect(fa.locator('[data-admin-firm="banyan"]')).to_contain_text('1 reports')
     expect(fa.locator('[data-admin-hire]')).to_have_count(2)
     fa.scroll_into_view_if_needed(); shot(page, 'p58-admin-firms')
+
+    print('the consultant exam (migration 0083): with the world paused, every firm reports on the same airlines, then each is run forward with and without the advice')
+    ex = page.locator('[data-admin="exam"]'); ex.wait_for()
+    expect(ex).to_contain_text('Pause the world to run it')
+    sql("update game_params set num = 2 where key = 'exam_airlines'"); sql("update game_params set num = 1 where key = 'exam_weeks'")
+    sql(f"update worlds set status = 'paused', paused_at = now() where id = '{WORLD}'")
+    page.reload(); ex = page.locator('[data-admin="exam"]'); ex.wait_for()
+    ex.get_by_role('button', name='Run the exam').click()
+    toast_ok(page, 'Exam started: 3 firms, 2 airlines')
+    for _ in range(90):
+        if sql("select status from consultant_exams order by created_at desc limit 1") != 'writing': break
+        time.sleep(1)
+    assert sql("select status from consultant_exams order by created_at desc limit 1") == 'scoring', sql("select string_agg(coalesce(firm, '-') || ':' || status, ' ') from consultant_exam_runs")
+    assert sql("select count(*) from consultant_reports where exam_id is not null and status = 'done' and fee_inr = 0") == '6'
+    assert sql("select count(distinct band) || ' ' || bool_and(report ? 'runs') from consultant_reports where exam_id is not null") == '3 true'
+    expect(page.get_by_text('Budget stub report')).to_have_count(0)   # the exam's reports are not shown to the airline
+    for _ in range(12):
+        if sql("select game.exam_score_step()") in ('done', 'idle'): break
+    assert sql("select status || ' ' || jsonb_array_length(result->'firms') from consultant_exams order by created_at desc limit 1") == 'done 3'
+    gd = sql("select game_day from consultant_exams order by created_at desc limit 1")
+    assert sql(f"select status || ' ' || game_day from worlds where id = '{WORLD}'") == f"paused {gd}", 'the exam moved the world'
+    page.reload(); ex = page.locator('[data-admin="exam"]'); ex.wait_for()
+    expect(ex.locator('[data-exam-firm]')).to_have_count(3)
+    expect(ex).to_contain_text('Extra profit over 1 week against no advice')
+    ex.scroll_into_view_if_needed(); shot(page, 'p59-admin-exam')
+    sql(f"update worlds set status = 'running', paused_at = null where id = '{WORLD}'")
 
     print('the logs (migration 0051): the player\'s decisions, join attempts, a crash the app reports')
     uid = sql(f"select id from auth.users where email = '{EMAIL}'")
