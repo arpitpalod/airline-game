@@ -1,0 +1,55 @@
+import { guard, gh, REPO } from '../lib/core.js';
+const SYSTEM = `You advise the owner of an airline business game (repo ${REPO}). He is not a programmer: use short, plain English.
+Read files before claiming anything about the game. docs/SPEC.md is the rule book and is huge: use search_file, then read only the part needed. CLAUDE.md holds build notes.
+You cannot change anything. When a change is agreed, write a short numbered task he can send with the "Build this" button, including how to test it.`;
+const fn = (name, description, props) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties: props, required: Object.keys(props) } } });
+const s = { type: 'string' }, n = { type: 'integer' };
+const TOOLS = [
+  fn('list_files', 'List files under a folder ("" for all top folders)', { folder: s }),
+  fn('search_file', 'Find lines containing a word in one file', { path: s, word: s }),
+  fn('read_file', 'Read up to 150 lines of a file from a line number', { path: s, from_line: n }),
+];
+async function text(path) {
+  const d = await gh(`/contents/${path.split('/').map(encodeURIComponent).join('/')}`);
+  const raw = d.content || (await gh(`/git/blobs/${d.sha}`)).content;
+  return Buffer.from(raw, 'base64').toString('utf8').split('\n');
+}
+async function run(name, a) {
+  if (name === 'list_files') {
+    const { tree } = await gh('/git/trees/main?recursive=1');
+    const f = a.folder?.replace(/\/$/, '');
+    return tree.filter(t => t.type === 'blob' && (f ? t.path.startsWith(f + '/') : t.path.split('/').length <= 2)).map(t => t.path).slice(0, 300).join('\n');
+  }
+  const lines = await text(a.path);
+  if (name === 'search_file')
+    return lines.flatMap((l, i) => l.toLowerCase().includes(String(a.word).toLowerCase()) ? [`${i + 1}: ${l.slice(0, 160)}`] : []).slice(0, 30).join('\n') || 'no match';
+  const from = Math.max(1, a.from_line || 1);
+  return lines.slice(from - 1, from + 149).join('\n').slice(0, 8000);
+}
+export default async function handler(req, res) {
+  if (!guard(req, res)) return;
+  try {
+    const { model, messages } = req.body;
+    const chat = [{ role: 'system', content: SYSTEM }, ...messages.slice(-12)];
+    let cost = 0;
+    for (let turn = 0; turn < 8; turn++) {
+      const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, messages: chat, max_tokens: 2000, usage: { include: true }, ...(turn < 7 && { tools: TOOLS }) }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.choices) throw new Error(d.error?.message || 'The model did not answer.');
+      cost += d.usage?.cost || 0;
+      const m = d.choices[0].message;
+      if (!m.tool_calls?.length) return res.json({ reply: m.content || '(empty answer, try again)', cost });
+      chat.push(m);
+      for (const c of m.tool_calls) {
+        let out;
+        try { out = await run(c.function.name, JSON.parse(c.function.arguments || '{}')); } catch (e) { out = e.message; }
+        chat.push({ role: 'tool', tool_call_id: c.id, content: String(out) });
+      }
+    }
+    res.json({ reply: 'I read too much without finishing. Ask a narrower question.', cost });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+}
