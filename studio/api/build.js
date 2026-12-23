@@ -44,8 +44,14 @@ const save = (c, extra, model) => {
   return gh(`/issues/${c.number}`, 'PATCH', { body: body(d, model || c.model) });
 };
 async function start(c, model) {
-  await save(c, { started: new Date().toISOString(), model }, model);
-  await comment(c.number, DO);
+  await save(c, { started: new Date().toISOString(), fixing: null, model }, model);
+  try {
+    await comment(c.number, DO);
+  } catch (e) {
+    // Do not leave a card falsely marked as building when GitHub rejected the trigger.
+    try { await save(c, { started: null, fixing: null, model }, model); } catch {}
+    throw new Error(`GitHub rejected the OpenCode trigger: ${e.message}`);
+  }
 }
 
 export default async function handler(req, res) {
@@ -78,8 +84,13 @@ export default async function handler(req, res) {
     } else if (action === 'fix') {
       if (!card || !['failed', 'ready'].includes(card.stage)) throw new Error('Nothing to fix. Refresh.');
       await save(card, { started: new Date().toISOString(), fixing: card.pr?.sha, model }, model);
-      if (card.pr) await comment(card.pr.number, `/oc ${card.pr.failed.length ? `These checks failed: ${card.pr.failed.join(', ')}. Run them, find the cause and fix it.` : 'This cannot go live, probably because main moved. Bring the branch up to date and fix any clash.'} Never weaken or delete an existing check.`);
-      else await comment(card.number, DO);
+      try {
+        if (card.pr) await comment(card.pr.number, `/oc ${card.pr.failed.length ? `These checks failed: ${card.pr.failed.join(', ')}. Run them, find the cause and fix it.` : 'This cannot go live, probably because main moved. Bring the branch up to date and fix any clash.'} Never weaken or delete an existing check.`);
+        else await comment(card.number, DO);
+      } catch (e) {
+        try { await save(card, { started: null, fixing: null, model }, model); } catch {}
+        throw new Error(`GitHub rejected the OpenCode fix trigger: ${e.message}`);
+      }
     } else if (action === 'approve') {
       const pr = card ? card.pr : others.find(p => p.number === +number);
       if (!pr || pr.sha !== sha) throw new Error('It changed since you looked. Refresh.');

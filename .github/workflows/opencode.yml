@@ -1,4 +1,5 @@
 name: Build from chat
+run-name: Build issue #${{ github.event.issue.number }} — ${{ github.event.issue.title }}
 on:
   issue_comment:
     types: [created]
@@ -8,11 +9,10 @@ jobs:
     if: github.event.comment.user.login == github.repository_owner && startsWith(github.event.comment.body, '/oc')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # OpenCode exchanges the OIDC token for its GitHub App installation token.
+    # The App installation itself must have Contents, Issues and Pull requests write access.
     permissions:
       id-token: write
-      contents: read
-      pull-requests: read
-      issues: read
     steps:
       - uses: actions/checkout@v6
         with:
