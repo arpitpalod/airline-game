@@ -10,9 +10,17 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+        with: { fetch-depth: 2 }
+      # The long game-rule tests only matter when the database or the tests change. Anything else passes at once.
+      - id: changed
+        run: |
+          FILES=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          if echo "$FILES" | grep -qE '^(supabase|tools|\.github)/'; then echo "rules=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.changed.outputs.rules == 'true'
+        uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - working-directory: tools/pgtest
+      - if: steps.changed.outputs.rules == 'true'
+        working-directory: tools/pgtest
         run: npm i --no-save @electric-sql/pglite@0.6.4 && node run.mjs ../../supabase/migrations
   app:
     runs-on: ubuntu-latest
