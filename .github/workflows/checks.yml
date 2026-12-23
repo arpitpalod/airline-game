@@ -5,7 +5,11 @@ on:
 permissions:
   contents: read
 jobs:
-  game-rules:
+  rules-part:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -21,7 +25,14 @@ jobs:
         with: { node-version: 22 }
       - if: steps.changed.outputs.rules == 'true'
         working-directory: tools/pgtest
-        run: npm i --no-save @electric-sql/pglite@0.6.4 && node run.mjs ../../supabase/migrations
+        run: npm i --no-save @electric-sql/pglite@0.6.4 && node run.mjs ../../supabase/migrations --part ${{ matrix.part }}
+  # One name for the app's "Changes" screen to look at: passes only if all three parts did.
+  game-rules:
+    needs: rules-part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.rules-part.result }}" = "success"
   app:
     runs-on: ubuntu-latest
     steps:

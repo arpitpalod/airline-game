@@ -208,73 +208,19 @@ if (only > 0) {
   console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
   process.exit(failed ? 1 : 0);
 }
-await checks2a(t);
-await checks2b(t, process.argv.includes('--perf'));
-await checks2c(t);
-await checks2d(t);
-await checks30(t);   // 0044, in the same quiet setting as checks_2d (no pre-launch, no selling ahead)
-await checks3(t);
-await checks4(t);
-await checks5(t);
-await checks6(t);
-await checks7(t);
-await checks8(t);
-await checks9(t);
-await checks10(t);
-await checks11(t);
-await checks12(t);
-await checks13(t);
-await checks14(t);
-await checks15(t);
-await checks16(t);
-await checks17(t);
-await checks18(t);
-await checks19(t);
-await checks20(t);
-await checks21(t);
-await checks22(t);
-await checks23(t);
-await checks24(t);
-await checks25(t);
-await checks26(t);
-await checks27(t);
-await checks28(t);
-await checks29(t);
-await checks31(t);
-await checks32(t);
-await checks33(t);
-await checks34(t);
-await checks35(t);
-await checks36(t);
-await checks37(t);
-await checks38(t);
-await checks39(t);   // 0053, the data bank: reads only
-await checks40(t);   // 0054, every flight week kept and its week-by-week history
-await checks41(t);   // 0055, old week-by-week detail moves to files
-await checks42(t);   // 0056, the score
-await checks43(t);   // 0057, autopilot prices from what it has learned
-await checks44(t);   // 0058, a new airline starts on a price list
-await checks45(t);   // 0059, studies feed autopilot; markets as autopilot sees them
-await checks46(t);   // 0060, the CEO's chair: capacity, score and why
-await checks47(t);   // 0061, the CEO's chair: flight weeks, the picture and the forecast call
-await checks48(t);   // 0062, a fresh Test World
-await checks49(t);   // 0063, the price test
-await checks50(t);   // 0064, autopilot's learning switched on
-await checks51(t);   // 0065, the register of what a player can do, read by the consultant
-await checks52(t);   // 0066, autopilot on a route, with its health
-await checks53(t);   // 0067, the old selling screens and their functions go
-await checks54(t);   // 0068, the result of a forecast set by hand
-await checks55(t);   // 0069, connections: each setting's money before it is chosen
-await checks56(t);   // 0070, connections where nobody flies direct
-await checks57(t);   // 0072, the connections data bank
-await checks58(t);   // 0074, the consultant's list
-await checks59(t);   // 0075, the consultant's door and passes
-await checks60(t);   // 0076, week-by-week sales for connections, city pairs and the world
-await checks65(t);   // 0082, which fare sold how many seats (it runs here, beside the books it adds to)
-await checks61(t);   // 0078, the consultant's brief and the AI bill
-await checks62(t);   // 0079, bands of models for the consultant
-await checks63(t);   // 0080, consultant firms and hiring
-await checks64(t);   // 0081, each firm's knowledge bank
-await checks66(t);   // 0083, reports with no clock and the consultant exam
+// Every check file, in the order it runs. Add new ones at the end.
+// --part 1|2|3 runs one third, so that GitHub can run the three side by side. Part 1 is long because the checks in it
+// build on each other. A new check falls into part 3 by itself.
+const ALL = [checks2a, checks2b, checks2c, checks2d, checks30, checks3, checks4, checks5, checks6, checks7,
+  checks8, checks9, checks10, checks11, checks12, checks13, checks14, checks15, checks16, checks17,
+  checks18, checks19, checks20, checks21, checks22, checks23, checks24, checks25, checks26, checks27,
+  checks28, checks29, checks31, checks32, checks33, checks34, checks35, checks36, checks37, checks38,
+  checks39, checks40, checks41, checks42, checks43, checks44, checks45, checks46, checks47, checks48,
+  checks49, checks50, checks51, checks52, checks53, checks54, checks55, checks56, checks57, checks58,
+  checks59, checks60, checks65, checks61, checks62, checks63, checks64, checks66];
+const part = Number(process.argv[process.argv.indexOf('--part') + 1]) * (process.argv.includes('--part') ? 1 : 0);
+const [from, to] = { 0: [0, ALL.length], 1: [0, ALL.indexOf(checks43)], 2: [ALL.indexOf(checks43), ALL.indexOf(checks54)],
+  3: [ALL.indexOf(checks54), ALL.length] }[part];
+for (const check of ALL.slice(from, to)) await check(t, process.argv.includes('--perf'));
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
