@@ -107,7 +107,7 @@ jobs:
           CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
         run: |
           set -euo pipefail
-          npm install --prefix studio --no-audit --no-fund
+          npm install --prefix studio --no-save --package-lock=false --no-audit --no-fund
           export CARD_TITLE="$(printf '%s' "$CARD_TITLE_B64" | base64 -d)"
           export CARD_BODY="$(printf '%s' "$CARD_BODY_B64" | base64 -d)"
           export VERCEL_GIT_COMMIT_REF="$(git branch --show-current)"
