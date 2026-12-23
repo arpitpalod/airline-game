@@ -26,7 +26,7 @@ async function tree() {
 async function readRepoFile(path) {
   const cached = fileCache.get(path);
   if (cached && Date.now() - cached.at < FILE_TTL) return cached.content;
-  const result = await gh('/contents/' + path.split('/').map(encodeURIComponent).join(''));
+  const result = await gh('/contents/' + path.split('/').map(encodeURIComponent).join('/'));
   const raw = result.content || (await gh('/git/blobs/' + result.sha)).content;
   const content = Buffer.from(raw, 'base64').toString('utf8');
   fileCache.set(path, { content, at: Date.now() });
