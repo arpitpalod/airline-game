@@ -36,13 +36,17 @@ export default async function handler(req, res) {
       const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages: chat, max_tokens: 2000, usage: { include: true }, ...(turn < 7 && { tools: TOOLS }) }),
+        body: JSON.stringify({ model, messages: chat, max_tokens: 8000, reasoning: { effort: 'low' }, usage: { include: true }, ...(turn < 7 && { tools: TOOLS }) }),
       });
       const d = await r.json();
       if (!r.ok || !d.choices) throw new Error(d.error?.message || 'The model did not answer.');
       cost += d.usage?.cost || 0;
       const m = d.choices[0].message;
-      if (!m.tool_calls?.length) return res.json({ reply: m.content || '(empty answer, try again)', cost });
+      if (!m.tool_calls?.length) {
+        if (m.content?.trim()) return res.json({ reply: m.content, cost });
+        if (turn < 7) { chat.push({ role: 'user', content: 'Your reply was empty. Answer now, in plain words.' }); continue; }
+        return res.json({ reply: `The model ${model} gave no words (reason: ${d.choices[0].finish_reason || 'unknown'}). Pick another model at the top.`, cost });
+      }
       chat.push(m);
       for (const c of m.tool_calls) {
         let out;
