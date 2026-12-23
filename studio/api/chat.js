@@ -11,7 +11,7 @@ const TOOLS = [
   fn('list_files', 'List files under a folder ("" for all top folders)', { folder: s }),
   fn('search_file', 'Find lines containing a word in one file', { path: s, word: s }),
   fn('read_file', 'Read up to 150 lines of a file from a line number', { path: s, from_line: n }),
-  fn('inspect_database', 'Inspect the live Supabase API schema, exposed tables, columns, references, and RPC functions. This does not return table rows.', { section: { type: 'string', enum: ['all', 'tables', 'relationships', 'functions'] } }),
+  fn('inspect_database', 'Inspect the live Supabase API schema, exposed tables, columns, references, and RPC functions. This does not return table rows.', { section: { type: 'string', enum: ['all', 'tables', 'table', 'relationships', 'functions'] }, table: s }, ['section']),
   fn('query_database', 'Read live rows from one exposed public table. Results remain subject to Supabase Row Level Security. Use inspect_database first.', {
     table: s,
     columns: { type: 'array', items: s },
@@ -25,7 +25,7 @@ async function text(path) {
   return Buffer.from(raw, 'base64').toString('utf8').split('\n');
 }
 async function run(name, a) {
-  if (name === 'inspect_database') return inspectDatabase(a.section || 'all');
+  if (name === 'inspect_database') return inspectDatabase(a.section || 'all', a.table);
   if (name === 'query_database') return queryDatabase(a);
   if (name === 'list_files') {
     const { tree } = await gh('/git/trees/main?recursive=1');
