@@ -1,1 +1,9 @@
-{ "name": "airline-dev-studio", "private": true, "type": "module", "engines": { "node": "22.x" } }
+{
+  "name": "airline-dev-studio",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "22.x" },
+  "dependencies": {
+    "pg": "8.16.3"
+  }
+}
