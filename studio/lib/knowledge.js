@@ -2,7 +2,9 @@ import { gh } from './core.js';
 import { searchDatabaseCatalogue } from './database.js';
 
 let treeCache;
+let treeCacheRef;
 let treeCachedAt = 0;
+const sourceRef = () => process.env.VERCEL_GIT_COMMIT_REF || 'main';
 const fileCache = new Map();
 const TREE_TTL = 5 * 60_000;
 const FILE_TTL = 5 * 60_000;
@@ -15,21 +17,25 @@ const score = (value, terms) => {
 };
 
 async function tree() {
-  if (treeCache && Date.now() - treeCachedAt < TREE_TTL) return treeCache;
-  const result = await gh('/git/trees/main?recursive=1');
+  const ref = sourceRef();
+  if (treeCache && treeCacheRef === ref && Date.now() - treeCachedAt < TREE_TTL) return treeCache;
+  const result = await gh('/git/trees/' + encodeURIComponent(ref) + '?recursive=1');
   if (result.truncated) throw new Error('GitHub returned a truncated repository tree; refusing to build an incomplete project map.');
   treeCache = (result.tree || []).filter(item => item.type === 'blob').map(item => item.path);
+  treeCacheRef = ref;
   treeCachedAt = Date.now();
   return treeCache;
 }
 
 async function readRepoFile(path) {
-  const cached = fileCache.get(path);
+  const ref = sourceRef();
+  const cacheKey = ref + ':' + path;
+  const cached = fileCache.get(cacheKey);
   if (cached && Date.now() - cached.at < FILE_TTL) return cached.content;
-  const result = await gh('/contents/' + path.split('/').map(encodeURIComponent).join('/'));
+  const result = await gh('/contents/' + path.split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent(ref));
   const raw = result.content || (await gh('/git/blobs/' + result.sha)).content;
   const content = Buffer.from(raw, 'base64').toString('utf8');
-  fileCache.set(path, { content, at: Date.now() });
+  fileCache.set(cacheKey, { content, at: Date.now() });
   return content;
 }
 
@@ -50,7 +56,7 @@ export async function projectMap() {
   const migrations = paths.filter(p => p.startsWith('supabase/migrations/') && p.endsWith('.sql')).sort();
   return {
     repository: 'arpitpalod/airline-game',
-    branch: 'main',
+    branch: sourceRef(),
     total_files: paths.length,
     sections,
     migration_count: migrations.length,
