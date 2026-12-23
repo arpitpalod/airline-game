@@ -1,18 +1,195 @@
-const base = () => String(process.env.SUPABASE_URL || '').replace(/\/$/, '');
-const key = () => process.env.SUPABASE_ANON_KEY || '';
+import pg from 'pg';
+
+const { Pool } = pg;
+let pool;
 let cachedSpec;
 let cachedAt = 0;
 
+const base = () => String(process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const key = () => process.env.SUPABASE_ANON_KEY || '';
+const directUrl = () => process.env.STUDIO_DATABASE_URL || '';
+
 function config() {
-  if (!base() || !key()) throw new Error('Database connection is not configured for this preview. Add SUPABASE_URL and SUPABASE_ANON_KEY to the Vercel Preview environment.');
+  if (directUrl()) return;
+  if (!base() || !key()) throw new Error('Database connection is not configured for this preview. Add STUDIO_DATABASE_URL to the Vercel Preview environment.');
 }
-async function spec() {
+
+function dbPool() {
+  if (!directUrl()) throw new Error('Direct database access is not configured. Add STUDIO_DATABASE_URL to the Vercel Preview environment.');
+  if (!pool) {
+    pool = new Pool({
+      connectionString: directUrl(),
+      max: 1,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 8_000,
+      statement_timeout: 10_000,
+      query_timeout: 12_000,
+      application_name: 'airline-dev-studio-readonly'
+    });
+    pool.on('error', () => {});
+  }
+  return pool;
+}
+
+async function withReadOnly(run) {
+  const client = await dbPool().connect();
+  let inTransaction = false;
+  try {
+    await client.query('BEGIN READ ONLY');
+    inTransaction = true;
+    const result = await run(client);
+    await client.query('COMMIT');
+    inTransaction = false;
+    return result;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query('ROLLBACK'); } catch {}
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+const trim = value => {
+  const out = JSON.stringify(value, null, 2);
+  return out.length > 14_000 ? out.slice(0, 14_000) + '\n...[output truncated]' : out;
+};
+const quoteIdent = value => '"' + String(value).replace(/"/g, '""') + '"';
+const allowedOperators = new Set(['eq','neq','gt','gte','lt','lte','is','like','ilike']);
+const sqlOperators = { eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=', is: 'IS NOT DISTINCT FROM', like: 'LIKE', ilike: 'ILIKE' };
+
+async function directInspect(section = 'all', tableName) {
+  return withReadOnly(async client => {
+    const tablesResult = await client.query(`
+      SELECT t.table_name AS table, t.table_type,
+             COUNT(c.column_name)::int AS column_count
+      FROM information_schema.tables t
+      LEFT JOIN information_schema.columns c
+        ON c.table_schema = t.table_schema AND c.table_name = t.table_name
+      WHERE t.table_schema = 'public'
+        AND t.table_type IN ('BASE TABLE', 'VIEW', 'FOREIGN')
+      GROUP BY t.table_name, t.table_type
+      ORDER BY t.table_name
+    `);
+    if (section === 'tables') return trim({ schema: 'public', access_mode: 'direct read-only role (BYPASSRLS)', tables: tablesResult.rows });
+
+    if (section === 'table') {
+      if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(String(tableName || ''))) throw new Error('Pass a valid table name from inspect_database(section="tables").');
+      const exists = tablesResult.rows.some(row => row.table === tableName);
+      if (!exists) throw new Error('Unknown public table. Run inspect_database(section="tables") first.');
+      const columns = await client.query(`
+        SELECT c.column_name AS name, c.data_type, c.udt_name, c.is_nullable,
+               c.column_default, (pk.column_name IS NOT NULL) AS primary_key
+        FROM information_schema.columns c
+        LEFT JOIN (
+          SELECT kcu.table_name, kcu.column_name
+          FROM information_schema.table_constraints tc
+          JOIN information_schema.key_column_usage kcu
+            ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+          WHERE tc.table_schema = 'public' AND tc.constraint_type = 'PRIMARY KEY'
+        ) pk ON pk.table_name = c.table_name AND pk.column_name = c.column_name
+        WHERE c.table_schema = 'public' AND c.table_name = $1
+        ORDER BY c.ordinal_position
+      `, [tableName]);
+      return trim({ schema: 'public', table: tableName, columns: columns.rows, access_mode: 'direct read-only role (BYPASSRLS)' });
+    }
+
+    if (section === 'relationships' || section === 'all') {
+      const rel = await client.query(`
+        SELECT tc.table_name AS table, kcu.column_name AS column,
+               ccu.table_name AS referenced_table, ccu.column_name AS referenced_column,
+               tc.constraint_name
+        FROM information_schema.table_constraints tc
+        JOIN information_schema.key_column_usage kcu
+          ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+        JOIN information_schema.constraint_column_usage ccu
+          ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
+        WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public'
+        ORDER BY tc.table_name, kcu.ordinal_position
+      `);
+      if (section === 'relationships') return trim({ relationships: rel.rows, access_mode: 'direct read-only role (BYPASSRLS)' });
+      const funcs = await client.query(`
+        SELECT p.proname AS name,
+               pg_get_function_identity_arguments(p.oid) AS arguments,
+               pg_get_function_result(p.oid) AS returns
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.prokind = 'f'
+        ORDER BY p.proname
+      `);
+      return trim({
+        schema: 'public',
+        access_mode: 'direct read-only role (BYPASSRLS)',
+        tables: tablesResult.rows,
+        relationships: rel.rows,
+        functions: funcs.rows
+      });
+    }
+
+    if (section === 'functions') {
+      const funcs = await client.query(`
+        SELECT p.proname AS name,
+               pg_get_function_identity_arguments(p.oid) AS arguments,
+               pg_get_function_result(p.oid) AS returns
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.prokind = 'f'
+        ORDER BY p.proname
+      `);
+      return trim({ functions: funcs.rows, access_mode: 'direct read-only role (BYPASSRLS)' });
+    }
+    return trim({ schema: 'public', access_mode: 'direct read-only role (BYPASSRLS)', tables: tablesResult.rows });
+  });
+}
+
+async function directQuery({ table, columns = ['*'], filters = [], limit = 30 }) {
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(String(table || ''))) throw new Error('Invalid public table name.');
+  return withReadOnly(async client => {
+    const exists = await client.query(
+      "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1 AND table_type IN ('BASE TABLE', 'VIEW', 'FOREIGN')",
+      [table]
+    );
+    if (!exists.rowCount) throw new Error('Unknown public table. Run inspect_database(section="tables") first.');
+    const columnResult = await client.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
+      [table]
+    );
+    const known = new Set(columnResult.rows.map(row => row.column_name));
+    const selected = !Array.isArray(columns) || columns.length === 0 || (columns.length === 1 && columns[0] === '*') ? '*' : columns;
+    if (selected !== '*' && (!Array.isArray(selected) || selected.length > 80 || selected.some(c => typeof c !== 'string' || !known.has(c))))
+      throw new Error('One or more selected columns are not in the table schema.');
+    const projection = selected === '*' ? '*' : selected.map(quoteIdent).join(', ');
+    const values = [];
+    const where = [];
+    for (const filter of (Array.isArray(filters) ? filters : []).slice(0, 20)) {
+      if (!filter || !known.has(filter.column) || !allowedOperators.has(filter.operator))
+        throw new Error('Invalid filter. Use a known column and one of eq, neq, gt, gte, lt, lte, is, like, ilike.');
+      values.push(filter.value == null ? null : String(filter.value));
+      where.push(quoteIdent(filter.column) + ' ' + sqlOperators[filter.operator] + ' $' + values.length);
+    }
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 30));
+    values.push(safeLimit);
+    const sql = 'SELECT ' + projection + ' FROM public.' + quoteIdent(table)
+      + (where.length ? ' WHERE ' + where.join(' AND ') : '')
+      + ' LIMIT $' + values.length;
+    const result = await client.query(sql, values);
+    return trim({
+      table,
+      rows_returned: result.rows.length,
+      limit: safeLimit,
+      access_mode: 'direct read-only role (BYPASSRLS)',
+      rls_note: 'This dedicated database role has BYPASSRLS, so results can include rows hidden from application users by RLS. The connection is read-only and each request runs in a READ ONLY transaction.',
+      rows: result.rows
+    });
+  });
+}
+
+// Keep the existing REST path as a safe fallback until STUDIO_DATABASE_URL is configured.
+async function restSpec() {
   config();
   if (cachedSpec && Date.now() - cachedAt < 60_000) return cachedSpec;
   const r = await fetch(base() + '/rest/v1/', {
     headers: { apikey: key(), Authorization: 'Bearer ' + key(), Accept: 'application/openapi+json' },
-    signal: AbortSignal.timeout(10_000),
-    cache: 'no-store'
+    signal: AbortSignal.timeout(10_000), cache: 'no-store'
   });
   if (!r.ok) throw new Error('Supabase schema request failed (' + r.status + '). Check API exposure and credentials.');
   cachedSpec = await r.json();
@@ -21,56 +198,40 @@ async function spec() {
 }
 const definitions = s => s.definitions || s.components?.schemas || {};
 const paths = s => s.paths || {};
-const trim = value => {
-  const out = JSON.stringify(value, null, 2);
-  return out.length > 14_000 ? out.slice(0, 14_000) + '\n...[output truncated]' : out;
-};
 
-export async function inspectDatabase(section = 'all', tableName) {
-  const s = await spec();
-  const defs = definitions(s);
-  const p = paths(s);
+async function restInspect(section = 'all', tableName) {
+  const s = await restSpec();
+  const defs = definitions(s), p = paths(s);
   const exposed = Object.entries(p).filter(([path, methods]) => !path.startsWith('/rpc/') && methods.get);
   const tables = exposed.map(([path]) => {
-    const name = path.replace(/^\\//, '');
+    const name = path.replace(/^\//, '');
     const definition = defs[name] || {};
     return { table: name, description: definition.description || '', column_count: Object.keys(definition.properties || {}).length };
   });
-  const functions = Object.keys(p).filter(path => path.startsWith('/rpc/')).map(path => ({
-    name: path.slice(5), methods: Object.keys(p[path] || {})
-  }));
-  if (section === 'functions') return trim({ functions });
+  const functions = Object.keys(p).filter(path => path.startsWith('/rpc/')).map(path => ({ name: path.slice(5), methods: Object.keys(p[path] || {}) }));
+  if (section === 'functions') return trim({ functions, access_mode: 'anon REST fallback (RLS applies)' });
   if (section === 'table') {
     if (!tableName || !p['/' + tableName]?.get) throw new Error('Pass a table name from inspect_database(section="tables").');
     const definition = defs[tableName] || {};
-    return trim({
-      table: tableName,
-      description: definition.description || '',
-      columns: Object.entries(definition.properties || {}).map(([column, v]) => ({
-        name: column, type: v.format || v.type || 'unknown',
-        nullable: !(definition.required || []).includes(column),
-        description: v.description || undefined,
-        reference: v.$ref || undefined
-      })),
-      primary_key: definition['x-primary-key'] || undefined
-    });
+    return trim({ table: tableName, description: definition.description || '', columns: Object.entries(definition.properties || {}).map(([column, v]) => ({
+      name: column, type: v.format || v.type || 'unknown', nullable: !(definition.required || []).includes(column),
+      description: v.description || undefined, reference: v.$ref || undefined
+    })), primary_key: definition['x-primary-key'] || undefined, access_mode: 'anon REST fallback (RLS applies)' });
   }
-  if (section === 'tables') return trim({ schema: s.info, tables });
+  if (section === 'tables') return trim({ schema: s.info, tables, access_mode: 'anon REST fallback (RLS applies)' });
   if (section === 'relationships') return trim({
-    note: 'Use the repository migration definitions for authoritative foreign-key relationships; this API schema may not expose every relationship.',
+    note: 'The REST API schema may not expose every relationship.',
     tables: exposed.map(([path]) => {
-      const name = path.replace(/^\\//, '');
-      const definition = defs[name] || {};
+      const name = path.replace(/^\//, ''), definition = defs[name] || {};
       return { table: name, columns: Object.entries(definition.properties || {}).filter(([, v]) => v.$ref).map(([column, v]) => ({ column, reference: v.$ref })) };
-    })
+    }),
+    access_mode: 'anon REST fallback (RLS applies)'
   });
-  return trim({ schema: s.info, tables, functions });
+  return trim({ schema: s.info, tables, functions, access_mode: 'anon REST fallback (RLS applies)' });
 }
-export async function queryDatabase({ table, columns = ['*'], filters = [], limit = 30 }) {
-  const s = await spec();
-  const defs = definitions(s);
-  const p = paths(s);
-  const tablePath = '/' + String(table || '');
+
+async function restQueryDatabase({ table, columns = ['*'], filters = [], limit = 30 }) {
+  const s = await restSpec(), defs = definitions(s), p = paths(s), tablePath = '/' + String(table || '');
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(String(table || '')) || !p[tablePath]?.get)
     throw new Error('Unknown or non-exposed public table. Run inspect_database first.');
   const known = new Set(Object.keys((defs[table] || {}).properties || {}));
@@ -79,16 +240,21 @@ export async function queryDatabase({ table, columns = ['*'], filters = [], limi
     throw new Error('One or more selected columns are not in the table schema.');
   const params = new URLSearchParams({ select: Array.isArray(selected) ? selected.join(',') : selected, limit: String(Math.max(1, Math.min(100, Number(limit) || 30))) });
   for (const f of filters || []) {
-    if (!f || !known.has(f.column) || !['eq','neq','gt','gte','lt','lte','is','like','ilike'].includes(f.operator))
-      throw new Error('Invalid filter. Use a known column and one of eq, neq, gt, gte, lt, lte, is, like, ilike.');
+    if (!f || !known.has(f.column) || !allowedOperators.has(f.operator)) throw new Error('Invalid filter.');
     params.set(f.column, f.operator + '.' + String(f.value));
   }
   const r = await fetch(base() + '/rest/v1/' + encodeURIComponent(table) + '?' + params.toString(), {
     headers: { apikey: key(), Authorization: 'Bearer ' + key(), Accept: 'application/json' },
-    signal: AbortSignal.timeout(10_000),
-    cache: 'no-store'
+    signal: AbortSignal.timeout(10_000), cache: 'no-store'
   });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error('Supabase query failed (' + r.status + '): ' + (body.message || body.details || body.hint || 'Check RLS and table grants.'));
-  return trim({ table, rows_returned: Array.isArray(body) ? body.length : 0, limit: params.get('limit'), rls_note: 'Results are subject to the database role and Row Level Security policies applied to the publishable/anon key.', rows: body });
+  return trim({ table, rows_returned: Array.isArray(body) ? body.length : 0, limit: params.get('limit'), access_mode: 'anon REST fallback (RLS applies)', rows: body });
+}
+
+export async function inspectDatabase(section = 'all', tableName) {
+  return directUrl() ? directInspect(section, tableName) : restInspect(section, tableName);
+}
+export async function queryDatabase(args) {
+  return directUrl() ? directQuery(args) : restQueryDatabase(args);
 }
