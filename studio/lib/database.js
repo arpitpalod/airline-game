@@ -19,6 +19,7 @@ function dbPool() {
   if (!pool) {
     pool = new Pool({
       connectionString: directUrl(),
+      ssl: { rejectUnauthorized: false },
       max: 1,
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 8_000,
