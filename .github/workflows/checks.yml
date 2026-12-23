@@ -1,0 +1,24 @@
+name: Checks
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  game-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - working-directory: tools/pgtest
+        run: npm i --no-save @electric-sql/pglite@0.6.4 && node run.mjs ../../supabase/migrations
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - working-directory: app
+        run: npm ci && npm run build

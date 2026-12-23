@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Game studio</title>
+<style>
+:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;font:16px system-ui;display:flex;flex-direction:column;height:100dvh}
+header,footer{padding:8px 12px;display:flex;gap:8px;flex-wrap:wrap}footer{padding-bottom:max(8px,env(safe-area-inset-bottom))}
+select{flex:1;min-width:0}button,select,textarea{font:inherit;padding:10px;border-radius:10px;border:1px solid #8886}textarea{width:100%}
+main{flex:1;overflow:auto;padding:12px}.m{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px;padding:10px;border-radius:12px;background:#8881}.u{background:#2563eb33;margin-left:40px}
+</style>
+<header><select id="model"></select><button id="changes">Changes</button><button id="clear">New chat</button></header>
+<main id="log"></main>
+<footer><textarea id="box" rows="3" placeholder="Ask, or paste the agreed task"></textarea><button id="send">Send</button><button id="build">Build this</button></footer>
+<script>
+const $ = id => document.getElementById(id), store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v) } catch { return null } };
+let msgs = []; try { msgs = JSON.parse(store('chat') || '[]') } catch {}
+let spent = +store('spent') || 0;
+function add(text, cls = '') { const d = document.createElement('div'); d.className = 'm ' + cls; d.textContent = text; $('log').append(d); d.scrollIntoView(); return d }
+async function api(url, body) { const r = await fetch(url, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const d = await r.json().catch(() => ({ error: 'Server problem (' + r.status + ')' })); if (!r.ok) throw Error(d.error); return d }
+async function busy(btn, fn) { btn.disabled = true; try { await fn() } catch (e) { add(e.message) } btn.disabled = false }
+msgs.forEach(m => add(m.content, m.role === 'user' ? 'u' : ''));
+busy($('send'), async () => { const { list } = await api('/api/models'); list.forEach(m => $('model').add(new Option(m.name, m.id)));
+  const want = store('model') || list.find(m => /glm.*flash|deepseek.*flash/.test(m.id))?.id; if (list.some(m => m.id === want)) $('model').value = want });
+$('model').onchange = () => store('model', $('model').value);
+$('clear').onclick = () => { msgs = []; store('chat', '[]'); $('log').textContent = '' };
+$('send').onclick = () => busy($('send'), async () => {
+  const text = $('box').value.trim(); if (!text) return; $('box').value = ''; msgs.push({ role: 'user', content: text }); add(text, 'u');
+  const wait = add('Thinking…');
+  try { const d = await api('/api/chat', { model: $('model').value, messages: msgs }); msgs.push({ role: 'assistant', content: d.reply }); spent += d.cost; store('spent', spent); store('chat', JSON.stringify(msgs));
+    wait.textContent = d.reply + '\n\n(chat cost so far on this phone: $' + spent.toFixed(3) + ')' }
+  catch (e) { msgs.pop(); $('box').value = text; wait.textContent = e.message } });
+$('build').onclick = () => busy($('build'), async () => {
+  const task = $('box').value.trim(); if (!task) return add('Put the task in the box first.');
+  if (!confirm('Send this task to be built? It spends model money.')) return;
+  const d = await api('/api/build', { action: 'build', task, model: $('model').value }); $('box').value = ''; add('Sent. Tap Changes in about 30 minutes.\n' + d.url) });
+$('changes').onclick = () => busy($('changes'), async () => {
+  const { list } = await api('/api/build'); if (!list.length) return add('No changes waiting.');
+  list.forEach(p => { const d = add(`${p.title}\n${p.files} files · checks ${p.state}${p.warnings.map(w => '\n⚠️ ' + w).join('')}\n`);
+    const a = document.createElement('a'); a.href = p.url; a.textContent = 'See it'; d.append(a);
+    if (p.state === 'passed') { const b = document.createElement('button'); b.textContent = 'Approve and go live'; b.style.marginLeft = '12px';
+      b.onclick = () => confirm('Put this live?') && busy(b, async () => { await api('/api/build', { action: 'approve', number: p.number, sha: p.sha }); add('Live soon.'); }); d.append(b) } }) });
+</script>

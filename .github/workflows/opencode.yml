@@ -1,0 +1,32 @@
+name: Build from chat
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  build:
+    # Only the owner can start a build: the repo is public and builds cost money.
+    if: github.event.comment.user.login == github.repository_owner && startsWith(github.event.comment.body, '/oc')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Which model
+        id: m
+        env:
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          M=$(printf '%s' "$BODY" | grep -oE '<!-- model:[A-Za-z0-9._/-]+ -->' | head -1 | sed 's/<!-- model://; s/ -->//')
+          echo "id=openrouter/${M:-z-ai/glm-5.3-flash}" >> "$GITHUB_OUTPUT"
+      - uses: anomalyco/opencode/github@latest
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        with:
+          model: ${{ steps.m.outputs.id }}
