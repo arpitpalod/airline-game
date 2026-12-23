@@ -98,6 +98,23 @@ jobs:
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
           "$HOME/.opencode/bin/opencode" --version
 
+      - name: Prepare shared Studio project and database context
+        id: context
+        env:
+          GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          STUDIO_DATABASE_URL: ${{ secrets.STUDIO_DATABASE_URL }}
+          CARD_TITLE_B64: ${{ steps.task.outputs.card_title_b64 }}
+          CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
+        run: |
+          set -euo pipefail
+          npm ci --prefix studio
+          export CARD_TITLE="$(printf '%s' "$CARD_TITLE_B64" | base64 -d)"
+          export CARD_BODY="$(printf '%s' "$CARD_BODY_B64" | base64 -d)"
+          export VERCEL_GIT_COMMIT_REF="$(git branch --show-current)"
+          export PROJECT_CONTEXT_FILE="$RUNNER_TEMP/airline-game-project-context.json"
+          node studio/scripts/export-agent-context.js
+          echo "path=$PROJECT_CONTEXT_FILE" >> "$GITHUB_OUTPUT"
+
       - name: Run OpenCode v2
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -110,6 +127,7 @@ jobs:
           MODEL: ${{ steps.task.outputs.model }}
           IS_PR: ${{ steps.task.outputs.is_pr }}
           PR_NUMBER: ${{ steps.task.outputs.pr_number }}
+          PROJECT_CONTEXT_FILE: ${{ steps.context.outputs.path }}
         run: |
           set -euo pipefail
           if [ -z "${OPENROUTER_API_KEY:-}" ]; then
@@ -128,6 +146,8 @@ jobs:
           fi
 
           export CARD_TITLE CARD_NUMBER BRANCH PR_NUMBER
+          PROJECT_CONTEXT="$(cat "$PROJECT_CONTEXT_FILE")"
+          export PROJECT_CONTEXT
 
           PROMPT="$(cat <<EOF
           You are the implementation agent for the airline-game repository.
@@ -143,6 +163,11 @@ jobs:
 
           OWNER'S TRIGGER COMMENT:
           $TRIGGER_COMMENT
+
+          SHARED STUDIO PROJECT CONTEXT (generated from the same knowledge modules used by Studio chat):
+          $PROJECT_CONTEXT
+
+          Use this context to locate relevant code and database structures. It is a starting index, not a substitute for reading the actual source files and migrations before editing. Live database context, when configured, contains schema metadata only and no row data. If the live schema and repository migrations disagree, report the discrepancy; do not modify the database directly.
 
           HARD SCOPE AND SAFETY RULES:
           - The files array in the hidden card metadata is the allowed file scope. Change only those files. If it is empty, missing, or conflicts with the task, stop and post a clear blocker comment rather than guessing.
