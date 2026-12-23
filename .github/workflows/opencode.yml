@@ -11,22 +11,31 @@ jobs:
     if: github.event.comment.user.login == github.repository_owner && startsWith(github.event.comment.body, '/oc')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # A fine-grained PAT is used so the resulting pull_request event starts CI automatically.
+    # The default GITHUB_TOKEN suppresses most follow-on workflow events.
     permissions:
-      contents: write
-      issues: write
-      pull-requests: write
+      contents: read
     steps:
+      - name: Check build credentials
+        env:
+          STUDIO_GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+        run: |
+          if [ -z "${STUDIO_GITHUB_TOKEN:-}" ]; then
+            echo "Add the repository Actions secret STUDIO_GITHUB_TOKEN (fine-grained PAT for this repository)." >&2
+            exit 1
+          fi
+
       - name: Check out the repository
         uses: actions/checkout@v6
         with:
+          token: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           fetch-depth: 0
-          # The runner needs this short-lived, repository-scoped token to push the build branch.
           persist-credentials: true
 
       - name: Resolve the build card and branch
         id: task
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           EVENT_PATH: ${{ github.event_path }}
         run: |
@@ -115,8 +124,10 @@ jobs:
           if [ "$IS_PR" = "true" ]; then
             TASK_MODE="This is a fix request on existing pull request #$PR_NUMBER. Stay on the checked-out branch, fix the requested issue, commit and push to this same branch. Do not create a second pull request."
           else
-            TASK_MODE="This is a new build card. After the change and checks are complete, commit and push the checked-out branch, then open a pull request against main with: gh pr create --base main --head '$BRANCH' --title '$CARD_TITLE' --body 'Closes #$CARD_NUMBER. Built by the Airline Game Studio.'"
+            TASK_MODE="This is a new build card. After the change and checks are complete, commit and push the checked-out branch, then open a pull request against main, using the card title and linking it with Closes #$CARD_NUMBER. Do not merge it."
           fi
+
+          export CARD_TITLE CARD_NUMBER BRANCH PR_NUMBER
 
           PROMPT="$(cat <<EOF
           You are the implementation agent for the airline-game repository.
@@ -138,12 +149,13 @@ jobs:
           - Do not touch Supabase, database rows, migrations, secrets, Vercel settings, or unrelated files unless the card explicitly declares database=true and specifically asks for that work.
           - Never weaken, remove, skip, or rewrite an existing test just to make a build pass.
           - Run the smallest relevant checks. For documentation-only work, at minimum run git diff --check and verify only the permitted file changed.
+          - For a new card, use gh pr create with --base main, --head "$BRANCH", --title "$CARD_TITLE", and a body containing Closes #$CARD_NUMBER. For a fix request, do not create a second PR.
           - Do not merge the pull request. The owner approves Go live in the Studio.
           - Do not claim success unless the changes are committed and pushed and, for a new card, the pull request exists.
           - If you cannot finish safely, leave the branch unmerged and post the exact blocker with gh issue comment $CARD_NUMBER.
 
           The branch already checked out is the required Studio branch: $BRANCH.
-          $TASK_MODE
+          For a new card, create exactly one pull request. For a fix request, update the existing pull request only.
           EOF
           )"
 
