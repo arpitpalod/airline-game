@@ -26,36 +26,46 @@ const trim = value => {
   return out.length > 14_000 ? out.slice(0, 14_000) + '\n...[output truncated]' : out;
 };
 
-export async function inspectDatabase(section = 'all') {
+export async function inspectDatabase(section = 'all', tableName) {
   const s = await spec();
   const defs = definitions(s);
   const p = paths(s);
-  const tables = Object.entries(defs).map(([name, d]) => ({
-    table: name,
-    description: d.description || '',
-    columns: Object.entries(d.properties || {}).map(([column, v]) => ({
-      name: column, type: v.format || v.type || 'unknown',
-      nullable: !(d.required || []).includes(column),
-      description: v.description || undefined,
-      reference: v.$ref || undefined
-    })),
-    primary_key: d['x-primary-key'] || undefined
-  })).filter(t => t.columns.length);
+  const exposed = Object.entries(p).filter(([path, methods]) => !path.startsWith('/rpc/') && methods.get);
+  const tables = exposed.map(([path]) => {
+    const name = path.replace(/^\\//, '');
+    const definition = defs[name] || {};
+    return { table: name, description: definition.description || '', column_count: Object.keys(definition.properties || {}).length };
+  });
   const functions = Object.keys(p).filter(path => path.startsWith('/rpc/')).map(path => ({
     name: path.slice(5), methods: Object.keys(p[path] || {})
   }));
-  const resources = Object.entries(p).filter(([path, methods]) =>
-    !path.startsWith('/rpc/') && methods.get
-  ).map(([path]) => path.replace(/^\//, ''));
   if (section === 'functions') return trim({ functions });
+  if (section === 'table') {
+    if (!tableName || !p['/' + tableName]?.get) throw new Error('Pass a table name from inspect_database(section="tables").');
+    const definition = defs[tableName] || {};
+    return trim({
+      table: tableName,
+      description: definition.description || '',
+      columns: Object.entries(definition.properties || {}).map(([column, v]) => ({
+        name: column, type: v.format || v.type || 'unknown',
+        nullable: !(definition.required || []).includes(column),
+        description: v.description || undefined,
+        reference: v.$ref || undefined
+      })),
+      primary_key: definition['x-primary-key'] || undefined
+    });
+  }
   if (section === 'tables') return trim({ schema: s.info, tables });
   if (section === 'relationships') return trim({
-    note: 'PostgREST relationship metadata is represented in the exposed OpenAPI schema. Inspect table definitions and column references below.',
-    tables: tables.map(t => ({ table: t.table, columns: t.columns.filter(c => c.reference) }))
+    note: 'Use the repository migration definitions for authoritative foreign-key relationships; this API schema may not expose every relationship.',
+    tables: exposed.map(([path]) => {
+      const name = path.replace(/^\\//, '');
+      const definition = defs[name] || {};
+      return { table: name, columns: Object.entries(definition.properties || {}).filter(([, v]) => v.$ref).map(([column, v]) => ({ column, reference: v.$ref })) };
+    })
   });
-  return trim({ schema: s.info, resources, tables, functions });
+  return trim({ schema: s.info, tables, functions });
 }
-
 export async function queryDatabase({ table, columns = ['*'], filters = [], limit = 30 }) {
   const s = await spec();
   const defs = definitions(s);
