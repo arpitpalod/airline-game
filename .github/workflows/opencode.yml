@@ -110,7 +110,8 @@ jobs:
           npm install --prefix studio --no-save --package-lock=false --no-audit --no-fund
           export CARD_TITLE="$(printf '%s' "$CARD_TITLE_B64" | base64 -d)"
           export CARD_BODY="$(printf '%s' "$CARD_BODY_B64" | base64 -d)"
-          export VERCEL_GIT_COMMIT_REF="$(git branch --show-current)"
+          # Context must be read from the repository base branch, not the ephemeral OpenCode task branch.
+          export VERCEL_GIT_COMMIT_REF="main"
           export PROJECT_CONTEXT_FILE="$RUNNER_TEMP/airline-game-project-context.json"
           node studio/scripts/export-agent-context.js
           echo "path=$PROJECT_CONTEXT_FILE" >> "$GITHUB_OUTPUT"
