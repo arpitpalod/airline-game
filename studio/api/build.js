@@ -20,11 +20,11 @@ async function review(p) {
 async function board() {
   const owner = REPO.split('/')[0];
   const [issues, prs] = await Promise.all([
-    gh(`/issues?labels=card&creator=${owner}&state=open&per_page=50`),
+    gh(`/issues?creator=${owner}&state=open&per_page=100`),
     gh('/pulls?state=open&base=main&per_page=30')]);
   const mine = prs.filter(p => ours(p, REPO));
   const used = new Set();
-  const cards = await Promise.all(issues.map(read).filter(Boolean).map(async c => {
+  const cards = await Promise.all(issues.filter(i => !i.pull_request).map(read).filter(Boolean).map(async c => {
     const p = prFor(c.number, mine);
     if (p) used.add(p.number);
     const pr = p && await review(p);
@@ -36,7 +36,7 @@ async function board() {
   return { cards, others };
 }
 
-const add = d => gh('/issues', 'POST', { title: d.title, body: body(d), labels: ['card'] });
+const add = d => gh('/issues', 'POST', { title: d.title, body: body(d) });
 const comment = (n, text) => gh(`/issues/${n}/comments`, 'POST', { body: text });
 const close = (n, reason) => gh(`/issues/${n}`, 'PATCH', { state: 'closed', state_reason: reason });
 const save = (c, extra, model) => {
