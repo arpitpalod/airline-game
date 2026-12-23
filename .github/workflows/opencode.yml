@@ -1,33 +1,205 @@
 name: Build from chat
 run-name: Build issue #${{ github.event.issue.number }} — ${{ github.event.issue.title }}
+
 on:
   issue_comment:
     types: [created]
+
 jobs:
   build:
-    # Only the owner can start a build: the repo is public and builds cost money.
+    # Builds cost money and can change code: only the repository owner may start one.
     if: github.event.comment.user.login == github.repository_owner && startsWith(github.event.comment.body, '/oc')
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # OpenCode exchanges the OIDC token for its GitHub App installation token.
-    # The App installation itself must have Contents, Issues and Pull requests write access.
+    # A fine-grained PAT is used so the resulting pull_request event starts CI automatically.
+    # The default GITHUB_TOKEN suppresses most follow-on workflow events.
     permissions:
       contents: read
-      id-token: write
     steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Which model
-        id: m
+      - name: Check build credentials
         env:
-          BODY: ${{ github.event.issue.body }}
+          STUDIO_GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
         run: |
-          M=$(printf '%s' "$BODY" | grep -oE '<!-- model:[A-Za-z0-9._/-]+ -->' | head -1 | sed 's/<!-- model://; s/ -->//')
-          echo "id=openrouter/${M:-z-ai/glm-5.3-flash}" >> "$GITHUB_OUTPUT"
-      - uses: anomalyco/opencode/github@latest
+          if [ -z "${STUDIO_GITHUB_TOKEN:-}" ]; then
+            echo "Add the repository Actions secret STUDIO_GITHUB_TOKEN (fine-grained PAT for this repository)." >&2
+            exit 1
+          fi
+
+      - name: Check out the repository
+        uses: actions/checkout@v6
+        with:
+          token: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Resolve the build card and branch
+        id: task
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          EVENT_PATH: ${{ github.event_path }}
+        run: |
+          set -euo pipefail
+
+          COMMENT_ISSUE="$(jq -r '.issue.number' "$EVENT_PATH")"
+          IS_PR="$(jq -r 'if .issue.pull_request then "true" else "false" end' "$EVENT_PATH")"
+
+          if [ "$IS_PR" = "true" ]; then
+            # Fix requests arrive as comments on the existing PR. Recover the source card
+            # from the branch name so the original model and scope are retained.
+            BRANCH="$(gh api "repos/$GH_REPOSITORY/pulls/$COMMENT_ISSUE" --jq '.head.ref')"
+            CARD_NUMBER="$(printf '%s' "$BRANCH" | sed -nE 's#^opencode/issue([0-9]+)-.*#\1#p')"
+            if [ -z "$CARD_NUMBER" ]; then
+              echo "The PR branch does not match the Studio card naming convention: $BRANCH" >&2
+              exit 1
+            fi
+            CARD_TITLE="$(gh api "repos/$GH_REPOSITORY/issues/$CARD_NUMBER" --jq '.title')"
+            CARD_BODY="$(gh api "repos/$GH_REPOSITORY/issues/$CARD_NUMBER" --jq '.body')"
+            PR_NUMBER="$COMMENT_ISSUE"
+          else
+            CARD_NUMBER="$COMMENT_ISSUE"
+            CARD_TITLE="$(jq -r '.issue.title // ""' "$EVENT_PATH")"
+            CARD_BODY="$(jq -r '.issue.body // ""' "$EVENT_PATH")"
+            SLUG="$(printf '%s' "$CARD_TITLE" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-|-$//g' | cut -c1-40)"
+            BRANCH="opencode/issue${CARD_NUMBER}-${SLUG:-build}"
+            PR_NUMBER=""
+          fi
+
+          MODEL_ID="$(printf '%s' "$CARD_BODY" | grep -oE '<!-- model:[A-Za-z0-9._/-]+ -->' | tail -1 | sed 's/<!-- model://; s/ -->//' || true)"
+          MODEL_ID="${MODEL_ID:-z-ai/glm-5.3-flash}"
+          if ! printf '%s' "$MODEL_ID" | grep -qE '^[A-Za-z0-9._/-]+$'; then
+            echo "Invalid model ID in build card." >&2
+            exit 1
+          fi
+
+          # Reuse an earlier attempt's branch, or create it from the current default branch.
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$BRANCH"
+            git switch -C "$BRANCH" FETCH_HEAD
+          else
+            git switch -c "$BRANCH"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          echo "card_number=$CARD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "card_title_b64=$(printf '%s' "$CARD_TITLE" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "card_body_b64=$(printf '%s' "$CARD_BODY" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "comment_b64=$(jq -r '.comment.body // ""' "$EVENT_PATH" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "model=openrouter/$MODEL_ID" >> "$GITHUB_OUTPUT"
+          echo "is_pr=$IS_PR" >> "$GITHUB_OUTPUT"
+          echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - name: Install OpenCode CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          "$HOME/.opencode/bin/opencode" --version
+
+      - name: Run OpenCode v2
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        with:
-          model: ${{ steps.m.outputs.id }}
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          CARD_TITLE_B64: ${{ steps.task.outputs.card_title_b64 }}
+          CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
+          COMMENT_B64: ${{ steps.task.outputs.comment_b64 }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+          MODEL: ${{ steps.task.outputs.model }}
+          IS_PR: ${{ steps.task.outputs.is_pr }}
+          PR_NUMBER: ${{ steps.task.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OPENROUTER_API_KEY:-}" ]; then
+            echo "Repository secret OPENROUTER_API_KEY is missing." >&2
+            exit 1
+          fi
+
+          CARD_TITLE="$(printf '%s' "$CARD_TITLE_B64" | base64 -d)"
+          CARD_BODY="$(printf '%s' "$CARD_BODY_B64" | base64 -d)"
+          TRIGGER_COMMENT="$(printf '%s' "$COMMENT_B64" | base64 -d)"
+
+          if [ "$IS_PR" = "true" ]; then
+            TASK_MODE="This is a fix request on existing pull request #$PR_NUMBER. Stay on the checked-out branch, fix the requested issue, commit and push to this same branch. Do not create a second pull request."
+          else
+            TASK_MODE="This is a new build card. After the change and checks are complete, commit and push the checked-out branch, then open a pull request against main, using the card title and linking it with Closes #$CARD_NUMBER. Do not merge it."
+          fi
+
+          export CARD_TITLE CARD_NUMBER BRANCH PR_NUMBER
+
+          PROMPT="$(cat <<EOF
+          You are the implementation agent for the airline-game repository.
+
+          Read CLAUDE.md and docs/SPEC.md before changing anything. Follow the repository instructions and the task below exactly.
+
+          Build card #$CARD_NUMBER — $CARD_TITLE
+
+          $TASK_MODE
+
+          CARD / TASK DESCRIPTION:
+          $CARD_BODY
+
+          OWNER'S TRIGGER COMMENT:
+          $TRIGGER_COMMENT
+
+          HARD SCOPE AND SAFETY RULES:
+          - The files array in the hidden card metadata is the allowed file scope. Change only those files. If it is empty, missing, or conflicts with the task, stop and post a clear blocker comment rather than guessing.
+          - Do not touch Supabase, database rows, migrations, secrets, Vercel settings, or unrelated files unless the card explicitly declares database=true and specifically asks for that work.
+          - Never weaken, remove, skip, or rewrite an existing test just to make a build pass.
+          - Run the smallest relevant checks. For documentation-only work, at minimum run git diff --check and verify only the permitted file changed.
+          - For a new card, use gh pr create with --base main, --head "$BRANCH", --title "$CARD_TITLE", and a body containing Closes #$CARD_NUMBER. For a fix request, do not create a second PR.
+          - Do not merge the pull request. The owner approves Go live in the Studio.
+          - Do not claim success unless the changes are committed and pushed and, for a new card, the pull request exists.
+          - If you cannot finish safely, leave the branch unmerged and post the exact blocker with gh issue comment $CARD_NUMBER.
+
+          The branch already checked out is the required Studio branch: $BRANCH.
+          For a new card, create exactly one pull request. For a fix request, update the existing pull request only.
+          EOF
+          )"
+
+          opencode run --standalone --model "$MODEL" --agent build --auto "$PROMPT"
+
+      - name: Verify pull request
+        id: verify
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+          IS_PR: ${{ steps.task.outputs.is_pr }}
+          PR_NUMBER: ${{ steps.task.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          if [ "$IS_PR" = "true" ]; then
+            PR_URL="$(gh pr view "$PR_NUMBER" --repo "$GH_REPOSITORY" --json url --jq '.url')"
+          else
+            PR_URL="$(gh pr list --repo "$GH_REPOSITORY" --head "$BRANCH" --state open --json url --jq '.[0].url // empty')"
+          fi
+          if [ -z "$PR_URL" ]; then
+            echo "OpenCode finished without creating or preserving an open pull request." >&2
+            exit 1
+          fi
+          echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Report pull request to the build card
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          PR_URL: ${{ steps.verify.outputs.url }}
+        run: |
+          gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "Build ready for review: $PR_URL
+
+          The Studio will track the pull request checks. Nothing has been merged."
+
+      - name: Report build failure
+        if: failure() && steps.task.outputs.card_number != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: |
+          gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "The Studio build did not finish successfully. See the [GitHub Actions run]($GITHUB_SERVER_URL/$GH_REPOSITORY/actions/runs/$GITHUB_RUN_ID) for the exact error. The pull request was not merged."
