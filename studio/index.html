@@ -4,10 +4,15 @@
 header,footer{padding:8px 12px;display:flex;gap:8px;flex-wrap:wrap}footer{padding-bottom:max(8px,env(safe-area-inset-bottom))}
 select{flex:1;min-width:0}button,select,textarea{font:inherit;padding:10px;border-radius:10px;border:1px solid #8886}textarea{width:100%}
 main{flex:1;overflow:auto;padding:12px}.m{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px;padding:10px;border-radius:12px;background:#8881}.u{background:#2563eb33;margin-left:40px}
+#board{flex:1;overflow:auto;padding:12px}[hidden]{display:none!important}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin:0 0 14px}.box{border:2px dashed #8888;border-radius:24px;padding:10px}.box h3{width:100%;margin:0;text-align:center;font-size:15px}
+.bub{border-radius:50%;text-align:center;font-size:13px;overflow:hidden;padding:8px;background:#8882;border-width:3px}.s1{width:100px;height:100px}.s2{width:128px;height:128px}.s3{width:160px;height:160px}
+.building,.testing{border-color:#d97706}.ready{border-color:#16a34a}.failed{border-color:#dc2626}.wait{opacity:.5}
+dialog{border:1px solid #8886;border-radius:14px;width:min(92vw,480px);white-space:pre-wrap;overflow-wrap:anywhere}dialog button{margin:8px 8px 0 0}
 </style>
-<header><select id="model"></select><button id="changes">Changes</button><button id="clear">New chat</button></header>
-<main id="log"></main>
-<footer><textarea id="box" rows="3" placeholder="Ask, or paste the agreed task"></textarea><button id="send">Send</button><button id="build">Build this</button></footer>
+<header><select id="model"></select><button id="tab">Build</button><button id="clear">New chat</button></header>
+<main id="log"></main><section id="board" hidden></section><dialog id="sheet"></dialog>
+<footer id="foot"><textarea id="box" rows="3" placeholder="Ask, or say what to change"></textarea><button id="send">Send</button></footer>
 <script>
 const $ = id => document.getElementById(id), store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v) } catch { return null } };
 let msgs = []; try { msgs = JSON.parse(store('chat') || '[]') } catch {}
@@ -24,16 +29,53 @@ $('send').onclick = () => busy($('send'), async () => {
   const text = $('box').value.trim(); if (!text) return; $('box').value = ''; msgs.push({ role: 'user', content: text }); add(text, 'u');
   const wait = add('Thinking…');
   try { const d = await api('/api/chat', { model: $('model').value, messages: msgs }); msgs.push({ role: 'assistant', content: d.reply }); spent += d.cost; store('spent', spent); store('chat', JSON.stringify(msgs));
-    wait.textContent = d.reply + '\n\n(chat cost so far on this phone: $' + spent.toFixed(3) + ')' }
+    wait.textContent = d.reply + '\n\n(chat cost so far on this phone: $' + spent.toFixed(3) + ')'; offer(d.cards) }
   catch (e) { msgs.pop(); $('box').value = text; wait.textContent = e.message } });
-$('build').onclick = () => busy($('build'), async () => {
-  const task = $('box').value.trim(); if (!task) return add('Put the task in the box first.');
-  if (!confirm('Send this task to be built? It spends model money.')) return;
-  const d = await api('/api/build', { action: 'build', task, model: $('model').value }); $('box').value = ''; add('Sent. Tap Changes in about 30 minutes.\n' + d.url) });
-$('changes').onclick = () => busy($('changes'), async () => {
-  const { list } = await api('/api/build'); if (!list.length) return add('No changes waiting.');
-  list.forEach(p => { const d = add(`${p.title}\n${p.files} files · checks ${p.state}${p.warnings.map(w => '\n⚠️ ' + w).join('')}\n`);
-    const a = document.createElement('a'); a.href = p.url; a.textContent = 'See it'; d.append(a);
-    if (p.state === 'passed') { const b = document.createElement('button'); b.textContent = 'Approve and go live'; b.style.marginLeft = '12px';
-      b.onclick = () => confirm('Put this live?') && busy(b, async () => { await api('/api/build', { action: 'approve', number: p.number, sha: p.sha }); add('Live soon.'); }); d.append(b) } }) });
+function el(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e }
+function button(text, fn) { const b = el('button', text); b.onclick = () => busy(b, fn); return b }
+function offer(cards) {
+  if (!cards?.length) return;
+  const d = add(cards.map((c, i) => `${i + 1}. ${c.title}\n${c.what}`).join('\n') + '\n');
+  const b = button('Add to backlog', async () => { await api('/api/build', { action: 'add', cards }); b.remove(); d.append('Added. Open the Build tab.') });
+  d.append(b);
+}
+const WORDS = { backlog: 'Backlog', building: 'Being built', testing: 'Being tested', ready: 'Ready to go live', failed: 'Failed' };
+async function act(body, ask) { if (!confirm(ask)) return; await api('/api/build', { ...body, model: $('model').value }); $('sheet').close(); await load() }
+function open_(c) {
+  const s = $('sheet'), pr = c.pr || (c.stage ? null : c);
+  s.textContent = `${c.title}\n${WORDS[c.stage] || 'Change not made from a card'}${c.wait ? '\n' + c.wait : ''}` +
+    (c.what ? `\n\nWhat changes: ${c.what}\n\nCould break: ${c.risk}\n\nTouches: ${c.files.join(', ') || 'not known'}` : '') +
+    (pr ? `\n\nChecks: ${pr.state}${pr.failed.length ? ' (' + pr.failed.join(', ') + ')' : ''}${pr.warnings.map(w => '\n⚠️ ' + w).join('')}` : '') + '\n';
+  const link = el('a', 'See it'); link.href = pr ? pr.url : c.url; s.append(link, el('br'));
+  if (c.stage === 'backlog' && !c.wait) s.append(button('Build it', () => act({ action: 'build', number: c.number }, 'Build this? It spends model money.')));
+  if (c.stage === 'failed' || c.stage === 'ready') s.append(button('Fix this', () => act({ action: 'fix', number: c.number }, 'Ask the builder to fix it? It spends model money.')));
+  if (pr?.state === 'passed' && c.stage !== 'building') s.append(button('Go live', () => act({ action: 'approve', number: c.number, sha: pr.sha }, 'Put this live?')));
+  if (c.stage) s.append(button('Drop', () => act({ action: 'drop', number: c.number }, 'Throw this card away?')));
+  s.append(button('Close', async () => s.close()));
+  s.showModal();
+}
+function bubble(c) {
+  const b = el('button', `${c.title}\n${c.wait ? '⏳ Waiting' : WORDS[c.stage] || 'Other change'}`, `bub s${c.size || 2} ${c.stage || (c.state === 'passed' ? 'ready' : c.state === 'failed' ? 'failed' : 'testing')}${c.wait ? ' wait' : ''}`);
+  b.style.whiteSpace = 'pre-line'; b.onclick = () => open_(c); return b;
+}
+async function load() {
+  const { cards, others } = await api('/api/build'), board = $('board'), groups = {};
+  board.textContent = '';
+  board.append(button('Refresh', load));
+  for (const c of cards) (groups[c.bundle || ''] ||= []).push(c);
+  for (const [name, list] of Object.entries(groups)) {
+    const g = el('div', '', name ? 'row box' : 'row');
+    if (name) g.append(el('h3', name));
+    g.append(...list.map(bubble));
+    if (name && list.length > 1 && list.every(c => c.stage === 'backlog')) g.append(button('Build all together', () => act({ action: 'together', bundle: name }, 'Build all ' + list.length + ' as one change?')));
+    board.append(g);
+  }
+  if (others.length) { const g = el('div', '', 'row box'); g.append(el('h3', 'Other changes'), ...others.map(bubble)); board.append(g) }
+  if (!cards.length && !others.length) board.append(el('p', 'Backlog is empty. Ask for a change in the chat.'));
+}
+$('tab').onclick = () => {
+  const toBoard = $('board').hidden;
+  $('board').hidden = !toBoard; $('log').hidden = $('foot').hidden = toBoard; $('tab').textContent = toBoard ? 'Chat' : 'Build';
+  if (toBoard) busy($('tab'), load);
+};
 </script>
