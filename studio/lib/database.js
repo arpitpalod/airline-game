@@ -253,6 +253,65 @@ async function restQueryDatabase({ table, columns = ['*'], filters = [], limit =
   return trim({ table, rows_returned: Array.isArray(body) ? body.length : 0, limit: params.get('limit'), access_mode: 'anon REST fallback (RLS applies)', rows: body });
 }
 
+
+let catalogueCache;
+let catalogueCachedAt = 0;
+
+export async function searchDatabaseCatalogue(query) {
+  if (!directUrl()) return { access_mode: 'anon REST fallback (RLS applies)', note: 'Direct catalogue search is unavailable without STUDIO_DATABASE_URL. Use inspect_database instead.' };
+  if (!catalogueCache || Date.now() - catalogueCachedAt > 60_000) {
+    catalogueCache = await withReadOnly(async client => {
+      const [tables, columns, relationships, functions] = await Promise.all([
+        client.query(`SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`),
+        client.query(`SELECT table_name, column_name, data_type, udt_name, is_nullable FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position`),
+        client.query(`SELECT tc.table_name, kcu.column_name, ccu.table_name AS referenced_table, ccu.column_name AS referenced_column FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public' ORDER BY tc.table_name, kcu.ordinal_position`),
+        client.query(`SELECT p.proname AS name, pg_get_function_identity_arguments(p.oid) AS arguments, pg_get_function_result(p.oid) AS returns FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public','game') AND p.prokind = 'f' ORDER BY p.proname`)
+      ]);
+      return { tables: tables.rows, columns: columns.rows, relationships: relationships.rows, functions: functions.rows };
+    });
+    catalogueCachedAt = Date.now();
+  }
+  const terms = [...new Set(String(query || '').toLowerCase().match(/[a-z0-9_]+/g) || [])].filter(t => t.length > 2).slice(0, 12);
+  if (!terms.length) return { access_mode: 'direct read-only role (BYPASSRLS)', note: 'No searchable terms supplied.' };
+  const score = value => {
+    const hay = String(value || '').toLowerCase();
+    return terms.reduce((n, term) => n + (hay.includes(term) ? hay.split(term).length - 1 : 0), 0);
+  };
+  const tableScores = new Map();
+  for (const row of catalogueCache.tables) {
+    const points = score(row.table_name);
+    if (points) tableScores.set(row.table_name, points + 2);
+  }
+  for (const row of catalogueCache.columns) {
+    const points = score(row.table_name + ' ' + row.column_name + ' ' + row.data_type);
+    if (points) tableScores.set(row.table_name, (tableScores.get(row.table_name) || 0) + points);
+  }
+  for (const row of catalogueCache.relationships) {
+    const points = score(Object.values(row).join(' '));
+    if (points) {
+      tableScores.set(row.table_name, (tableScores.get(row.table_name) || 0) + points);
+      tableScores.set(row.referenced_table, (tableScores.get(row.referenced_table) || 0) + points);
+    }
+  }
+  const ranked = [...tableScores.entries()].sort((a,b) => b[1]-a[1]).slice(0, 12);
+  const selected = new Set(ranked.map(([name]) => name));
+  const functions = catalogueCache.functions
+    .map(row => ({ ...row, score: score(Object.values(row).join(' ')) }))
+    .filter(row => row.score > 0).sort((a,b) => b.score-a.score).slice(0, 12);
+  const tables = catalogueCache.tables.filter(row => selected.has(row.table_name));
+  const columns = catalogueCache.columns.filter(row => selected.has(row.table_name));
+  const relationships = catalogueCache.relationships.filter(row => selected.has(row.table_name) || selected.has(row.referenced_table));
+  return {
+    access_mode: 'direct read-only role (BYPASSRLS)',
+    catalogue_cached_for_seconds: 60,
+    total_public_tables: catalogueCache.tables.length,
+    matched_tables: tables,
+    matched_columns: columns,
+    related_foreign_keys: relationships,
+    matched_functions: functions
+  };
+}
+
 export async function inspectDatabase(section = 'all', tableName) {
   return directUrl() ? directInspect(section, tableName) : restInspect(section, tableName);
 }
