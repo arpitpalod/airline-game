@@ -22,21 +22,21 @@ const TOOLS = [
 async function text(path) {
   const d = await gh(`/contents/${path.split('/').map(encodeURIComponent).join('/')}`);
   const raw = d.content || (await gh(`/git/blobs/${d.sha}`)).content;
-  return Buffer.from(raw, 'base64').toString('utf8').split('\\n');
+  return Buffer.from(raw, 'base64').toString('utf8').split('\n');
 }
 async function run(name, a) {
   if (name === 'inspect_database') return inspectDatabase(a.section || 'all');
   if (name === 'query_database') return queryDatabase(a);
   if (name === 'list_files') {
     const { tree } = await gh('/git/trees/main?recursive=1');
-    const f = a.folder?.replace(/\\/$/, '');
-    return tree.filter(t => t.type === 'blob' && (f ? t.path.startsWith(f + '/') : t.path.split('/').length <= 2)).map(t => t.path).slice(0, 300).join('\\n');
+    const f = a.folder?.replace(/\/$/, '');
+    return tree.filter(t => t.type === 'blob' && (f ? t.path.startsWith(f + '/') : t.path.split('/').length <= 2)).map(t => t.path).slice(0, 300).join('\n');
   }
   const lines = await text(a.path);
   if (name === 'search_file')
-    return lines.flatMap((l, i) => l.toLowerCase().includes(String(a.word).toLowerCase()) ? [`${i + 1}: ${l.slice(0, 160)}`] : []).slice(0, 30).join('\\n') || 'no match';
+    return lines.flatMap((l, i) => l.toLowerCase().includes(String(a.word).toLowerCase()) ? [`${i + 1}: ${l.slice(0, 160)}`] : []).slice(0, 30).join('\n') || 'no match';
   const from = Math.max(1, a.from_line || 1);
-  return lines.slice(from - 1, from + 149).join('\\n').slice(0, 8000);
+  return lines.slice(from - 1, from + 149).join('\n').slice(0, 8000);
 }
 export default async function handler(req, res) {
   if (!guard(req, res)) return;
