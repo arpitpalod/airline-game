@@ -9,18 +9,15 @@ jobs:
     if: github.event.comment.user.login == github.repository_owner && startsWith(github.event.comment.body, '/oc')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # OpenCode exchanges the OIDC token for its GitHub App installation token.
+    # The App installation itself must have Contents, Issues and Pull requests write access.
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
+      id-token: write
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
-      - name: Configure Git identity
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fetch-depth: 1
+          persist-credentials: false
       - name: Which model
         id: m
         env:
@@ -31,7 +28,5 @@ jobs:
       - uses: anomalyco/opencode/github@latest
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           model: ${{ steps.m.outputs.id }}
-          use_github_token: true
