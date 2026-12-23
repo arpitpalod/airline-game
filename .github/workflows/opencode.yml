@@ -101,7 +101,7 @@ jobs:
       - name: Run OpenCode v2
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
           CARD_TITLE_B64: ${{ steps.task.outputs.card_title_b64 }}
           CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
@@ -164,7 +164,7 @@ jobs:
       - name: Verify pull request
         id: verify
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           BRANCH: ${{ steps.task.outputs.branch }}
           IS_PR: ${{ steps.task.outputs.is_pr }}
@@ -185,7 +185,7 @@ jobs:
       - name: Report pull request to the build card
         if: success()
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
           PR_URL: ${{ steps.verify.outputs.url }}
@@ -198,7 +198,7 @@ jobs:
         if: failure() && steps.task.outputs.card_number != ''
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
         run: |
