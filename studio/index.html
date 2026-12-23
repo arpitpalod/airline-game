@@ -1,20 +1,28 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Game studio</title>
 <style>
-:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;font:16px system-ui;display:flex;flex-direction:column;height:100dvh}
-header,footer{padding:8px 12px;display:flex;gap:8px;flex-wrap:wrap}footer{padding-bottom:max(8px,env(safe-area-inset-bottom))}
-select{flex:1;min-width:0}button,select,textarea{font:inherit;padding:10px;border-radius:10px;border:1px solid #8886}textarea{width:100%}
-main{flex:1;overflow:auto;padding:12px}.m{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px;padding:10px;border-radius:12px;background:#8881}.u{background:#2563eb33;margin-left:40px}
-#notice{padding:9px 12px;margin:0 12px 4px;border-radius:10px;background:#8882;font-size:14px;white-space:pre-wrap}#notice.error{background:#dc262622;border:1px solid #dc262288}#notice.info{background:#2563eb18}
-#board{flex:1;overflow:auto;padding:12px}[hidden]{display:none!important}
-.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin:0 0 14px}.box{border:2px dashed #8888;border-radius:24px;padding:10px}.box h3{width:100%;margin:0;text-align:center;font-size:15px}
-.bub{border-radius:50%;text-align:center;font-size:13px;overflow:hidden;padding:8px;background:#8882;border-width:3px}.s1{width:100px;height:100px}.s2{width:128px;height:128px}.s3{width:160px;height:160px}
-.building,.testing{border-color:#d97706}.ready{border-color:#16a34a}.failed{border-color:#dc2626}.wait{opacity:.5}
-dialog{border:1px solid #8886;border-radius:14px;width:min(92vw,480px);white-space:pre-wrap;overflow-wrap:anywhere}dialog button{margin:8px 8px 0 0}
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+:root{color-scheme:dark;--bg:#080d18;--panel:#101827;--panel2:#141f31;--line:#26354b;--muted:#8fa1ba;--text:#eef4ff;--blue:#6c8cff;--cyan:#56d8d0;--green:#45d6a0;--amber:#f5b95f;--red:#ff777e;--shadow:0 18px 60px #0005}
+*{box-sizing:border-box}html{background:var(--bg)}body{margin:0;min-height:100dvh;height:100dvh;overflow:hidden;background:radial-gradient(ellipse at 15% -10%,#233b69 0,transparent 38%),radial-gradient(ellipse at 100% 100%,#123a43 0,transparent 32%),var(--bg);color:var(--text);font:14px 'DM Sans',system-ui,sans-serif;display:flex;flex-direction:column}
+header{padding:15px clamp(14px,3vw,34px);display:flex;align-items:center;gap:14px;border-bottom:1px solid #ffffff12;background:#080d18bd;backdrop-filter:blur(18px);z-index:2}
+.brand{display:flex;align-items:center;gap:11px;margin-right:auto;min-width:0}.brandmark{width:38px;height:38px;display:grid;place-items:center;border-radius:13px;background:linear-gradient(145deg,#7996ff,#4b62d6);box-shadow:0 7px 24px #536fe855;font-size:20px}.brandname{font:700 17px 'Space Grotesk',sans-serif;letter-spacing:-.5px}.brandname span{color:#8da5ff}.brandtag{font-size:10px;color:var(--muted);letter-spacing:1.5px;text-transform:uppercase;margin-top:2px}
+.controls{display:flex;align-items:center;gap:8px}select,button,textarea{font:inherit;color:inherit}select{background:#121d2d;border:1px solid var(--line);border-radius:11px;padding:10px 32px 10px 12px;max-width:210px;min-width:0;outline:none}
+button{cursor:pointer;border:1px solid var(--line);background:#152238;border-radius:11px;padding:10px 14px;font-weight:600;transition:transform .16s,border-color .16s,background .16s,box-shadow .16s}button:hover{border-color:#6c8cff99;background:#1c2d49;transform:translateY(-1px)}button:active{transform:translateY(0)}button:disabled{opacity:.5;cursor:wait;transform:none}
+#tab{background:#263d70;border-color:#506fc0;color:#fff}#clear{background:transparent;color:#a9b8cc}
+#notice{padding:10px 14px;margin:12px auto 0;width:min(100% - 28px,1080px);border:1px solid #4565a555;border-radius:12px;background:#182944;color:#b9cbef;font-size:12px;white-space:pre-wrap;line-height:1.5}#notice.error{background:#3a1d2a;border-color:#b94c6488;color:#ffb8be}#notice.info{background:#152942}
+main,#board{flex:1;min-height:0;overflow:auto;padding:clamp(16px,3vw,30px);width:100%;max-width:1120px;margin:0 auto;scrollbar-width:thin;scrollbar-color:#34445c transparent}
+#log{display:flex;flex-direction:column;gap:13px}.m{white-space:pre-wrap;overflow-wrap:anywhere;max-width:min(82%,780px);align-self:flex-start;margin:0;padding:15px 17px;border:1px solid #ffffff12;border-radius:5px 17px 17px 17px;background:linear-gradient(145deg,#162337,#111b2b);color:#dce7f8;line-height:1.65;box-shadow:0 8px 26px #0002}.m.u{align-self:flex-end;margin-left:18%;background:linear-gradient(135deg,#304c91,#273d72);border-color:#7996ff55;border-radius:17px 5px 17px 17px;color:white}.m button{display:block;margin-top:12px;background:#6b87f2;border-color:#91a5ff;color:white}
+footer{width:min(100% - 28px,920px);margin:0 auto;padding:10px 0 max(15px,env(safe-area-inset-bottom));display:flex;gap:10px;align-items:flex-end}textarea{flex:1;resize:none;min-height:54px;max-height:150px;padding:15px 17px;border:1px solid #34445e;border-radius:16px;background:#111b2b;outline:none;line-height:1.5;box-shadow:var(--shadow)}textarea:focus,select:focus{border-color:#7895ff;box-shadow:0 0 0 3px #7895ff20}#send{height:54px;padding:0 22px;background:linear-gradient(135deg,#7894ff,#566bdc);border:0;color:#fff;box-shadow:0 8px 24px #526bdc44}
+#board{padding-top:22px}.boardtop{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:0 0 22px}.eyebrow{color:#8ea6ff;font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase}.boardtitle{font:700 clamp(24px,4vw,34px) 'Space Grotesk',sans-serif;letter-spacing:-1.2px;margin:5px 0}.boardhint{color:var(--muted);font-size:12px}.row{display:flex;flex-wrap:wrap;gap:13px;align-items:stretch;margin:0 0 17px}.box{padding:17px;border:1px solid #ffffff16;border-radius:20px;background:linear-gradient(145deg,#121e30d9,#0e1725d9);box-shadow:0 12px 35px #0002}.box h3{width:100%;margin:0 0 4px;color:#9db0ca;font-size:11px;font-weight:700;letter-spacing:1.3px;text-transform:uppercase}
+.bub{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;text-align:center;overflow:hidden;padding:14px;background:linear-gradient(150deg,#1a2a42,#121d2e);border:1px solid #52647e;border-radius:17px;color:#eaf1ff;box-shadow:0 8px 24px #0003;white-space:pre-line;line-height:1.35;font-size:12px;font-weight:600}.bub:before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:#8295b4}.bub:hover{background:linear-gradient(150deg,#23395a,#17263b);border-color:#8099ff;transform:translateY(-3px)}.s1{width:150px;min-height:116px}.s2{width:180px;min-height:132px}.s3{width:210px;min-height:148px}.building,.testing{border-color:#b98436}.building:before,.testing:before{background:var(--amber)}.ready{border-color:#318c72}.ready:before{background:var(--green)}.failed{border-color:#a94c5b}.failed:before{background:var(--red)}.wait{opacity:.65}.row>button:not(.bub){align-self:center;background:#243a62;border-color:#4966a2}
+dialog{width:min(92vw,520px);max-height:85dvh;overflow:auto;padding:22px;border:1px solid #42536d;border-radius:22px;background:#101a2a;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 30px 100px #000b}dialog::backdrop{background:#030711b8;backdrop-filter:blur(5px)}dialog a{color:#9db3ff;text-decoration:none;font-weight:700}dialog button{margin:12px 8px 0 0}
+.empty{width:100%;padding:50px 20px;text-align:center;border:1px dashed #354761;border-radius:20px;background:#101a2a88}.emptyicon{font-size:32px}.empty h3{font:600 18px 'Space Grotesk';margin:12px 0 6px}.empty p{color:var(--muted);margin:0}
+[hidden]{display:none!important}
+@media(max-width:620px){header{padding:11px 13px;gap:8px;flex-wrap:wrap}.brand{width:100%;margin:0}.brandmark{width:34px;height:34px}.brandname{font-size:15px}.controls{width:100%}.controls select{flex:1;max-width:none}.controls button{padding:9px 11px;font-size:12px}#notice{margin-top:9px}.m{max-width:94%;padding:13px 14px}.m.u{margin-left:6%}main{padding:18px 14px}#board{padding:20px 14px}.boardtop{align-items:flex-start}.s1{width:calc(50% - 7px);min-height:112px}.s2{width:calc(50% - 7px);min-height:124px}.s3{width:100%;min-height:130px}.row{gap:10px}.box{padding:13px}footer{width:calc(100% - 24px)}textarea{padding:13px;font-size:14px}#send{padding:0 17px}}
 </style>
-<header><select id="model"></select><button id="tab">Build</button><button id="clear">New chat</button></header>
+<header><div class="brand"><div class="brandmark">✈</div><div><div class="brandname">AIRLINE <span>STUDIO</span></div><div class="brandtag">Your game. Your control room.</div></div></div><div class="controls"><select id="model" aria-label="AI model"></select><button id="tab">◈ Build board</button><button id="clear">＋ New chat</button></div></header>
 <div id="notice" role="status" aria-live="polite" hidden></div>
 <main id="log"></main><section id="board" hidden></section><dialog id="sheet"></dialog>
-<footer id="foot"><textarea id="box" rows="3" placeholder="Ask, or say what to change"></textarea><button id="send">Send</button></footer>
+<footer id="foot"><textarea id="box" rows="2" placeholder="Ask about your game, explore the database, or describe a feature…"></textarea><button id="send">Send ↗</button></footer>
 <script>
 const $ = id => document.getElementById(id), store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v) } catch { return null } };
 let msgs = []; try { msgs = JSON.parse(store('chat') || '[]') } catch {}
@@ -75,7 +83,7 @@ async function load() {
   try {
     const { cards, others } = await api('/api/build'), board = $('board'), groups = {};
     board.textContent = '';
-    board.append(button('Refresh', load));
+    const top = el('div', '', 'boardtop'); const heading = el('div'); heading.append(el('div','LIVE WORKSPACE','eyebrow'),el('div','Build board','boardtitle'),el('div','Ideas become pull requests. Reviewed changes become releases.','boardhint')); top.append(heading,button('↻ Refresh',load)); board.append(top);
     for (const c of cards) (groups[c.bundle || ''] ||= []).push(c);
     for (const [name, list] of Object.entries(groups)) {
       const g = el('div', '', name ? 'row box' : 'row');
@@ -85,7 +93,7 @@ async function load() {
       board.append(g);
     }
     if (others.length) { const g = el('div', '', 'row box'); g.append(el('h3', 'Other changes'), ...others.map(bubble)); board.append(g) }
-    if (!cards.length && !others.length) board.append(el('p', 'Backlog is empty. Ask for a change in the chat.'));
+    if (!cards.length && !others.length) { const empty=el('div','','empty'); empty.append(el('div','✦','emptyicon'),el('h3','Your next great feature starts here'),el('p','Head back to chat and describe what you want to build.')); board.append(empty); }
     if (cards.some(c => c.stage === 'building')) notice('OpenCode is working. GitHub is checked every 15 seconds for the pull request.');
     else if (cards.some(c => c.stage === 'testing')) notice('A pull request has been created. GitHub checks are running.');
     else if (cards.some(c => c.stage === 'ready')) notice('Checks passed. Review the pull request before choosing Go live.');
