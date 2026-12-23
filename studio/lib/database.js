@@ -63,8 +63,8 @@ export async function queryDatabase({ table, columns = ['*'], filters = [], limi
   const tablePath = '/' + String(table || '');
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(String(table || '')) || !p[tablePath]?.get)
     throw new Error('Unknown or non-exposed public table. Run inspect_database first.');
-  const known = new Set(Object.keys(defs[table] || {}));
-  const selected = columns.length === 1 && columns[0] === '*' ? '*' : columns;
+  const known = new Set(Object.keys((defs[table] || {}).properties || {}));
+  const selected = !Array.isArray(columns) || columns.length === 0 || (columns.length === 1 && columns[0] === '*') ? '*' : columns;
   if (selected !== '*' && (!Array.isArray(selected) || selected.some(c => !known.has(c))))
     throw new Error('One or more selected columns are not in the table schema.');
   const params = new URLSearchParams({ select: Array.isArray(selected) ? selected.join(',') : selected, limit: String(Math.max(1, Math.min(100, Number(limit) || 30))) });
