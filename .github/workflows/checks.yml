@@ -41,3 +41,7 @@ jobs:
         with: { node-version: 22 }
       - working-directory: app
         run: npm ci && npm run build
+      - name: Studio checks
+        run: |
+          node studio/test.mjs
+          for f in studio/api/*.js studio/lib/*.js; do node --check "$f" || exit 1; done
