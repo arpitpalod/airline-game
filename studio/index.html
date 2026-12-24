@@ -77,7 +77,7 @@ async function busy(btn, fn) { btn.disabled = true; try { await fn() } catch (e)
 busy($('send'), async () => { const { list } = await api('/api/models'); list.forEach(m => $('model').add(new Option(m.name, m.id)));
   const want = store('model') || list.find(m => /glm.*flash|deepseek.*flash/.test(m.id))?.id; if (list.some(m => m.id === want)) $('model').value = want; await restoreHistory(); });
 $('model').onchange = () => store('model', $('model').value);
-$('clear').onclick = () => { msgs = []; activeConversationId = ''; store('activeConversation', ''); $('log').textContent = ''; $('box').value = ''; notice('New chat started. Your earlier conversations are safe in History.'); };
+$('clear').onclick = () => { msgs = []; activeConversationId = ''; store('activeConversation', ''); $('log').textContent = ''; $('box').value = ''; $('board').hidden = true; $('log').hidden = false; $('foot').hidden = false; $('tab').textContent = '◈ Build board'; notice('New chat started. Your earlier conversations are safe in History.'); };
 $('historyBtn').onclick = () => busy($('historyBtn'), showHistory);
 $('send').onclick = () => busy($('send'), async () => {
   const text = $('box').value.trim(); if (!text) return; $('box').value = ''; let wait;
