@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './data-dictionary.js';
 
 const { Pool } = pg;
 let pool;
@@ -257,58 +258,123 @@ async function restQueryDatabase({ table, columns = ['*'], filters = [], limit =
 let catalogueCache;
 let catalogueCachedAt = 0;
 
-export async function searchDatabaseCatalogue(query) {
+export async function searchDatabaseCatalogue(query, options = {}) {
   if (!directUrl()) return { access_mode: 'anon REST fallback (RLS applies)', note: 'Direct catalogue search is unavailable without STUDIO_DATABASE_URL. Use inspect_database instead.' };
+  const maxChars = Math.max(6000, Math.min(42000, Number(options.max_chars) || 24000));
+  const dependencyDepth = Math.max(0, Math.min(3, Number(options.dependency_depth) ?? 2));
   if (!catalogueCache || Date.now() - catalogueCachedAt > 60_000) {
     catalogueCache = await withReadOnly(async client => {
       const [tables, columns, relationships, functions] = await Promise.all([
-        client.query(`SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`),
-        client.query(`SELECT table_name, column_name, data_type, udt_name, is_nullable FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position`),
-        client.query(`SELECT tc.table_name, kcu.column_name, ccu.table_name AS referenced_table, ccu.column_name AS referenced_column FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public' ORDER BY tc.table_name, kcu.ordinal_position`),
-        client.query(`SELECT p.proname AS name, pg_get_function_identity_arguments(p.oid) AS arguments, pg_get_function_result(p.oid) AS returns FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public','game') AND p.prokind = 'f' ORDER BY p.proname`)
+        client.query(`SELECT table_name, table_type, obj_description((quote_ident(table_schema)||'.'||quote_ident(table_name))::regclass, 'pg_class') AS database_description
+          FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`),
+        client.query(`SELECT c.table_name, c.column_name, c.data_type, c.udt_name, c.is_nullable, c.column_default,
+            col_description((quote_ident(c.table_schema)||'.'||quote_ident(c.table_name))::regclass, a.attnum) AS database_description
+          FROM information_schema.columns c
+          JOIN pg_class pc ON pc.oid=(quote_ident(c.table_schema)||'.'||quote_ident(c.table_name))::regclass
+          JOIN pg_attribute a ON a.attrelid=pc.oid AND a.attname=c.column_name
+          WHERE c.table_schema = 'public' ORDER BY c.table_name, c.ordinal_position`),
+        client.query(`SELECT tc.table_name, kcu.column_name, ccu.table_name AS referenced_table, ccu.column_name AS referenced_column
+          FROM information_schema.table_constraints tc
+          JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+          JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
+          WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public' ORDER BY tc.table_name, kcu.ordinal_position`),
+        client.query(`SELECT p.proname AS name, pg_get_function_identity_arguments(p.oid) AS arguments, pg_get_function_result(p.oid) AS returns
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public','game') AND p.prokind = 'f' ORDER BY p.proname`)
       ]);
       return { tables: tables.rows, columns: columns.rows, relationships: relationships.rows, functions: functions.rows };
     });
     catalogueCachedAt = Date.now();
   }
-  const terms = [...new Set(String(query || '').toLowerCase().match(/[a-z0-9_]+/g) || [])].filter(t => t.length > 2).slice(0, 12);
+
+  const dictionary = await loadDataDictionary();
+  const dictionaryByName = new Map((dictionary.tables || []).map(table => [table.name, table]));
+  const terms = [...new Set(String(query || '').toLowerCase().match(/[a-z0-9_]+/g) || [])].filter(t => t.length > 2).slice(0, 24);
   if (!terms.length) return { access_mode: 'direct read-only role (BYPASSRLS)', note: 'No searchable terms supplied.' };
   const score = value => {
     const hay = String(value || '').toLowerCase();
     return terms.reduce((n, term) => n + (hay.includes(term) ? hay.split(term).length - 1 : 0), 0);
   };
-  const tableScores = new Map();
+  const scores = new Map();
   for (const row of catalogueCache.tables) {
-    const points = score(row.table_name);
-    if (points) tableScores.set(row.table_name, points + 2);
+    const dictionaryEntry = dictionaryByName.get(row.table_name);
+    const points = score([row.table_name, row.database_description, dictionaryEntry?.domain, dictionaryEntry?.description, dictionaryEntry?.purpose].join(' '));
+    if (points) scores.set(row.table_name, points + 2);
   }
   for (const row of catalogueCache.columns) {
-    const points = score(row.table_name + ' ' + row.column_name + ' ' + row.data_type);
-    if (points) tableScores.set(row.table_name, (tableScores.get(row.table_name) || 0) + points);
+    const dictionaryEntry = dictionaryByName.get(row.table_name);
+    const definition = dictionaryEntry?.columns?.find(column => column.name === row.column_name);
+    const points = score([row.table_name, row.column_name, row.data_type, row.database_description, definition?.description, definition?.semantic_role, definition?.units].join(' '));
+    if (points) scores.set(row.table_name, (scores.get(row.table_name) || 0) + points);
   }
   for (const row of catalogueCache.relationships) {
     const points = score(Object.values(row).join(' '));
     if (points) {
-      tableScores.set(row.table_name, (tableScores.get(row.table_name) || 0) + points);
-      tableScores.set(row.referenced_table, (tableScores.get(row.referenced_table) || 0) + points);
+      scores.set(row.table_name, (scores.get(row.table_name) || 0) + points);
+      scores.set(row.referenced_table, (scores.get(row.referenced_table) || 0) + points);
     }
   }
-  const ranked = [...tableScores.entries()].sort((a,b) => b[1]-a[1]).slice(0, 12);
-  const selected = new Set(ranked.map(([name]) => name));
-  const functions = catalogueCache.functions
-    .map(row => ({ ...row, score: score(Object.values(row).join(' ')) }))
-    .filter(row => row.score > 0).sort((a,b) => b.score-a.score).slice(0, 12);
-  const tables = catalogueCache.tables.filter(row => selected.has(row.table_name));
-  const columns = catalogueCache.columns.filter(row => selected.has(row.table_name));
-  const relationships = catalogueCache.relationships.filter(row => selected.has(row.table_name) || selected.has(row.referenced_table));
+
+  // Rank semantic matches first, then expand through real FK dependencies.
+  const ranked = [...scores.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]));
+  const adjacency = new Map();
+  for (const edge of catalogueCache.relationships) {
+    if (!adjacency.has(edge.table_name)) adjacency.set(edge.table_name, new Set());
+    if (!adjacency.has(edge.referenced_table)) adjacency.set(edge.referenced_table, new Set());
+    adjacency.get(edge.table_name).add(edge.referenced_table);
+    adjacency.get(edge.referenced_table).add(edge.table_name);
+  }
+  const selected = new Set();
+  const selectedRows = [];
+  let used = 0;
+  const addTable = name => {
+    if (selected.has(name)) return false;
+    const table = catalogueCache.tables.find(row => row.table_name === name);
+    if (!table) return false;
+    const entry = dictionaryByName.get(name);
+    const columns = catalogueCache.columns.filter(row => row.table_name === name).map(row => {
+      const definition = entry?.columns?.find(column => column.name === row.column_name);
+      return { ...row, business_definition: definition?.description || null, semantic_role: definition?.semantic_role || null,
+        units: definition?.units ?? null, definition_status: definition?.status || 'undocumented',
+        definition_confidence: definition?.confidence || 'unknown', source_evidence: definition?.source_evidence || [] };
+    });
+    const item = { ...table, business_domain: entry?.domain || 'undocumented', business_description: entry?.description || null,
+      business_purpose: entry?.purpose || null, definition_status: entry?.status || 'undocumented',
+      definition_confidence: entry?.confidence || 'unknown', columns };
+    const size = JSON.stringify(item).length;
+    if (used + size > maxChars) return false;
+    selected.add(name); selectedRows.push(item); used += size;
+    return true;
+  };
+  for (const [name] of ranked) addTable(name);
+  let frontier = [...selected];
+  for (let depth = 0; depth < dependencyDepth && frontier.length; depth++) {
+    const next = [];
+    for (const name of frontier) {
+      const neighbors = [...(adjacency.get(name) || [])].sort((a,b) => (scores.get(b)||0)-(scores.get(a)||0));
+      for (const neighbor of neighbors) if (!selected.has(neighbor) && addTable(neighbor)) next.push(neighbor);
+    }
+    frontier = next;
+  }
+  const selectedNames = new Set(selected);
+  const relationships = catalogueCache.relationships.filter(row => selectedNames.has(row.table_name) || selectedNames.has(row.referenced_table));
+  const functions = catalogueCache.functions.map(row => ({ ...row, score: score(Object.values(row).join(' ')) }))
+    .filter(row => row.score > 0).sort((a,b) => b.score-a.score).slice(0, 30);
+  const dictionaryMatches = await searchDataDictionary(query, { limit: 40 });
   return {
     access_mode: 'direct read-only role (BYPASSRLS)',
-    catalogue_cached_for_seconds: 60,
     total_public_tables: catalogueCache.tables.length,
-    matched_tables: tables,
-    matched_columns: columns,
+    total_public_columns: catalogueCache.columns.length,
+    dictionary_status: dictionary.status || 'not_generated',
+    dictionary_generated_at: dictionary.generated_at || null,
+    matched_tables: selectedRows,
+    matched_table_count: selectedRows.length,
+    dependency_expansion_depth: dependencyDepth,
     related_foreign_keys: relationships,
-    matched_functions: functions
+    matched_functions: functions,
+    dictionary_matches: dictionaryMatches,
+    context_chars: used,
+    context_char_budget: maxChars,
+    omitted_relevant_tables: ranked.filter(([name]) => !selectedNames.has(name)).map(([name]) => name)
   };
 }
 
