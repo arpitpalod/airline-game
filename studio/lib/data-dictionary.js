@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 
 let cached;
 let cachedAt = 0;
@@ -7,7 +6,7 @@ let cachedAt = 0;
 export async function loadDataDictionary() {
   if (cached && Date.now() - cachedAt < 60_000) return cached;
   try {
-    const raw = await readFile(join(process.cwd(), 'docs/data-dictionary.json'), 'utf8');
+    const raw = await readFile(new URL('../data/data-dictionary.json', import.meta.url), 'utf8');
     const parsed = JSON.parse(raw);
     cached = parsed && parsed.version === 1 && Array.isArray(parsed.tables) ? parsed : { version: 1, tables: [] };
   } catch (error) {
