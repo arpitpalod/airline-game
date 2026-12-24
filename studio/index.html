@@ -65,7 +65,7 @@ function open_(c) {
     (c.what ? `\n\nWhat changes: ${c.what}\n\nCould break: ${c.risk}\n\nTouches: ${c.files.join(', ') || 'not known'}` : '') +
     (pr ? `\n\nChecks: ${pr.state}${pr.failed.length ? ' (' + pr.failed.join(', ') + ')' : ''}${pr.warnings.map(w => '\n⚠️ ' + w).join('')}` : '') + '\n';
   const link = el('a', 'See it'); link.href = pr ? pr.url : c.url; s.append(link, el('br'));
-  if (c.progress?.detail) s.append(el('div', `Build progress: ${c.progress.phase}\\n${c.progress.detail}`));
+  if (c.progress?.detail) s.append(el('div', `Build progress: ${c.progress.phase}\n${c.progress.detail}`));
   if (c.progress?.run_url) { const run = el('a', 'View build progress'); run.href = c.progress.run_url; run.target = '_blank'; run.rel = 'noopener noreferrer'; s.append(run, el('br')); }
   if (c.stage === 'backlog' && !c.wait) s.append(button('Build it', () => act({ action: 'build', number: c.number }, 'Build this? It spends model money.')));
   if (c.stage === 'failed' || c.stage === 'ready') s.append(button('Fix this', () => act({ action: 'fix', number: c.number }, 'Ask the builder to fix it? It spends model money.')));
@@ -76,7 +76,7 @@ function open_(c) {
 }
 function bubble(c) {
   const label = c.progress?.phase || (c.wait ? '⏳ Waiting' : WORDS[c.stage] || 'Other change');
-  const b = el('button', `${c.title}\\n${label}`, `bub s${c.size || 2} ${c.stage || (c.state === 'passed' ? 'ready' : c.state === 'failed' ? 'failed' : 'testing')}${c.wait ? ' wait' : ''}`);
+  const b = el('button', `${c.title}\n${label}`, `bub s${c.size || 2} ${c.stage || (c.state === 'passed' ? 'ready' : c.state === 'failed' ? 'failed' : 'testing')}${c.wait ? ' wait' : ''}`);
   b.style.whiteSpace = 'pre-line'; b.onclick = () => open_(c); return b;
 }
 let loadingBoard = false;
