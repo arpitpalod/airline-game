@@ -25,6 +25,17 @@ export function read(issue) {
 export const ours = (pr, repo) => pr.head.repo?.full_name === repo;
 export const prFor = (n, prs) => prs.find(p => p.head.ref.startsWith(`opencode/issue${n}-`));
 
+export function readProgress(comments) {
+  const markers = (Array.isArray(comments) ? comments : [])
+    .flatMap(comment => [...String(comment.body || '').matchAll(/<!-- studio-build-progress:(\{[\s\S]*?\}) -->/g)]);
+  const marker = markers.at(-1);
+  if (!marker) return null;
+  try {
+    const value = JSON.parse(marker[1]);
+    return typeof value.phase === 'string' ? value : null;
+  } catch { return null; }
+}
+
 export function stage(card, pr, now = Date.now()) {
   if (card.closed) return 'done';
   const waiting = card.started && now - Date.parse(card.started) < WAIT;

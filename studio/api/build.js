@@ -1,5 +1,5 @@
 import { guard, gh, REPO } from '../lib/core.js';
-import { tidy, body, read, ours, prFor, stage, blocker, merge } from '../lib/cards.js';
+import { tidy, body, read, ours, prFor, stage, blocker, merge, readProgress } from '../lib/cards.js';
 const NEEDED = ['game-rules', 'app'];
 const RISK = [[/^supabase\/migrations\//, 'Changes the live database'], [/^supabase\/functions\//, 'Changes server code'],
   [/^studio\//, 'Changes this studio itself. Look carefully'],
@@ -28,7 +28,11 @@ async function board() {
     const p = prFor(c.number, mine);
     if (p) used.add(p.number);
     const pr = p && await review(p);
-    return { ...c, pr, stage: stage(c, pr) };
+    const currentStage = stage(c, pr);
+    const progress = ['building', 'testing'].includes(currentStage)
+      ? readProgress(await gh(`/issues/${c.number}/comments?per_page=100`))
+      : null;
+    return { ...c, pr, progress, stage: currentStage };
   }));
   cards.sort((a, b) => a.number - b.number);
   for (const c of cards) c.wait = c.stage === 'backlog' ? blocker(c, cards) : '';
