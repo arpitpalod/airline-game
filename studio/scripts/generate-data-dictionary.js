@@ -14,13 +14,9 @@ function sourceEvidence(table, columns) {
   const terms = [table, ...columns.map(c => c.name)];
   try {
     const output = execFileSync('git', ['grep', '-n', '-I', '-F', ...terms.flatMap(term => ['-e', term]), '--', 'app', 'supabase', 'docs', 'CLAUDE.md'], { encoding: 'utf8', maxBuffer: 3 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-    return output.split('
-').filter(Boolean).slice(0, 70).map(line => line.slice(0, 420)).join('
-').slice(0, 14000);
+    return output.split('\n').filter(Boolean).slice(0, 70).map(line => line.slice(0, 420)).join('\n').slice(0, 14000);
   } catch (error) {
-    return String(error.stdout || '').split('
-').filter(Boolean).slice(0, 70).map(line => line.slice(0, 420)).join('
-').slice(0, 14000);
+    return String(error.stdout || '').split('\n').filter(Boolean).slice(0, 70).map(line => line.slice(0, 420)).join('\n').slice(0, 14000);
   }
 }
 
@@ -180,8 +176,7 @@ try {
     tables: dictionary
   };
   await mkdir('docs', { recursive: true });
-  await writeFile('docs/data-dictionary.json', JSON.stringify(output, null, 2) + '
-');
+  await writeFile('docs/data-dictionary.json', JSON.stringify(output, null, 2) + '\n');
   console.log('Wrote studio/data/data-dictionary.json: ' + tables.length + ' tables, ' + output.source.column_count + ' columns.');
 } finally {
   await pool.end();
