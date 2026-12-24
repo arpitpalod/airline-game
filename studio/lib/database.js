@@ -365,7 +365,7 @@ export async function searchDatabaseCatalogue(query, options = {}) {
   const relationships = catalogueCache.relationships.filter(row => selectedNames.has(row.table_name) || selectedNames.has(row.referenced_table));
   const functions = catalogueCache.functions.map(row => ({ ...row, score: score(Object.values(row).join(' ')) }))
     .filter(row => row.score > 0).sort((a,b) => b.score-a.score).slice(0, 30);
-  const dictionaryMatches = await searchDataDictionary(query, { limit: 40, max_chars: 7000 });
+  const dictionaryMatches = await searchDataDictionary(query, { limit: 30, max_chars: 4000 });
   return {
     access_mode: 'direct read-only role (BYPASSRLS)',
     total_public_tables: catalogueCache.tables.length,
