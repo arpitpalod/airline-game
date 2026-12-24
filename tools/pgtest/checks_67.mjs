@@ -37,6 +37,9 @@ export async function checks67(t) {
       has_function_privilege('studio_reader', 'memory.propose(text,text,text,text,jsonb,text,uuid)', 'execute') propose,
       pg_has_role('studio_reader', 'studio_writer', 'member') member`))[0];
   ok('the login the builder holds can search and nothing else', r.search && !r.approve && !r.propose && !r.member, JSON.stringify(r));
+  const h = (await q(`select pg_has_role('studio_reader', 'studio_history_access', 'member') reader,
+      pg_has_role('studio_writer', 'studio_history_access', 'member') writer`))[0];
+  ok('saved chats: only the writer login can reach them, not the one the builder holds (0086)', h.writer && !h.reader, JSON.stringify(h));
   const all = await one(`select memory.export()`);
   ok('the export holds every entry with its versions and sources', all.length === 3 && all.every((e) => e.versions.length >= 1));
 }
