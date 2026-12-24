@@ -150,6 +150,7 @@ jobs:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           STUDIO_DATABASE_URL: ${{ secrets.STUDIO_DATABASE_URL }}
+          VERCEL_GIT_COMMIT_REF: ${{ steps.task.outputs.branch }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
           CARD_TITLE_B64: ${{ steps.task.outputs.card_title_b64 }}
           CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
