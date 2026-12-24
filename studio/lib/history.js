@@ -6,8 +6,8 @@ const OWNER = 'studio-owner';
 let pool;
 
 function dbPool() {
-  const url = process.env.STUDIO_HISTORY_DATABASE_URL;
-  if (!url) throw new Error('Conversation history is not configured yet. Add STUDIO_HISTORY_DATABASE_URL to Vercel Production.');
+  const url = process.env.STUDIO_DATABASE_URL;
+  if (!url) throw new Error('Conversation history is unavailable because STUDIO_DATABASE_URL is not configured.');
   if (!pool) {
     pool = new Pool({
       connectionString: url,
