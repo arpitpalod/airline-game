@@ -362,7 +362,17 @@ export async function getDatabaseCatalogue() {
       relationships: relationships.rows,
       functions: functions.rows
     };
-    const serialized = JSON.stringify(payload, null, 2);
-    return serialized.length > 60000 ? serialized.slice(0, 60000) + '\\n...[catalogue truncated at 60,000 characters]' : serialized;
+    const result = { ...payload, truncated: false, omitted: { columns: 0, relationships: 0, functions: 0 } };
+    let serialized = JSON.stringify(result, null, 2);
+    for (const key of ['columns', 'relationships', 'functions']) {
+      while (serialized.length > 60000 && result[key].length) {
+        result[key].pop();
+        result.omitted[key]++;
+        result.truncated = true;
+        serialized = JSON.stringify(result, null, 2);
+      }
+      if (serialized.length <= 60000) break;
+    }
+    return serialized;
   });
 }
