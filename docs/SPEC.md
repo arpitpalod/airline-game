@@ -1801,6 +1801,10 @@ Known: the per-route way of selling, the route's overbooking and Saver closing a
 
 Checks: `checks_51.mjs` (19: no gaps, and a new function without a row is named; every row a real function, every field a real parameter, every required parameter of an offered action a field; one meaning per field name; values and choices written in and following the game; who reads and writes; the playbook; a report starting with the offered actions; the three look-ups on a flown route; no airline's name in anything sent; an offered action run from its row). The app test runs the real edge function against the stand-in for Claude and does an action from the register.
 
+Note (card #130, migration 0087, 24 Dec 2026): the consultant's instructions say, in plain words, which levers it never recommends. They are the playbook's section 19 (the playbook is the table `consultant_playbook`, not code; the change adds to the active version 13 rather than a new version). The levers: fares set by hand and price tests (`set_fares`, `start_price_test`), pilot pay and spare pilots (`set_pilot_policy`), the Ready for the next week button (`set_ready`), how a world's weeks move (`set_turn_mode`), founding a world (`create_world`), hiring or ending a consultant firm (`hire_firm`, `end_hire`), a new door key (`hire_new_key`), and the three what-if quotes (`lever_quote`, `rm_preview`, `connection_quote`; the consultant may run one as a look-up, never recommend it). The price quote and cut quote are not on this list: the owner has not confirmed them. No row of the register changes. Checked by `checks_68.mjs`.
+
+Superseded counts (card #130): the count of 42 rows and of 20 recommended actions above is superseded by section 14.55 and the live list: 43 rows, 18 the consultant may recommend, 25 it may not. The old text is kept as written.
+
 
 ### 14.54 Autopilot on a route, with its health (migration 0066, 11 Dec 2026)
 
