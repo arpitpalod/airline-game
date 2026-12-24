@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { execFileSync } from 'node:child_process';
+import { sourceEvidence } from './evidence.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 
 const { Pool } = pg;
@@ -10,22 +11,13 @@ if (!databaseUrl || !apiKey) throw new Error('STUDIO_DATABASE_URL and OPENROUTER
 const pool = new Pool({ connectionString: databaseUrl, ssl: { rejectUnauthorized: false }, max: 1, connectionTimeoutMillis: 15000, statement_timeout: 30000, application_name: 'airline-data-dictionary-generator' });
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-function sourceEvidence(table, columns) {
-  const terms = [table, table.schema_name + '.' + table, ...columns.map(c => c.name)];
-  try {
-    const output = execFileSync('git', ['grep', '-n', '-I', '-F', ...terms.flatMap(term => ['-e', term]), '--', 'app', 'supabase', 'docs', 'CLAUDE.md'], { encoding: 'utf8', maxBuffer: 3 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-    return output.split('\n').filter(Boolean).slice(0, 120).map(line => line.slice(0, 420)).join('\n').slice(0, 22000);
-  } catch (error) {
-    return String(error.stdout || '').split('\n').filter(Boolean).slice(0, 120).map(line => line.slice(0, 420)).join('\n').slice(0, 22000);
-  }
-}
-
 async function describe(table) {
-  const evidence = sourceEvidence(table.name, table.columns);
+  const evidence = sourceEvidence(table.schema_name, table.name, table.columns.map(c => c.name));
   const prompt = `You are documenting an airline business simulation database. Generate a conservative, evidence-grounded business data dictionary entry for exactly this one PostgreSQL table.
 
 RULES:
 - Use only supplied schema, comments, foreign keys, constraints and repository evidence.
+- SQL that writes, calculates or reads a column, and SQL comments beside it, ARE evidence of its meaning: describe what the code does with it.
 - Do not infer business meaning solely from a column name when evidence is insufficient.
 - For unsupported meaning, set description to "Meaning not established from available evidence." and confidence to "unknown".
 - Distinguish technical type from business meaning. Never invent units, calculations, ownership or lifecycle.
@@ -71,7 +63,7 @@ ${evidence}`;
     }).filter(Boolean));
     const hasTableComment = Boolean(table.comment);
     const cleanEvidence = (items, hasComment = false) => (Array.isArray(items) ? items : []).filter(item =>
-      item && (allowedReferences.has(String(item.reference || '')) || (hasComment && item.reference === 'PostgreSQL COMMENT'))
+      item && (allowedReferences.has(String(item.reference || '').replace(/(:\d+)[-–]\d+$/, '$1')) || (hasComment && item.reference === 'PostgreSQL COMMENT'))
     );
     parsed.schema = table.schema_name;
     parsed.qualified_name = table.qualified_name;
