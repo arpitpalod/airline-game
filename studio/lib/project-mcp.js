@@ -4,6 +4,7 @@ import { gh } from './core.js';
 import { projectMap, searchProject } from './knowledge.js';
 import { getDatabaseCatalogue, inspectDatabase, queryDatabase, searchDatabaseCatalogue } from './database.js';
 import { searchDataDictionary, inspectDataDictionary } from './data-dictionary.js';
+import { cancelWorkflowRun } from './workflows.js';
 
 const textResult = value => ({
   content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
@@ -142,6 +143,17 @@ export function createProjectMcpServer() {
     })
   }, async args => {
     try { return textResult(await queryDatabase(args)); } catch (error) { return errorResult(error); }
+  });
+
+  server.registerTool('cancel_workflow_run', {
+    description: 'Cancel one queued or in-progress GitHub Actions run in this repository. DESTRUCTIVE / BILLABLE-WORKFLOW CONTROL: use only when the project owner explicitly asks to stop a specific run. Never cancel a run merely because it looks redundant or expensive without the owner\'s explicit instruction. Requires confirmation="CANCEL" and a short reason. This tool cannot cancel runs in other repositories.',
+    inputSchema: z.object({
+      run_id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+      confirmation: z.literal('CANCEL'),
+      reason: z.string().trim().min(5).max(300)
+    })
+  }, async args => {
+    try { return textResult(await cancelWorkflowRun(args)); } catch (error) { return errorResult(error); }
   });
 
   return server;
