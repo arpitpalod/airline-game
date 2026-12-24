@@ -53,9 +53,9 @@ assert.throws(() => normaliseMessages([{ role: 'system', content: 'no' }]), /inv
 assert.throws(() => normaliseMessages([{ role: 'user', content: 'x'.repeat(50001) }]), /invalid/i);
 
 const opencode = JSON.parse(readFileSync(new URL('../opencode.json', import.meta.url), 'utf8'));
-assert.equal(opencode.mcp.servers.airline_project.type, 'local');
-assert.deepEqual(opencode.mcp.servers.airline_project.command, ['node', 'studio/scripts/project-mcp-server.js']);
-assert.equal(opencode.mcp.servers.airline_project.environment.STUDIO_DATABASE_URL, '{env:STUDIO_DATABASE_URL}');
+assert.equal(opencode.mcp.servers.airline_project.type, 'remote');
+assert.equal(opencode.mcp.servers.airline_project.url, 'http://127.0.0.1:8765/mcp');
+assert.equal(opencode.mcp.servers.airline_project.protocol, '2026-07-28');
 
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 const scriptStart = html.indexOf('<script>');
