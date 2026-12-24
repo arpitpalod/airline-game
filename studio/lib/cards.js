@@ -67,3 +67,18 @@ export function merge(cards) {
     task: 'Do these steps in order, in one change:\n' + s.map((c, i) => `${i + 1}. ${c.title}: ${c.task}`).join('\n'),
   });
 }
+
+
+// Explicit build intent is distinct from general discussion about the Build board.
+// When the owner supplies a card or asks to implement/add something, Studio must
+// return a structured proposal so the UI can render the Add to backlog action.
+export function isExplicitBuildIntent(messages) {
+  const last = [...(Array.isArray(messages) ? messages : [])].reverse().find(m => m?.role === 'user');
+  const content = typeof last?.content === 'string' ? last.content : '';
+  if (!content.trim()) return false;
+  return /(?:^|\n)\s*(?:#{1,6}\s*)?(?:build card|task for the builder)\s*:/i.test(content)
+    || /\b(?:here is|here's) (?:the )?build card\b/i.test(content)
+    || /\b(?:create|make|draft|propose) (?:a )?build card\b/i.test(content)
+    || /\b(?:add|put) (?:this|it|the card) (?:to|into) (?:the )?backlog\b/i.test(content)
+    || /\b(?:build|implement) (?:this|it|the following)\b/i.test(content);
+}
