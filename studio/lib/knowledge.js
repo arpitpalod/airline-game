@@ -126,8 +126,9 @@ export async function searchProject(query) {
   if (JSON.stringify(result).length > 24_000) {
     result.live_database_matches = {
       access_mode: database.access_mode,
-      total_public_tables: database.total_public_tables,
-      total_public_columns: database.total_public_columns,
+      schema_scope: database.schema_scope,
+      total_schema_tables: database.total_schema_tables,
+      total_schema_columns: database.total_schema_columns,
       dictionary_status: database.dictionary_status,
       matched_tables: (database.matched_tables || []).map(table => ({
         table_name: table.table_name,
