@@ -95,6 +95,9 @@ ${evidence}`;
       if (sourceColumn?.comment && !refs.some(item => item.reference === 'PostgreSQL COMMENT')) refs.push({ reference: 'PostgreSQL COMMENT', supports: sourceColumn.comment });
       return {
         ...column,
+        status: 'draft',
+        confidence: ['high','medium','low','unknown'].includes(column.confidence) ? column.confidence : 'unknown',
+        origin: ['unknown','user_input','game_generated','derived','reference_data','system_managed'].includes(column.origin) ? column.origin : 'unknown',
         sql_type: sourceColumn?.data_type || null,
         postgres_type: sourceColumn?.udt_name || null,
         nullable: sourceColumn?.is_nullable === 'YES',
