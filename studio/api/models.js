@@ -1,12 +1,15 @@
 import { guard } from '../lib/core.js';
 
-// Deliberately curated for synchronous chat + multi-step MCP tool use.
-// Do not populate the picker from the entire OpenRouter catalogue: many
-// catalogue entries are experimental, endpoint-specific, or poor agent fits.
+// Curated for synchronous chat + multi-step MCP tool use. Keep the list small
+// and limited to known providers/models; runtime catalogue checks below ensure
+// only currently available, priced, tool-capable chat models are shown.
 const CURATED_MODELS = [
   { id: 'anthropic/claude-sonnet-5.6', label: 'Claude Sonnet 5.6 · Best overall' },
   { id: 'openai/gpt-6.2-sol', label: 'GPT-6.2 Sol · Strong reasoning' },
-  { id: 'z-ai/glm-5.4', label: 'GLM-5.4 · Value' }
+  { id: 'z-ai/glm-5.4', label: 'GLM-5.4 · Value' },
+  { id: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5 · Budget' },
+  { id: 'openai/gpt-6-luna', label: 'GPT-6 Luna · Budget' },
+  { id: 'mistralai/mistral-5-flash', label: 'Mistral 5 Flash · Budget' }
 ];
 
 export default async function handler(req, res) {
