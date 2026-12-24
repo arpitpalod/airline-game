@@ -2,6 +2,7 @@ import { guard } from '../../lib/core.js';
 import { archiveConversation, getConversation, renameConversation } from '../../lib/history.js';
 
 export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'private, no-store, max-age=0');
   if (!guard(req, res)) return;
   try {
     const id = req.query?.id;
