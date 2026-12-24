@@ -74,7 +74,8 @@ ${evidence}`;
       item && (allowedReferences.has(String(item.reference || '')) || (hasComment && item.reference === 'PostgreSQL COMMENT'))
     );
     parsed.schema = table.schema_name;
-    parsed.qualified_name = table.qualified_name;\n    parsed.status = 'draft';
+    parsed.qualified_name = table.qualified_name;
+    parsed.status = 'draft';
     if (!['revenue_management','commercial','operations','fleet','finance','world_simulation','player_and_airline','reference_data','security_and_access','studio_internal','other','unknown'].includes(parsed.domain)) parsed.domain = 'unknown';
     if (!['high','medium','low','unknown'].includes(parsed.confidence)) parsed.confidence = 'unknown';
     parsed.source_evidence = cleanEvidence(parsed.source_evidence, hasTableComment);
