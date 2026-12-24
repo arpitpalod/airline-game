@@ -37,7 +37,7 @@ export async function searchDataDictionary(query, { limit = 30, max_chars = 1400
     }).filter(Boolean).sort((a,b) => b.score-a.score);
     if (tableScore || columns.length) matches.push({
       name: table.name, domain: table.domain, description: table.description, purpose: table.purpose,
-      confidence: table.confidence, status: table.status, source_evidence: table.source_evidence || [],
+      confidence: table.confidence, status: table.status, source_evidence: table.source_evidence || [], relationships: table.relationships || [],
       columns: columns.slice(0, 40), score: tableScore + columns.reduce((n,c)=>n+c.score,0)
     });
   }
