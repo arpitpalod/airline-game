@@ -318,3 +318,51 @@ export async function inspectDatabase(section = 'all', tableName) {
 export async function queryDatabase(args) {
   return directUrl() ? directQuery(args) : restQueryDatabase(args);
 }
+
+
+export async function getDatabaseCatalogue() {
+  if (!directUrl()) {
+    return JSON.stringify({
+      note: 'The complete live PostgreSQL catalogue requires STUDIO_DATABASE_URL. The REST fallback exposes only the API schema.',
+      schema: await inspectDatabase('all')
+    }, null, 2);
+  }
+  return withReadOnly(async client => {
+    const [tables, columns, relationships, functions] = await Promise.all([
+      client.query(`SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`),
+      client.query(`SELECT c.table_name, c.column_name, c.ordinal_position, c.data_type, c.udt_name, c.is_nullable, c.column_default, (pk.column_name IS NOT NULL) AS primary_key
+        FROM information_schema.columns c
+        LEFT JOIN (
+          SELECT kcu.table_name, kcu.column_name
+          FROM information_schema.table_constraints tc
+          JOIN information_schema.key_column_usage kcu
+            ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+          WHERE tc.table_schema = 'public' AND tc.constraint_type = 'PRIMARY KEY'
+        ) pk ON pk.table_name = c.table_name AND pk.column_name = c.column_name
+        WHERE c.table_schema = 'public'
+        ORDER BY c.table_name, c.ordinal_position`),
+      client.query(`SELECT tc.table_name, kcu.column_name, ccu.table_name AS referenced_table, ccu.column_name AS referenced_column
+        FROM information_schema.table_constraints tc
+        JOIN information_schema.key_column_usage kcu
+          ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+        JOIN information_schema.constraint_column_usage ccu
+          ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
+        WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public'
+        ORDER BY tc.table_name, kcu.ordinal_position`),
+      client.query(`SELECT p.proname AS name, n.nspname AS schema, pg_get_function_identity_arguments(p.oid) AS arguments, pg_get_function_result(p.oid) AS returns
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname IN ('public', 'game') AND p.prokind = 'f'
+        ORDER BY n.nspname, p.proname`)
+    ]);
+    const payload = {
+      scope: 'Complete live metadata catalogue; public tables/columns/foreign keys and public/game function signatures. No table rows.',
+      access_mode: 'direct read-only studio_reader role (BYPASSRLS)',
+      tables: tables.rows,
+      columns: columns.rows,
+      relationships: relationships.rows,
+      functions: functions.rows
+    };
+    const serialized = JSON.stringify(payload, null, 2);
+    return serialized.length > 60000 ? serialized.slice(0, 60000) + '\\n...[catalogue truncated at 60,000 characters]' : serialized;
+  });
+}
