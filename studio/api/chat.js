@@ -1,5 +1,4 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { guard } from '../lib/core.js';
 import { tidy } from '../lib/cards.js';
 
@@ -87,7 +86,11 @@ export default async function handler(req, res) {
 
     mcp = new Client({ name: 'airline-studio-chat', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(projectMcpUrl(), {
-      requestInit: { headers: { Authorization: 'Bearer ' + process.env.STUDIO_KEY } }
+      fetch: async (input, init = {}) => {
+        const headers = new Headers(init.headers);
+        headers.set('Authorization', 'Bearer ' + process.env.STUDIO_KEY);
+        return fetch(input, { ...init, headers });
+      }
     });
     await mcp.connect(transport);
     const discovered = await mcp.listTools();
