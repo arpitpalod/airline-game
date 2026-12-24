@@ -73,7 +73,7 @@ ${evidence}`;
     const cleanEvidence = (items, hasComment = false) => (Array.isArray(items) ? items : []).filter(item =>
       item && (allowedReferences.has(String(item.reference || '')) || (hasComment && item.reference === 'PostgreSQL COMMENT'))
     );
-    parsed.source_evidence = cleanEvidence(parsed.source_evidence, hasTableComment);
+    parsed.source_evidence = cleanEvidence(parsed.source_evidence, hasTableComment);\n    if (hasTableComment && !parsed.source_evidence.some(item => item.reference === 'PostgreSQL COMMENT')) parsed.source_evidence.push({ reference: 'PostgreSQL COMMENT', supports: table.comment });\n    parsed.relation_type = table.table_type;\n    parsed.database_comment = table.comment || null;
     if (!parsed.source_evidence.length && !hasTableComment) {
       parsed.confidence = 'unknown';
       parsed.description = 'Meaning not established from available evidence.';
