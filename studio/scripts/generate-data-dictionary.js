@@ -11,7 +11,7 @@ const pool = new Pool({ connectionString: databaseUrl, ssl: { rejectUnauthorized
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function sourceEvidence(table, columns) {
-  const terms = [table, ...columns.slice(0, 30).map(c => c.name)];
+  const terms = [table, ...columns.map(c => c.name)];
   try {
     const output = execFileSync('git', ['grep', '-n', '-I', '-F', ...terms.flatMap(term => ['-e', term]), '--', 'app', 'supabase', 'docs', 'CLAUDE.md'], { encoding: 'utf8', maxBuffer: 3 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
     return output.split('
@@ -77,7 +77,7 @@ ${evidence}`;
     const cleanEvidence = (items, hasComment = false) => (Array.isArray(items) ? items : []).filter(item =>
       item && (allowedReferences.has(String(item.reference || '')) || (hasComment && item.reference === 'PostgreSQL COMMENT'))
     );
-    parsed.source_evidence = cleanEvidence(parsed.source_evidence, hasTableComment);
+    parsed.status = 'draft';\n    if (!['revenue_management','commercial','operations','fleet','finance','world_simulation','player_and_airline','reference_data','security_and_access','studio_internal','other','unknown'].includes(parsed.domain)) parsed.domain = 'unknown';\n    if (!['high','medium','low','unknown'].includes(parsed.confidence)) parsed.confidence = 'unknown';\n    parsed.source_evidence = cleanEvidence(parsed.source_evidence, hasTableComment);
     if (hasTableComment && !parsed.source_evidence.some(item => item.reference === 'PostgreSQL COMMENT')) parsed.source_evidence.push({ reference: 'PostgreSQL COMMENT', supports: table.comment });
     parsed.relation_type = table.table_type;
     parsed.database_comment = table.comment || null;
