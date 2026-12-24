@@ -91,12 +91,26 @@ jobs:
           echo "is_pr=$IS_PR" >> "$GITHUB_OUTPUT"
           echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
 
+      - name: Report build started
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: bash studio/scripts/update-build-progress.sh "Starting build" "GitHub Actions accepted the request and is preparing the build environment."
+
       - name: Install OpenCode CLI
         run: |
           set -euo pipefail
           curl -fsSL https://opencode.ai/install | bash
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
           "$HOME/.opencode/bin/opencode" --version
+
+      - name: Report project context preparation
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: bash studio/scripts/update-build-progress.sh "Preparing project context" "Loading repository structure, relevant source references and live database schema metadata."
 
       - name: Prepare shared Studio project and database context
         id: context
@@ -115,6 +129,20 @@ jobs:
           export PROJECT_CONTEXT_FILE="$RUNNER_TEMP/airline-game-project-context.json"
           node studio/scripts/export-agent-context.js
           echo "path=$PROJECT_CONTEXT_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Report project context ready
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: bash studio/scripts/update-build-progress.sh "Project context ready" "Repository and database context is prepared."
+
+      - name: Report implementation started
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: bash studio/scripts/update-build-progress.sh "Analysing and implementing" "OpenCode is reading the specification and source files, then making the requested change."
 
       - name: Run OpenCode v2
         env:
@@ -187,6 +215,13 @@ jobs:
 
           opencode run --standalone --model "$MODEL" --agent build --auto "$PROMPT"
 
+      - name: Report implementation complete
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: bash studio/scripts/update-build-progress.sh "Implementation complete" "OpenCode finished its implementation. The workflow is verifying the branch and preparing the pull request."
+
       - name: Verify pull request
         id: verify
         env:
@@ -219,6 +254,7 @@ jobs:
           gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "Build ready for review: $PR_URL
 
           The Studio will track the pull request checks. Nothing has been merged."
+          bash studio/scripts/update-build-progress.sh "Pull request created" "The pull request is open and GitHub validation checks are running."
 
       - name: Report build failure
         if: failure() && steps.task.outputs.card_number != ''
@@ -228,4 +264,5 @@ jobs:
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
         run: |
+          bash studio/scripts/update-build-progress.sh "Build failed" "The workflow stopped before producing a reviewable pull request. Open the run log for the failing step." || true
           gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "The Studio build did not finish successfully. See the [GitHub Actions run]($GITHUB_SERVER_URL/$GH_REPOSITORY/actions/runs/$GITHUB_RUN_ID) for the exact error. The pull request was not merged."
