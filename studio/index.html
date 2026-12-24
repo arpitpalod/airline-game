@@ -82,13 +82,29 @@ $('historyBtn').onclick = () => busy($('historyBtn'), showHistory);
 $('send').onclick = () => busy($('send'), async () => {
   const text = $('box').value.trim(); if (!text) return; $('box').value = ''; let wait;
   try {
-    if (!activeConversationId) { const made = await api('/api/conversations', { title: titleFrom(text), model: $('model').value }); activeConversationId = made.conversation.id; store('activeConversation', activeConversationId); }
+    if (!activeConversationId) {
+      const made = await api('/api/conversations', { title: titleFrom(text), model: $('model').value });
+      activeConversationId = made.conversation.id; store('activeConversation', activeConversationId);
+    }
     const userMessage = { id: crypto.randomUUID(), role: 'user', content: text, model: $('model').value };
     await api('/api/conversations/' + activeConversationId + '/messages', { messages: [userMessage] });
     msgs.push({ role: 'user', content: text }); add(text, 'u'); wait = add('Thinking…');
     const d = await api('/api/chat', { model: $('model').value, messages: msgs });
     msgs.push({ role: 'assistant', content: d.reply }); spent += d.cost; store('spent', spent);
-    wait.textContent = d.reply + '\n\n(chat cost so far on this phone: 
+    wait.textContent = d.reply + '\n\n(chat cost so far on this phone: $' + spent.toFixed(3) + ')';
+    try {
+      await api('/api/conversations/' + activeConversationId + '/messages', {
+        messages: [{ id: crypto.randomUUID(), role: 'assistant', content: d.reply, model: $('model').value, cost: d.cost }]
+      });
+    } catch (saveError) {
+      notice('The reply arrived, but its history save failed: ' + saveError.message, true);
+    }
+    offer(d.cards);
+  } catch (e) {
+    if (wait) wait.textContent = e.message;
+    else { $('box').value = text; notice(e.message, true); }
+  }
+});
 function el(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e }
 function button(text, fn) { const b = el('button', text); b.onclick = () => busy(b, fn); return b }
 function offer(cards) {
