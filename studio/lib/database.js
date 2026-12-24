@@ -261,7 +261,8 @@ let catalogueCachedAt = 0;
 export async function searchDatabaseCatalogue(query, options = {}) {
   if (!directUrl()) return { access_mode: 'anon REST fallback (RLS applies)', note: 'Direct catalogue search is unavailable without STUDIO_DATABASE_URL. Use inspect_database instead.' };
   const maxChars = Math.max(6000, Math.min(42000, Number(options.max_chars) || 24000));
-  const dependencyDepth = Math.max(0, Math.min(3, Number(options.dependency_depth) ?? 2));
+  const requestedDepth = Number(options.dependency_depth);
+  const dependencyDepth = Math.max(0, Math.min(3, Number.isFinite(requestedDepth) ? requestedDepth : 2));
   if (!catalogueCache || Date.now() - catalogueCachedAt > 60_000) {
     catalogueCache = await withReadOnly(async client => {
       const [tables, columns, relationships, functions] = await Promise.all([
