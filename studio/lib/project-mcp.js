@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { gh } from './core.js';
 import { projectMap, searchProject } from './knowledge.js';
-import { getDatabaseCatalogue, inspectDatabase, queryDatabase } from './database.js';
+import { getDatabaseCatalogue, inspectDatabase, queryDatabase, searchDatabaseCatalogue } from './database.js';
 import { searchDataDictionary, inspectDataDictionary } from './data-dictionary.js';
 
 const textResult = value => ({
@@ -105,6 +105,13 @@ export function createProjectMcpServer() {
     inputSchema: z.object({})
   }, async () => {
     try { return textResult(await getDatabaseCatalogue()); } catch (error) { return errorResult(error); }
+  });
+
+  server.registerTool('search_database_context', {
+    description: 'Expand database context for a feature using semantic table/column matches and foreign-key dependency traversal. The character budget, not a fixed table count, controls the result size. Increase dependency_depth or max_chars to explore further.',
+    inputSchema: z.object({ query: z.string().min(2).max(6000), max_chars: z.number().int().min(6000).max(42000).optional(), dependency_depth: z.number().int().min(0).max(3).optional() })
+  }, async ({ query, max_chars, dependency_depth }) => {
+    try { return textResult(await searchDatabaseCatalogue(query, { max_chars, dependency_depth })); } catch (error) { return errorResult(error); }
   });
 
   server.registerTool('search_business_dictionary', {
