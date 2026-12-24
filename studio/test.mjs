@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { makeTitle, normaliseMessages, validConversationId } from './lib/history.js';
+import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge } from './lib/cards.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
 
