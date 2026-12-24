@@ -24,7 +24,7 @@ const hitScore = (value, terms) => {
   return terms.reduce((n, term) => n + (hay.includes(term) ? hay.split(term).length - 1 : 0), 0);
 };
 
-export async function searchDataDictionary(query, { limit = 30 } = {}) {
+export async function searchDataDictionary(query, { limit = 30, max_chars = 14000 } = {}) {
   const dictionary = await loadDataDictionary();
   const terms = termsFor(query);
   if (!terms.length) return { status: dictionary.status || 'available', tables: [], note: 'Provide business terms, table names or column names.' };
@@ -42,11 +42,27 @@ export async function searchDataDictionary(query, { limit = 30 } = {}) {
       columns: columns.slice(0, 40), score: tableScore + columns.reduce((n,c)=>n+c.score,0)
     });
   }
+  const ranked = matches.sort((a,b)=>b.score-a.score).slice(0, Math.max(1, Math.min(100, limit)));
+  const budget = Math.max(2000, Math.min(40000, Number(max_chars) || 14000));
+  const selected = [];
+  let used = 0;
+  for (const match of ranked) {
+    const size = JSON.stringify(match).length;
+    if (used + size <= budget) { selected.push(match); used += size; continue; }
+    if (!selected.length) {
+      const compact = { ...match, columns: (match.columns || []).slice(0, 8), truncated_columns: Math.max(0, (match.columns || []).length - 8) };
+      selected.push(compact); used += JSON.stringify(compact).length;
+    }
+    break;
+  }
   return {
     status: dictionary.status || 'available',
     generated_at: dictionary.generated_at || null,
     total_tables: dictionary.tables.length,
-    matches: matches.sort((a,b)=>b.score-a.score).slice(0, Math.max(1, Math.min(100, limit)))
+    matches: selected,
+    omitted_matches: Math.max(0, ranked.length - selected.length),
+    context_chars: used,
+    context_char_budget: budget
   };
 }
 
