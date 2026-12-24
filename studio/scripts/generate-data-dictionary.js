@@ -182,7 +182,7 @@ try {
   await mkdir('docs', { recursive: true });
   await writeFile('docs/data-dictionary.json', JSON.stringify(output, null, 2) + '
 ');
-  console.log('Wrote docs/data-dictionary.json: ' + tables.length + ' tables, ' + output.source.column_count + ' columns.');
+  console.log('Wrote studio/data/data-dictionary.json: ' + tables.length + ' tables, ' + output.source.column_count + ' columns.');
 } finally {
   await pool.end();
 }
