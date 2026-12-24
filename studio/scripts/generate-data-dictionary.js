@@ -34,7 +34,7 @@ RULES:
 - Cite evidence as exact repository path and line number when present (e.g. supabase/functions/foo/index.ts:42); database comments may use reference "PostgreSQL COMMENT".
 - Table domain must be one of: revenue_management, commercial, operations, fleet, finance, world_simulation, player_and_airline, reference_data, security_and_access, studio_internal, other, unknown.
 - status is always "draft"; confidence is "high", "medium", "low" or "unknown".
-- Return valid JSON only, matching: {"name":"...", "domain":"...", "description":"...", "purpose":"...", "status":"draft", "confidence":"...", "source_evidence":[{"reference":"...","supports":"..."}], "relationships":[{"column":"...", "referenced_table":"...", "referenced_column":"...", "business_meaning":"...", "confidence":"high|medium|low|unknown", "source_evidence":[{"reference":"...","supports":"..."}]}], "columns":[{"name":"...", "description":"...", "semantic_role":"...", "units":null, "origin":"unknown|user_input|game_generated|derived|reference_data|system_managed", "confidence":"high|medium|low|unknown", "status":"draft", "source_evidence":[{"reference":"...","supports":"..."}]}]}.
+- Return valid JSON only, matching: {"schema":"public|game", "name":"...", "domain":"...", "description":"...", "purpose":"...", "status":"draft", "confidence":"...", "source_evidence":[{"reference":"...","supports":"..."}], "relationships":[{"column":"...", "referenced_table":"...", "referenced_column":"...", "business_meaning":"...", "confidence":"high|medium|low|unknown", "source_evidence":[{"reference":"...","supports":"..."}]}], "columns":[{"name":"...", "description":"...", "semantic_role":"...", "units":null, "origin":"unknown|user_input|game_generated|derived|reference_data|system_managed", "confidence":"high|medium|low|unknown", "status":"draft", "source_evidence":[{"reference":"...","supports":"..."}]}]}.
 - Include EVERY supplied column exactly once, preserving names. No extra columns.
 
 TABLE INPUT:
@@ -61,7 +61,7 @@ ${evidence}`;
     try { parsed = JSON.parse(content); } catch { if (attempt < 3) continue; throw new Error('Invalid JSON for ' + table.name); }
     const expected = new Set(table.columns.map(c => c.name));
     const returned = new Set((parsed.columns || []).map(c => c.name));
-    if (parsed.name !== table.name || (parsed.columns || []).length !== expected.size || expected.size !== returned.size || [...expected].some(name => !returned.has(name))) {
+    if (parsed.name !== table.name || (parsed.schema && parsed.schema !== table.schema_name) || (parsed.columns || []).length !== expected.size || expected.size !== returned.size || [...expected].some(name => !returned.has(name))) {
       if (attempt < 3) continue;
       throw new Error('Column coverage mismatch for ' + table.name + '; refusing partial dictionary output.');
     }
@@ -73,7 +73,7 @@ ${evidence}`;
     const cleanEvidence = (items, hasComment = false) => (Array.isArray(items) ? items : []).filter(item =>
       item && (allowedReferences.has(String(item.reference || '')) || (hasComment && item.reference === 'PostgreSQL COMMENT'))
     );
-    parsed.status = 'draft';
+    parsed.schema = table.schema_name;\n    parsed.qualified_name = table.qualified_name;\n    parsed.status = 'draft';
     if (!['revenue_management','commercial','operations','fleet','finance','world_simulation','player_and_airline','reference_data','security_and_access','studio_internal','other','unknown'].includes(parsed.domain)) parsed.domain = 'unknown';
     if (!['high','medium','low','unknown'].includes(parsed.confidence)) parsed.confidence = 'unknown';
     parsed.source_evidence = cleanEvidence(parsed.source_evidence, hasTableComment);
@@ -131,29 +131,45 @@ try {
   let tables;
   try {
     const result = await client.query(`
-      SELECT t.table_name AS name, t.table_type,
-             obj_description((quote_ident(t.table_schema)||'.'||quote_ident(t.table_name))::regclass, 'pg_class') AS comment
-      FROM information_schema.tables t
-      WHERE t.table_schema = 'public' AND t.table_type IN ('BASE TABLE','VIEW','FOREIGN')
-      ORDER BY t.table_name
+      SELECT n.nspname AS schema_name, c.relname AS name,
+             n.nspname || '.' || c.relname AS qualified_name,
+             CASE c.relkind WHEN 'r' THEN 'BASE TABLE' WHEN 'p' THEN 'PARTITIONED TABLE'
+               WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE' END AS table_type,
+             obj_description(c.oid, 'pg_class') AS comment
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname IN ('public','game') AND c.relkind IN ('r','p','v','m','f')
+      ORDER BY n.nspname, c.relname
     `);
     tables = result.rows;
     for (const table of tables) {
       const cols = await client.query(`
-        SELECT c.column_name AS name, c.data_type, c.udt_name, c.is_nullable, c.column_default,
-               EXISTS (SELECT 1 FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name AND tc.table_schema=kcu.table_schema WHERE tc.table_schema=c.table_schema AND tc.table_name=c.table_name AND tc.constraint_type='PRIMARY KEY' AND kcu.column_name=c.column_name) AS is_primary_key,
-               col_description((quote_ident(c.table_schema)||'.'||quote_ident(c.table_name))::regclass,
-                 (SELECT a.attnum FROM pg_attribute a WHERE a.attrelid=(quote_ident(c.table_schema)||'.'||quote_ident(c.table_name))::regclass AND a.attname=c.column_name)) AS comment
-        FROM information_schema.columns c
-        WHERE c.table_schema='public' AND c.table_name=$1 ORDER BY c.ordinal_position
-      `, [table.name]);
+        SELECT a.attname AS name, format_type(a.atttypid,a.atttypmod) AS data_type, t.typname AS udt_name,
+               NOT a.attnotnull AS is_nullable, pg_get_expr(ad.adbin,ad.adrelid) AS column_default,
+               EXISTS (SELECT 1 FROM pg_constraint pk WHERE pk.conrelid=c.oid AND pk.contype='p' AND a.attnum=ANY(pk.conkey)) AS is_primary_key,
+               col_description(c.oid,a.attnum) AS comment
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid=a.attrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace
+        JOIN pg_type t ON t.oid=a.atttypid
+        LEFT JOIN pg_attrdef ad ON ad.adrelid=c.oid AND ad.adnum=a.attnum
+        WHERE n.nspname=$1 AND c.relname=$2 AND a.attnum>0 AND NOT a.attisdropped
+        ORDER BY a.attnum
+      `, [table.schema_name, table.name]);
       const fks = await client.query(`
-        SELECT kcu.column_name, ccu.table_name AS referenced_table, ccu.column_name AS referenced_column
-        FROM information_schema.table_constraints tc
-        JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name AND tc.table_schema=kcu.table_schema
-        JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name=tc.constraint_name AND ccu.table_schema=tc.table_schema
-        WHERE tc.table_schema='public' AND tc.table_name=$1 AND tc.constraint_type='FOREIGN KEY'
-      `, [table.name]);
+        SELECT a.attname AS column_name, rn.nspname AS referenced_schema,
+               rc.relname AS referenced_table, ra.attname AS referenced_column
+        FROM pg_constraint con
+        JOIN pg_class c ON c.oid=con.conrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace
+        JOIN LATERAL unnest(con.conkey) WITH ORDINALITY src(attnum,ord) ON true
+        JOIN LATERAL unnest(con.confkey) WITH ORDINALITY dst(attnum,ord) ON dst.ord=src.ord
+        JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=src.attnum
+        JOIN pg_class rc ON rc.oid=con.confrelid
+        JOIN pg_namespace rn ON rn.oid=rc.relnamespace
+        JOIN pg_attribute ra ON ra.attrelid=rc.oid AND ra.attnum=dst.attnum
+        WHERE n.nspname=$1 AND c.relname=$2 AND con.contype='f'
+        ORDER BY src.ord
+      `, [table.schema_name, table.name]);
       table.columns = cols.rows;
       table.foreign_keys = fks.rows;
     }
@@ -172,7 +188,7 @@ try {
     version: 1,
     generated_at: new Date().toISOString(),
     generator: { model, method: 'OpenRouter with live PostgreSQL schema, comments, constraints, foreign keys and repository source evidence', review_policy: 'All generated entries are drafts; approve only after human review.' },
-    source: { database_schema: 'public', table_count: tables.length, column_count: tables.reduce((n,t)=>n+t.columns.length,0), repository_commit: execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim() },
+    source: { database_schemas: ['public','game'], table_count: tables.length, column_count: tables.reduce((n,t)=>n+t.columns.length,0), repository_commit: execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim() },
     tables: dictionary
   };
   await mkdir('studio/data', { recursive: true });
