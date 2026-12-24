@@ -19,7 +19,7 @@ jobs:
       - id: changed
         run: |
           FILES=$(git diff --name-only --no-renames HEAD^1 HEAD)
-          if echo "$FILES" | grep -qE '^(supabase|tools|\.github)/'; then echo "rules=true" >> "$GITHUB_OUTPUT"; fi
+          if echo "$FILES" | grep -qE '^(supabase/|tools/|\.github/workflows/db\.yml$)'; then echo "rules=true" >> "$GITHUB_OUTPUT"; fi
       - if: steps.changed.outputs.rules == 'true'
         uses: actions/setup-node@v4
         with: { node-version: 22 }
