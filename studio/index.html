@@ -38,13 +38,16 @@ async function restoreHistory() {
   let legacy = []; try { legacy = JSON.parse(store('chat') || '[]') } catch {}
   if (Array.isArray(legacy) && legacy.length && !store('legacyChatImported')) {
     const first = legacy.find(m => m.role === 'user')?.content || 'Imported chat';
-    const made = await api('/api/conversations', { title: titleFrom(first), model: store('model') || null });
-    const id = made.conversation.id;
-    for (let i = 0; i < legacy.length; i += 50) {
-      const batch = legacy.slice(i, i + 50).filter(m => ['user','assistant'].includes(m.role) && typeof m.content === 'string' && m.content.trim()).map(m => ({ role: m.role, content: m.content }));
+    let id = store('legacyImportConversationId');
+    if (!id) {
+      const made = await api('/api/conversations', { title: titleFrom(first), model: store('model') || null });
+      id = made.conversation.id; store('legacyImportConversationId', id);
+    }
+    for (let i = 0; i < legacy.length; i += 10) {
+      const batch = legacy.slice(i, i + 10).filter(m => ['user','assistant'].includes(m.role) && typeof m.content === 'string' && m.content.trim()).map(m => ({ role: m.role, content: m.content }));
       if (batch.length) await api('/api/conversations/' + id + '/messages', { messages: batch });
     }
-    activeConversationId = id; store('activeConversation', id); store('legacyChatImported', '1'); store('chat', '[]');
+    activeConversationId = id; store('activeConversation', id); store('legacyChatImported', '1'); store('legacyImportConversationId', ''); store('chat', '[]');
   }
   if (activeConversationId) await openConversation(activeConversationId);
 }
