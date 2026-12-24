@@ -1,0 +1,23 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "airline_project": {
+        "type": "local",
+        "command": ["node", "studio/scripts/project-mcp-server.js"],
+        "cwd": ".",
+        "environment": {
+          "GITHUB_TOKEN": "{env:GITHUB_TOKEN}",
+          "STUDIO_DATABASE_URL": "{env:STUDIO_DATABASE_URL}"
+        },
+        "protocol": "legacy",
+        "codemode": false,
+        "timeout": {
+          "startup": 30000,
+          "catalog": 30000,
+          "execution": 60000
+        }
+      }
+    }
+  }
+}
