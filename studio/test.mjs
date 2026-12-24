@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
+import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent } from './lib/cards.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
 
@@ -45,6 +46,12 @@ assert.equal(isExplicitBuildIntent([{ role: 'user', content: 'Here is the build 
 assert.equal(isExplicitBuildIntent([{ role: 'user', content: 'Create a build card for this change.' }]), true);
 assert.equal(isExplicitBuildIntent([{ role: 'user', content: 'How does the Build board work?' }]), false);
 assert.equal(isExplicitBuildIntent([{ role: 'assistant', content: 'Here is the build card.' }]), false);
+const dictionary = await loadDataDictionary();
+assert.equal(dictionary.version, 1);
+const dictionarySearch = await searchDataDictionary('airline revenue', { max_chars: 3000 });
+assert.ok(Array.isArray(dictionarySearch.matches));
+const dictionaryInspection = await inspectDataDictionary('not_a_real_table');
+assert.equal(dictionaryInspection.found, false);
 console.log('studio rules: all passed');
 
 assert.equal(makeTitle('  A  long\nchat  '), 'A long chat');
