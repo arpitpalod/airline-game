@@ -6,8 +6,9 @@ const OWNER = 'studio-owner';
 let pool;
 
 function dbPool() {
-  const url = process.env.STUDIO_DATABASE_URL;
-  if (!url) throw new Error('Conversation history is unavailable because STUDIO_DATABASE_URL is not configured.');
+  // Studio's own write login. It lives only in Vercel, so the builder never holds it.
+  const url = process.env.STUDIO_WRITER_URL;
+  if (!url) throw new Error('Conversation history is unavailable because STUDIO_WRITER_URL is not configured.');
   if (!pool) {
     pool = new Pool({
       connectionString: url,
