@@ -83,6 +83,7 @@ ${evidence}`;
     parsed.database_comment = table.comment || null;
     if (!parsed.source_evidence.length && !hasTableComment) {
       parsed.confidence = 'unknown';
+      parsed.domain = 'unknown';
       parsed.description = 'Meaning not established from available evidence.';
       parsed.purpose = 'Purpose not established from available evidence.';
     }
@@ -103,6 +104,8 @@ ${evidence}`;
         source_evidence: refs,
         ...(refs.length || sourceColumn?.comment ? {} : {
           confidence: 'unknown',
+          origin: 'unknown',
+          units: null,
           description: 'Meaning not established from available evidence.',
           semantic_role: 'Unknown'
         })
