@@ -107,15 +107,15 @@ export async function searchProject(query) {
   }
 
   let database;
-  try { database = await searchDatabaseCatalogue(query); }
+  try { database = await searchDatabaseCatalogue(query, { max_chars: 12000, dependency_depth: 2 }); }
   catch (error) { database = { unavailable: error.message }; }
 
   return JSON.stringify({
     query,
-    repository_docs: docResults.slice(0, 28),
-    code_files_considered: candidates.map(c => c.path),
-    code_matches: codeResults.slice(0, 24),
     live_database_matches: database,
-    guidance: 'Use docs/SPEC.md as the game-rules source of truth and CLAUDE.md for build constraints. Repository results describe committed code; database results describe the current live schema. If they disagree, report the discrepancy rather than silently choosing one.'
+    repository_docs: docResults.slice(0, 18),
+    code_files_considered: candidates.map(c => c.path),
+    code_matches: codeResults.slice(0, 16),
+    guidance: 'Use docs/SPEC.md as the game-rules source of truth and CLAUDE.md for build constraints. Database context is selected by semantic relevance and foreign-key dependencies within a character budget, not a fixed table count. Business dictionary entries carry draft status, confidence and source evidence; verify uncertain meanings against the referenced code and rules. Repository results describe committed code; database results describe the current live schema. If they disagree, report the discrepancy rather than silently choosing one.'
   }, null, 2).slice(0, 24_000);
 }
