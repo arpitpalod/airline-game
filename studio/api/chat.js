@@ -41,12 +41,13 @@ const proposeCardsTool = {
 };
 
 function projectMcpUrl() {
-  const host = process.env.VERCEL_URL
-    ? 'https://' + process.env.VERCEL_URL
-    : process.env.VERCEL_PROJECT_PRODUCTION_URL
-      ? 'https://' + process.env.VERCEL_PROJECT_PRODUCTION_URL
-      : 'https://airline-dev-studio.vercel.app';
-  return new URL('/api/mcp', host);
+  // VERCEL_URL is the deployment-specific hostname and may be behind
+  // Vercel Deployment Protection. Use the stable production domain for
+  // the Studio's own MCP endpoint so the server can authenticate with
+  // STUDIO_KEY instead of receiving Vercel's protection response.
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL
+    || 'airline-dev-studio.vercel.app';
+  return new URL('/api/mcp', 'https://' + host);
 }
 
 const MCP_SERVERS = [
