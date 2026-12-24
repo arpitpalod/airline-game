@@ -1,15 +1,32 @@
 import assert from 'node:assert/strict';
-import { Client } from '@modelcontextprotocol/client';
-import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 
-const client = new Client({ name: 'airline-project-mcp-test', version: '1.0.0' });
-const transport = new StdioClientTransport({
-  command: process.execPath,
-  args: ['studio/scripts/project-mcp-server.js']
+const port = 18765;
+const base = 'http://127.0.0.1:' + port;
+const child = spawn(process.execPath, ['studio/scripts/project-mcp-http-server.js'], {
+  cwd: process.cwd(),
+  env: { ...process.env, PROJECT_MCP_PORT: String(port) },
+  stdio: ['ignore', 'ignore', 'pipe']
 });
+let stderr = '';
+child.stderr.on('data', chunk => { stderr += chunk.toString(); });
+const client = new Client({ name: 'airline-project-mcp-test', version: '1.0.0' });
 
 try {
-  await client.connect(transport);
+  let ready = false;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (child.exitCode !== null) throw new Error('MCP server exited: ' + stderr);
+    try {
+      const response = await fetch(base + '/health');
+      if (response.ok) { ready = true; break; }
+    } catch {}
+    await delay(100);
+  }
+  assert.ok(ready, 'MCP HTTP server starts: ' + stderr);
+
+  await client.connect(new StreamableHTTPClientTransport(new URL(base + '/mcp')));
   const { tools } = await client.listTools();
   const names = new Set(tools.map(tool => tool.name));
   for (const name of [
@@ -17,7 +34,8 @@ try {
     'read_file', 'get_database_catalogue', 'inspect_database', 'query_database'
   ]) assert.ok(names.has(name), 'MCP server exposes ' + name);
   assert.ok(tools.find(tool => tool.name === 'query_database').description.includes('READ ONLY'));
-  console.log('project MCP: all read-only tools registered');
+  console.log('project MCP: HTTP protocol and read-only tools passed');
 } finally {
   await client.close().catch(() => {});
+  child.kill('SIGTERM');
 }
