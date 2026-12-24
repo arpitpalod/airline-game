@@ -115,7 +115,8 @@ ${evidence}`;
       const refs = cleanEvidence(match?.source_evidence, false);
       return {
         column: edge.column_name,
-        referenced_schema: edge.referenced_schema,\n        referenced_table: edge.referenced_table,
+        referenced_schema: edge.referenced_schema,
+        referenced_table: edge.referenced_table,
         referenced_column: edge.referenced_column,
         business_meaning: refs.length ? String(match.business_meaning || 'Business meaning not established.') : 'Business meaning not established from available evidence.',
         confidence: refs.length ? (match.confidence || 'low') : 'unknown',
