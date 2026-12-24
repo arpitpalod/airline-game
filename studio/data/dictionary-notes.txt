@@ -71,7 +71,7 @@ prior_err: How far that first guess was from the truth.
 prior_sd: How unsure that guess was.
 obs_sum: Running total of what flown weeks have shown.
 
-## game.route_week_oracle | Working totals for the score: what a team knowing everything would have sold.
+## game.route_week_oracle | Working totals for the score: what a team knowing everything would have sold. A row is removed once its flight week has been scored.
 from_week: First week of selling counted.
 sold0_e, sold0_b: Economy and business seats already sold before counting began.
 rev0_e, rev0_b: Money already taken before counting began.
@@ -93,7 +93,7 @@ clue_week: When the next hint appears in the news.
 clued: Whether a hint has already been published.
 known_by: Airlines that have found out about it.
 
-## public.activity_log | Record of every decision and settings change, for troubleshooting.
+## public.activity_log | Record of every decision and settings change, for troubleshooting. Covers players, admins and computer-run airlines alike; kept 90 days.
 tx: Groups the rows changed by one action.
 is_bot: Whether a computer-run airline did it.
 api_role: Access level of whoever made the call.
@@ -277,7 +277,7 @@ takeup, inc_use: Share who buy it, and share who use it when free.
 cost_share: Cost per use as a share of the fare.
 w_biz, w_lei, w_bud: Share of business, holiday and budget travellers who weigh its price.
 
-## public.app_events | Errors, refusals and join attempts from the app.
+## public.app_events | Errors, refusals and join attempts from the app. Kept 90 days.
 kind: Type of event.
 fn, args: Action called and what was sent.
 message, detail: Error text and extra context.
@@ -306,13 +306,13 @@ code: Which airline.
 strategy: Selling style.
 weight: Relative chance.
 
-## public.conn_options | The choices for selling connecting journeys on a route.
+## public.conn_options | The choices for selling connecting journeys on a route. Sizes sit in a table so they can be tuned without new code.
 line: One-line explanation shown to players.
 network: Whether connections are sold.
 conn_pct: Old setting for the connection's price; no longer used by the current fare engine.
 conn_share: Share of seats connecting travellers may take.
 
-## public.connection_week_history | Week-by-week record of connecting journeys sold.
+## public.connection_week_history | Week-by-week record of connecting journeys sold. Older rows move to files after 13 weeks.
 ask_b, ask_l, ask_u: Business, holiday and budget travellers who wanted it.
 bk_b, bk_l, bk_u: Those who got seats on both flights.
 rev1, rev2: Money to the first and second route.
@@ -463,7 +463,7 @@ load: Share of seats filled.
 fare_ratio: Fare paid against the usual fare.
 cx_share: Share of travellers who were connecting.
 
-## public.forecast_calls | Whether a player's own demand forecast beat autopilot's.
+## public.forecast_calls | Whether a player's own demand forecast beat autopilot's. Added so a player sees what their own forecast did.
 pct: Player's change to autopilot's forecast, percent.
 came_pct: What actually came, against autopilot's forecast.
 closer: Whether the player was nearer.
@@ -487,7 +487,7 @@ recurs, drift: Whether it returns yearly and how its date shifts.
 w_biz, w_lei, w_bud: How much each traveller type feels it.
 clue_share, clue_weeks, clue: Chance, timing and wording of a news hint.
 
-## public.history_files | Old sales detail moved out of the database into files.
+## public.history_files | Old sales detail moved out of the database into files. One row per file written.
 rows, bytes: Rows moved and file size.
 path: Where the file is.
 moved_at: When moved.
@@ -518,7 +518,7 @@ old_value, new_value: Before and after.
 fare_e, fare_b: Economy and business fares on sale.
 trips, seats: Flights and seats next week.
 
-## public.market_week_history | What became of all travellers on each city pair, week by week.
+## public.market_week_history | What became of all travellers on each city pair, week by week. Admins only; used to check that the travellers add up. Older rows move to files after 13 weeks.
 look_b, look_l, look_u: Business, holiday and budget travellers who looked.
 ns_b, ns_l, ns_u: Of those, booked a direct flight.
 cx_b, cx_l, cx_u: Booked a connection.
@@ -580,7 +580,7 @@ usd_share: Share of tickets priced in dollars.
 sales_cost_share: Sales cost as a share of revenue.
 util_bonus: Extra appeal to travellers starting abroad.
 
-## public.price_tests | Autopilot trying higher and lower fares to learn a market.
+## public.price_tests | Autopilot trying higher and lower fares to learn a market. For four weeks fares go slightly above and below; after that autopilot knows that market better.
 start_week, end_week: First week of the trial and first week after it.
 cost_est: Cost shown in advance.
 lost_week: Weekly loss from guessing wrong at the time.
@@ -680,7 +680,7 @@ net_day: Day this was last reviewed.
 gem_prev, gem_until: Selling way before using a discovered demand, and when to return.
 overbook, saver_days: Route's own overbooking and cheap-fare closing.
 
-## public.route_studies | Paid studies of a city pair, given as ranges.
+## public.route_studies | Paid studies of a city pair, given as ranges. A player pays for one instead of seeing true demand for free.
 depth: Quick or full study.
 carriers: Airlines flying it.
 flying_lo, flying_hi, turned_lo, turned_hi: Travellers a day flying, and finding no seat.
@@ -690,7 +690,7 @@ biz_share, lei_share, bud_share: Traveller mix.
 next_qtr: Demand next quarter against now.
 gem_note: Hint about hidden demand.
 
-## public.route_week_fares | Which fare sold how many seats, for each flight week and week of selling.
+## public.route_week_fares | Which fare sold how many seats, for each flight week and week of selling. Added so every fare sold can be traced; older lines move to files after 13 weeks.
 step, steps: First selling step these fares were on sale, and how many steps used them.
 fare_s, fare_f, fare_b: Cheap, flexible and business fares.
 n_s, n_f, n_b: Seats sold at each.
@@ -698,7 +698,7 @@ n_cx: Connecting travellers seated.
 money, money_cx: Money from direct and from connecting travellers.
 fxm: Exchange-rate effect on the money.
 
-## public.route_week_history | Full weekly record of each flight week's selling.
+## public.route_week_history | Full weekly record of each flight week's selling. Kept for about a game year after the flight week, then moved to files so the database stays small.
 price_s, price_f, price_b: Cheap, flexible and business fares at week's end.
 rival_low: Cheapest rival economy fare.
 fare_min, fare_max, demand_pct: Hand-set fare limits and forecast change.
@@ -719,7 +719,7 @@ policy, overbook, saver_days: Selling way, overbooking and cheap-fare closing.
 fare_min, fare_max, demand_pct: Fare limits and forecast change.
 set_day: Day it was set.
 
-## public.route_week_scores | How well each flight week was sold against the best possible.
+## public.route_week_scores | How well each flight week was sold against the best possible. Kept for good, so a player can see how well each week was sold.
 from_week, whole: First week counted, and whether the whole sale is covered.
 ask: Seat-kilometres.
 earned, could, best_path, could_free: Money earned, best possible, money on the ideal path, and best with unlimited seats.
@@ -731,7 +731,7 @@ seat_e, seat_b: Value of a seat on the ideal path.
 c_fc, c_ps, c_rv, c_ot: Loss from bad forecast, misjudged price sensitivity, late view of rivals, and other.
 flown: Flight weeks autopilot had already flown on the route when this week was scored.
 
-## public.route_weeks | Seats on sale and bookings for each route and flight week.
+## public.route_weeks | Seats on sale and bookings for each route and flight week. These totals stay in the database; they are never moved to files.
 trips: Flights each way.
 seats_e, seats_b, seats_max_e, seats_max_b: Seats now, and the most ever on sale.
 adj_e, adj_b: Fare adjustment from pace of sales (older engine).
@@ -768,7 +768,7 @@ biz, lei, bud: Multiplier for business, holiday and budget travel.
 country, name: Country.
 seats_week: Seats a week each way, for a full-size world.
 
-## public.sector_insights | Which selling ways work on which kind of route (admins only).
+## public.sector_insights | Which selling ways work on which kind of route (admins only). Players no longer see it.
 band: Distance group.
 shape: Number of airlines on the pair.
 strategy: Selling way.
@@ -788,7 +788,7 @@ rate_inr_usd: Rupees per dollar locked.
 fuel_inr_kg: Fuel price per kilogram.
 fx_inr_usd: Rupees per dollar.
 
-## public.world_options | Choices available when creating a world.
+## public.world_options | Choices available when creating a world. A world keeps the values it was founded with.
 setting, option: The setting and one choice for it.
 label, blurb: Text shown.
 vals: Game values the choice sets.
