@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Script } from 'node:vm';
+import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge } from './lib/cards.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
 
@@ -37,3 +40,20 @@ assert.equal(blocker(c({ number: 2 }), [c({ number: 1 })]), '');
 assert.match(blocker(c({ number: 2, bundle: 'b', step: 1, files: ['z'] }), [c({ number: 1, bundle: 'b', step: 0 })]), /Waiting/);
 assert.equal(merge([c({ bundle: 'b', step: 1, database: true }), c({ bundle: 'b' })]).database, true);
 console.log('studio rules: all passed');
+
+assert.equal(makeTitle('  A  long\nchat  '), 'A long chat');
+assert.equal(makeTitle(''), 'New chat');
+assert.equal(makeTitle('x'.repeat(100)).length, 80);
+assert.equal(validConversationId('c1b5bcb1-5a6d-4f6f-ae88-cd4e2e20d5f2'), true);
+assert.equal(validConversationId('not-a-uuid'), false);
+const savedMessages = normaliseMessages([{ role: 'user', content: 'hello' }]);
+assert.equal(savedMessages.length, 1);
+assert.equal(validConversationId(savedMessages[0].id), true);
+assert.throws(() => normaliseMessages([{ role: 'system', content: 'no' }]), /invalid/i);
+assert.throws(() => normaliseMessages([{ role: 'user', content: 'x'.repeat(50001) }]), /invalid/i);
+
+const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+const scriptStart = html.indexOf('<script>');
+const scriptEnd = html.indexOf('</script>', scriptStart);
+assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, 'Studio page has an inline script');
+new Script(html.slice(scriptStart + 8, scriptEnd), { filename: 'studio/index.html' });
