@@ -65,6 +65,8 @@ function open_(c) {
     (c.what ? `\n\nWhat changes: ${c.what}\n\nCould break: ${c.risk}\n\nTouches: ${c.files.join(', ') || 'not known'}` : '') +
     (pr ? `\n\nChecks: ${pr.state}${pr.failed.length ? ' (' + pr.failed.join(', ') + ')' : ''}${pr.warnings.map(w => '\n⚠️ ' + w).join('')}` : '') + '\n';
   const link = el('a', 'See it'); link.href = pr ? pr.url : c.url; s.append(link, el('br'));
+  if (c.progress?.detail) s.append(el('div', `Build progress: ${c.progress.phase}\\n${c.progress.detail}`));
+  if (c.progress?.run_url) { const run = el('a', 'View build progress'); run.href = c.progress.run_url; run.target = '_blank'; run.rel = 'noopener noreferrer'; s.append(run, el('br')); }
   if (c.stage === 'backlog' && !c.wait) s.append(button('Build it', () => act({ action: 'build', number: c.number }, 'Build this? It spends model money.')));
   if (c.stage === 'failed' || c.stage === 'ready') s.append(button('Fix this', () => act({ action: 'fix', number: c.number }, 'Ask the builder to fix it? It spends model money.')));
   if (pr?.state === 'passed' && c.stage !== 'building') s.append(button('Go live', () => act({ action: 'approve', number: c.number, sha: pr.sha }, 'Put this live?')));
@@ -73,7 +75,8 @@ function open_(c) {
   s.showModal();
 }
 function bubble(c) {
-  const b = el('button', `${c.title}\n${c.wait ? '⏳ Waiting' : WORDS[c.stage] || 'Other change'}`, `bub s${c.size || 2} ${c.stage || (c.state === 'passed' ? 'ready' : c.state === 'failed' ? 'failed' : 'testing')}${c.wait ? ' wait' : ''}`);
+  const label = c.progress?.phase || (c.wait ? '⏳ Waiting' : WORDS[c.stage] || 'Other change');
+  const b = el('button', `${c.title}\\n${label}`, `bub s${c.size || 2} ${c.stage || (c.state === 'passed' ? 'ready' : c.state === 'failed' ? 'failed' : 'testing')}${c.wait ? ' wait' : ''}`);
   b.style.whiteSpace = 'pre-line'; b.onclick = () => open_(c); return b;
 }
 let loadingBoard = false;
@@ -94,7 +97,9 @@ async function load() {
     }
     if (others.length) { const g = el('div', '', 'row box'); g.append(el('h3', 'Other changes'), ...others.map(bubble)); board.append(g) }
     if (!cards.length && !others.length) { const empty=el('div','','empty'); empty.append(el('div','✦','emptyicon'),el('h3','Your next great feature starts here'),el('p','Head back to chat and describe what you want to build.')); board.append(empty); }
-    if (cards.some(c => c.stage === 'building')) notice('OpenCode is working. GitHub is checked every 15 seconds for the pull request.');
+    const active = cards.find(c => ['building', 'testing'].includes(c.stage) && c.progress);
+    if (active) notice(`${active.title}: ${active.progress.phase}${active.progress.detail ? ' — ' + active.progress.detail : ''}`);
+    else if (cards.some(c => c.stage === 'building')) notice('OpenCode is working. GitHub is checked every 15 seconds for the pull request.');
     else if (cards.some(c => c.stage === 'testing')) notice('A pull request has been created. GitHub checks are running.');
     else if (cards.some(c => c.stage === 'ready')) notice('Checks passed. Review the pull request before choosing Go live.');
     else if (cards.some(c => c.stage === 'failed')) notice('A build failed or timed out. Open the card to inspect it and use Fix this if appropriate.', true);
