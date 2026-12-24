@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
 const client = new Client({ name: 'airline-project-mcp-test', version: '1.0.0' });
 const transport = new StdioClientTransport({
   command: process.execPath,
-  args: ['studio/scripts/project-mcp-server.js'],
-  cwd: process.cwd()
+  args: ['studio/scripts/project-mcp-server.js']
 });
 
 try {
