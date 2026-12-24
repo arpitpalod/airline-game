@@ -62,3 +62,5 @@ const scriptStart = html.indexOf('<script>');
 const scriptEnd = html.indexOf('</script>', scriptStart);
 assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, 'Studio page has an inline script');
 new Script(html.slice(scriptStart + 8, scriptEnd), { filename: 'studio/index.html' });
+
+assert.ok(html.trimEnd().endsWith('</script>'), 'No content may appear after the inline script');
