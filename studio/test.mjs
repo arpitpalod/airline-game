@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { tidy, body, read, ours, prFor, stage, clash, blocker, merge } from './lib/cards.js';
+import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge } from './lib/cards.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
 
 // a card survives being written to and read back from GitHub, even with tricky text
@@ -8,6 +8,12 @@ const text = body(d, 'z-ai/good');
 assert.equal(read({ body: text, number: 3, title: 'x', state: 'open' }).what, d.what);
 assert.deepEqual(read({ body: text }).files, ['app']);
 assert.equal(text.match(/<!-- model:([\w./-]+) -->/)[1], 'z-ai/good'); // the builder takes the first one
+
+// Build progress is read from the Studio-owned marker, not arbitrary issue prose.
+const progress = readProgress([{ body: '**Build progress**\\n<!-- studio-build-progress:{"phase":"Implementing","detail":"Reading source","run_url":"https://github.com/example/run/1"} -->' }]);
+assert.equal(progress.phase, 'Implementing');
+assert.equal(progress.detail, 'Reading source');
+assert.equal(readProgress([{ body: 'ordinary issue comment' }]), null);
 
 // a stranger's change never counts
 assert.ok(!ours({ head: { repo: { full_name: 'x/airline-game' } } }, 'arpitpalod/airline-game'));
