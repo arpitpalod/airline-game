@@ -91,7 +91,7 @@ export function createProjectMcpServer() {
   });
 
   server.registerTool('inspect_database', {
-    description: 'Inspect the live Supabase public schema: tables, columns, foreign-key relationships and functions. For business definitions and provenance use inspect_business_dictionary. Schema inspection only; no writes.',
+    description: 'Inspect live Supabase schema metadata for public and game: tables, columns, foreign-key relationships and functions. For business definitions and provenance use inspect_business_dictionary. Schema inspection only; no writes.',
     inputSchema: z.object({
       section: z.enum(['all', 'tables', 'table', 'relationships', 'functions']).optional(),
       table: z.string().max(200).optional()
@@ -101,7 +101,7 @@ export function createProjectMcpServer() {
   });
 
   server.registerTool('get_database_catalogue', {
-    description: 'Retrieve the live PostgreSQL schema catalogue: public tables, columns, types, keys, foreign keys and public/game function signatures. Business definitions are available through search_business_dictionary and inspect_business_dictionary. Metadata only; no rows and no writes.',
+    description: 'Retrieve the complete PostgreSQL schema catalogue for public and game: tables, columns, types, keys, foreign keys and function signatures. Business definitions are available through search_business_dictionary and inspect_business_dictionary. Metadata only; no rows and no writes.',
     inputSchema: z.object({})
   }, async () => {
     try { return textResult(await getDatabaseCatalogue()); } catch (error) { return errorResult(error); }
