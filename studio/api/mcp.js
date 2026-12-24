@@ -6,8 +6,10 @@ function authorised(req) {
   const match = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
   const supplied = match?.[1] || '';
   const expected = process.env.STUDIO_KEY || '';
-  return !!expected && supplied.length === expected.length
-    && timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
+  const suppliedBytes = Buffer.from(supplied);
+  const expectedBytes = Buffer.from(expected);
+  return expectedBytes.length > 0 && suppliedBytes.length === expectedBytes.length
+    && timingSafeEqual(suppliedBytes, expectedBytes);
 }
 
 export default async function handler(req, res) {
