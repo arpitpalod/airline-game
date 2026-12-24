@@ -148,6 +148,8 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          STUDIO_DATABASE_URL: ${{ secrets.STUDIO_DATABASE_URL }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
           CARD_TITLE_B64: ${{ steps.task.outputs.card_title_b64 }}
           CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
@@ -196,7 +198,7 @@ jobs:
           SHARED STUDIO PROJECT CONTEXT (generated from the same knowledge modules used by Studio chat):
           $PROJECT_CONTEXT
 
-          Use this context to locate relevant code and database structures. It is a starting index, not a substitute for reading the actual source files and migrations before editing. Live database context, when configured, contains schema metadata only and no row data. If the live schema and repository migrations disagree, report the discrepancy; do not modify the database directly.
+          A read-only Airline Project MCP server is configured in opencode.json and exposes project_map, search_project, list_files, search_file, read_file, inspect_database and query_database. Use these tools to investigate the live repository and database when needed. You also have the checked-out working tree and must read the actual local files you intend to change. The database connection uses the existing studio_reader credential, is SELECT-only, runs in READ ONLY transactions and is limited to public tables; BYPASSRLS means returned rows may be hidden from application users. Never attempt database writes. If live schema and committed migrations disagree, report the discrepancy; do not modify the database directly.
 
           HARD SCOPE AND SAFETY RULES:
           - The files array in the hidden card metadata is the allowed file scope. Change only those files. If it is empty, missing, or conflicts with the task, stop and post a clear blocker comment rather than guessing.
