@@ -44,4 +44,4 @@ jobs:
       - name: Studio checks
         run: |
           node studio/test.mjs
-          find studio/api studio/lib -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+          find studio/api studio/lib studio/scripts -type f -name '*.js' -print0 | xargs -0 -n1 node --check
