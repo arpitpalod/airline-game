@@ -10,7 +10,7 @@ assert.deepEqual(read({ body: text }).files, ['app']);
 assert.equal(text.match(/<!-- model:([\w./-]+) -->/)[1], 'z-ai/good'); // the builder takes the first one
 
 // Build progress is read from the Studio-owned marker, not arbitrary issue prose.
-const progress = readProgress([{ body: '**Build progress**\\n<!-- studio-build-progress:{"phase":"Implementing","detail":"Reading source","run_url":"https://github.com/example/run/1"} -->' }]);
+const progress = readProgress([{ body: '**Build progress**\n<!-- studio-build-progress:{"phase":"Implementing","detail":"Reading source","run_url":"https://github.com/example/run/1"} -->' }]);
 assert.equal(progress.phase, 'Implementing');
 assert.equal(progress.detail, 'Reading source');
 assert.equal(readProgress([{ body: 'ordinary issue comment' }]), null);
