@@ -107,15 +107,24 @@ export async function searchProject(query) {
   }
 
   let database;
-  try { database = await searchDatabaseCatalogue(query, { max_chars: 12000, dependency_depth: 2 }); }
+  try { database = await searchDatabaseCatalogue(query, { max_chars: 10000, dependency_depth: 2 }); }
   catch (error) { database = { unavailable: error.message }; }
 
-  return JSON.stringify({
+  const result = {
     query,
     live_database_matches: database,
     repository_docs: docResults.slice(0, 18),
     code_files_considered: candidates.map(c => c.path),
     code_matches: codeResults.slice(0, 16),
     guidance: 'Use docs/SPEC.md as the game-rules source of truth and CLAUDE.md for build constraints. Database context is selected by semantic relevance and foreign-key dependencies within a character budget, not a fixed table count. Business dictionary entries carry draft status, confidence and source evidence; verify uncertain meanings against the referenced code and rules. Repository results describe committed code; database results describe the current live schema. If they disagree, report the discrepancy rather than silently choosing one.'
-  }, null, 2).slice(0, 24_000);
+  };
+  // Keep the result valid JSON: trim low-priority repository excerpts rather
+  // than slicing the serialized string in the middle of an object.
+  while (JSON.stringify(result).length > 24_000 && result.code_matches.length) result.code_matches.pop();
+  while (JSON.stringify(result).length > 24_000 && result.repository_docs.length) result.repository_docs.pop();
+  while (JSON.stringify(result).length > 24_000 && result.code_files_considered.length) result.code_files_considered.pop();
+  if (JSON.stringify(result).length > 24_000) {
+    result.live_database_matches = { ...database, matched_functions: [], dictionary_matches: { status: database.dictionary_status, matches: [] } };
+  }
+  return JSON.stringify(result, null, 2);
 }
