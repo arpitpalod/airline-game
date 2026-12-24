@@ -30,7 +30,7 @@ export async function searchDataDictionary(query, { limit = 30, max_chars = 1400
   if (!terms.length) return { status: dictionary.status || 'available', tables: [], note: 'Provide business terms, table names or column names.' };
   const matches = [];
   for (const table of dictionary.tables) {
-    const tableText = [table.name, table.domain, table.description, table.purpose, ...(table.source_evidence || []).map(x => x.reference)].join(' ');
+    const tableText = [table.name, table.domain, table.description, table.purpose, ...(table.relationships || []).flatMap(x => [x.column, x.referenced_table, x.referenced_column, x.business_meaning]), ...(table.source_evidence || []).map(x => x.reference)].join(' ');
     const tableScore = hitScore(tableText, terms);
     const columns = (table.columns || []).map(column => {
       const score = hitScore([column.name, column.description, column.semantic_role, column.units, ...(column.source_evidence || []).map(x => x.reference)].join(' '), terms);
