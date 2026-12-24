@@ -3,13 +3,9 @@
   "mcp": {
     "servers": {
       "airline_project": {
-        "type": "local",
-        "command": ["node", "studio/scripts/project-mcp-server.js"],
-        "cwd": ".",
-        "environment": {
-          "GITHUB_TOKEN": "{env:GITHUB_TOKEN}",
-          "STUDIO_DATABASE_URL": "{env:STUDIO_DATABASE_URL}"
-        },
+        "type": "remote",
+        "url": "http://127.0.0.1:8765/mcp",
+        "oauth": false,
         "protocol": "2026-07-28",
         "codemode": false,
         "timeout": {
