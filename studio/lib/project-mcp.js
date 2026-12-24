@@ -3,7 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { gh } from './core.js';
 import { projectMap, searchProject } from './knowledge.js';
-import { inspectDatabase, queryDatabase } from './database.js';
+import { getDatabaseCatalogue, inspectDatabase, queryDatabase } from './database.js';
 
 const textResult = value => ({
   content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
@@ -100,6 +100,14 @@ export function createProjectMcpServer() {
     { section: z.enum(['all', 'tables', 'table', 'relationships', 'functions']).optional(), table: z.string().max(200).optional() },
     async ({ section = 'all', table }) => {
       try { return textResult(await inspectDatabase(section, table)); } catch (error) { return errorResult(error); }
+    }
+  );
+
+  server.tool('get_database_catalogue',
+    'Retrieve the complete live database metadata catalogue: all public tables, every column and data type, primary keys, foreign-key relationships, and public/game function signatures. Metadata only; no table rows and no writes.',
+    {},
+    async () => {
+      try { return textResult(await getDatabaseCatalogue()); } catch (error) { return errorResult(error); }
     }
   );
 
