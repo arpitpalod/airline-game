@@ -147,11 +147,12 @@ export default async function handler(req, res) {
       if (!message.tool_calls?.length) {
         if (message.content?.trim()) return res.json({ reply: message.content, cost, cards });
         if (cards.length) return res.json({ reply: 'Here are the cards.', cost, cards });
-        if (turn < 7) {
-          chat.push({ role: 'user', content: 'Your reply was empty. Answer now, in plain words.' });
-          continue;
-        }
-        return res.json({ reply: `The model ${model} gave no words (reason: ${d.choices[0].finish_reason || 'unknown'}). Pick another model at the top.`, cost });
+        // Do not repeatedly call a model that has returned an empty final
+        // response. That burns credits without adding useful context.
+        return res.json({
+          reply: `The model ${model} returned an empty response (finish reason: ${d.choices[0].finish_reason || 'unknown'}). No further retries were sent. Please choose another available model.`,
+          cost
+        });
       }
 
       chat.push(message);
