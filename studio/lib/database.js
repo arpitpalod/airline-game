@@ -312,7 +312,7 @@ export async function searchDatabaseCatalogue(query, options = {}) {
   for (const row of catalogueCache.tables) {
     const tableKey = row.schema_name + '.' + row.table_name;
     const dictionaryEntry = dictionaryByName.get(tableKey);
-    const points = score([row.table_name, row.database_description, dictionaryEntry?.domain, dictionaryEntry?.description, dictionaryEntry?.purpose].join(' '));
+    const points = score([row.schema_name, row.table_name, row.database_description, dictionaryEntry?.domain, dictionaryEntry?.description, dictionaryEntry?.purpose, ...(dictionaryEntry?.relationships || []).map(edge => edge.business_meaning)].join(' '));
     if (points) scores.set(tableKey, points + 2);
   }
   for (const row of catalogueCache.columns) {
