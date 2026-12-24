@@ -18,7 +18,7 @@ try {
 }
 
 const [dictionaryMatches, dictionary] = await Promise.all([
-  searchDataDictionary(query, { limit: 60 }).catch(error => ({ unavailable: String(error?.message || error).slice(0, 400) })),
+  searchDataDictionary(query, { limit: 60, max_chars: 12000 }).catch(error => ({ unavailable: String(error?.message || error).slice(0, 400) })),
   loadDataDictionary().catch(error => ({ status: 'unavailable', tables: [], error: String(error?.message || error).slice(0, 400) }))
 ]);
 
