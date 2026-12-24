@@ -266,19 +266,34 @@ export async function searchDatabaseCatalogue(query, options = {}) {
   if (!catalogueCache || Date.now() - catalogueCachedAt > 60_000) {
     catalogueCache = await withReadOnly(async client => {
       const [tables, columns, relationships, functions] = await Promise.all([
-        client.query(`SELECT table_name, table_type, obj_description((quote_ident(table_schema)||'.'||quote_ident(table_name))::regclass, 'pg_class') AS database_description
-          FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`),
-        client.query(`SELECT c.table_name, c.column_name, c.data_type, c.udt_name, c.is_nullable, c.column_default,
-            col_description((quote_ident(c.table_schema)||'.'||quote_ident(c.table_name))::regclass, a.attnum) AS database_description
-          FROM information_schema.columns c
-          JOIN pg_class pc ON pc.oid=(quote_ident(c.table_schema)||'.'||quote_ident(c.table_name))::regclass
-          JOIN pg_attribute a ON a.attrelid=pc.oid AND a.attname=c.column_name
-          WHERE c.table_schema = 'public' ORDER BY c.table_name, c.ordinal_position`),
-        client.query(`SELECT tc.table_name, kcu.column_name, ccu.table_name AS referenced_table, ccu.column_name AS referenced_column
-          FROM information_schema.table_constraints tc
-          JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-          JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
-          WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public' ORDER BY tc.table_name, kcu.ordinal_position`),
+        client.query(`SELECT n.nspname AS schema_name, c.relname AS table_name,
+            CASE c.relkind WHEN 'r' THEN 'BASE TABLE' WHEN 'p' THEN 'PARTITIONED TABLE' WHEN 'v' THEN 'VIEW'
+              WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE' END AS table_type,
+            obj_description(c.oid, 'pg_class') AS database_description
+          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname IN ('public','game') AND c.relkind IN ('r','p','v','m','f')
+          ORDER BY n.nspname,c.relname`),
+        client.query(`SELECT n.nspname AS schema_name, c.relname AS table_name, a.attname AS column_name,
+            format_type(a.atttypid,a.atttypmod) AS data_type, t.typname AS udt_name,
+            NOT a.attnotnull AS is_nullable, pg_get_expr(ad.adbin,ad.adrelid) AS column_default,
+            col_description(c.oid,a.attnum) AS database_description
+          FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_type t ON t.oid=a.atttypid
+          LEFT JOIN pg_attrdef ad ON ad.adrelid=c.oid AND ad.adnum=a.attnum
+          WHERE n.nspname IN ('public','game') AND c.relkind IN ('r','p','v','m','f')
+            AND a.attnum>0 AND NOT a.attisdropped
+          ORDER BY n.nspname,c.relname,a.attnum`),
+        client.query(`SELECT n.nspname AS schema_name, c.relname AS table_name, a.attname AS column_name,
+            rn.nspname AS referenced_schema, rc.relname AS referenced_table, ra.attname AS referenced_column
+          FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          JOIN LATERAL unnest(con.conkey) WITH ORDINALITY src(attnum,ord) ON true
+          JOIN LATERAL unnest(con.confkey) WITH ORDINALITY dst(attnum,ord) ON dst.ord=src.ord
+          JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=src.attnum
+          JOIN pg_class rc ON rc.oid=con.confrelid JOIN pg_namespace rn ON rn.oid=rc.relnamespace
+          JOIN pg_attribute ra ON ra.attrelid=rc.oid AND ra.attnum=dst.attnum
+          WHERE con.contype='f' AND n.nspname IN ('public','game')
+          ORDER BY n.nspname,c.relname,src.ord`),
         client.query(`SELECT p.proname AS name, pg_get_function_identity_arguments(p.oid) AS arguments, pg_get_function_result(p.oid) AS returns
           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public','game') AND p.prokind = 'f' ORDER BY p.proname`)
       ]);
@@ -288,7 +303,7 @@ export async function searchDatabaseCatalogue(query, options = {}) {
   }
 
   const dictionary = await loadDataDictionary();
-  const dictionaryByName = new Map((dictionary.tables || []).map(table => [table.name, table]));
+  const dictionaryByName = new Map((dictionary.tables || []).map(table => [table.qualified_name || ((table.schema || 'public') + '.' + table.name), table]));
   const terms = [...new Set(String(query || '').toLowerCase().match(/[a-z0-9_]+/g) || [])].filter(t => t.length > 2).slice(0, 24);
   if (!terms.length) return { access_mode: 'direct read-only role (BYPASSRLS)', note: 'No searchable terms supplied.' };
   const score = value => {
@@ -297,21 +312,24 @@ export async function searchDatabaseCatalogue(query, options = {}) {
   };
   const scores = new Map();
   for (const row of catalogueCache.tables) {
-    const dictionaryEntry = dictionaryByName.get(row.table_name);
+    const tableKey = row.schema_name + '.' + row.table_name;
+    const dictionaryEntry = dictionaryByName.get(tableKey);
     const points = score([row.table_name, row.database_description, dictionaryEntry?.domain, dictionaryEntry?.description, dictionaryEntry?.purpose].join(' '));
-    if (points) scores.set(row.table_name, points + 2);
+    if (points) scores.set(tableKey, points + 2);
   }
   for (const row of catalogueCache.columns) {
     const dictionaryEntry = dictionaryByName.get(row.table_name);
     const definition = dictionaryEntry?.columns?.find(column => column.name === row.column_name);
-    const points = score([row.table_name, row.column_name, row.data_type, row.database_description, definition?.description, definition?.semantic_role, definition?.units].join(' '));
-    if (points) scores.set(row.table_name, (scores.get(row.table_name) || 0) + points);
+    const points = score([row.schema_name, row.table_name, row.column_name, row.data_type, row.database_description, definition?.description, definition?.semantic_role, definition?.units].join(' '));
+    if (points) scores.set(row.schema_name + '.' + row.table_name, (scores.get(row.schema_name + '.' + row.table_name) || 0) + points);
   }
   for (const row of catalogueCache.relationships) {
     const points = score(Object.values(row).join(' '));
     if (points) {
-      scores.set(row.table_name, (scores.get(row.table_name) || 0) + points);
-      scores.set(row.referenced_table, (scores.get(row.referenced_table) || 0) + points);
+      const sourceKey = row.schema_name + '.' + row.table_name;
+      const targetKey = row.referenced_schema + '.' + row.referenced_table;
+      scores.set(sourceKey, (scores.get(sourceKey) || 0) + points);
+      scores.set(targetKey, (scores.get(targetKey) || 0) + points);
     }
   }
 
@@ -329,16 +347,16 @@ export async function searchDatabaseCatalogue(query, options = {}) {
   let used = 0;
   const addTable = (name, limit = maxChars) => {
     if (selected.has(name)) return false;
-    const table = catalogueCache.tables.find(row => row.table_name === name);
+    const table = catalogueCache.tables.find(row => row.schema_name + '.' + row.table_name === name);
     if (!table) return false;
     const entry = dictionaryByName.get(name);
-    const columns = catalogueCache.columns.filter(row => row.table_name === name).map(row => {
+    const columns = catalogueCache.columns.filter(row => row.schema_name === table.schema_name && row.table_name === table.table_name).map(row => {
       const definition = entry?.columns?.find(column => column.name === row.column_name);
       return { ...row, business_definition: definition?.description || null, semantic_role: definition?.semantic_role || null,
         units: definition?.units ?? null, definition_status: definition?.status || 'undocumented',
         definition_confidence: definition?.confidence || 'unknown', source_evidence: definition?.source_evidence || [] };
     });
-    const item = { ...table, business_domain: entry?.domain || 'undocumented', business_description: entry?.description || null,
+    const item = { ...table, qualified_name: name, business_domain: entry?.domain || 'undocumented', business_description: entry?.description || null,
       business_purpose: entry?.purpose || null, definition_status: entry?.status || 'undocumented',
       definition_confidence: entry?.confidence || 'unknown', columns };
     const size = JSON.stringify(item).length;
@@ -362,7 +380,7 @@ export async function searchDatabaseCatalogue(query, options = {}) {
   // Use any remaining budget for additional direct matches after dependency expansion.
   for (const [name] of ranked) addTable(name, maxChars);
   const selectedNames = new Set(selected);
-  const relationships = catalogueCache.relationships.filter(row => selectedNames.has(row.table_name) || selectedNames.has(row.referenced_table));
+  const relationships = catalogueCache.relationships.filter(row => selectedNames.has(row.schema_name + '.' + row.table_name) || selectedNames.has(row.referenced_schema + '.' + row.referenced_table));
   const functions = catalogueCache.functions.map(row => ({ ...row, score: score(Object.values(row).join(' ')) }))
     .filter(row => row.score > 0).sort((a,b) => b.score-a.score).slice(0, 30);
   const dictionaryMatches = await searchDataDictionary(query, { limit: 30, max_chars: 4000 });
