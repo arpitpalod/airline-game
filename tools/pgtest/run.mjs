@@ -70,12 +70,14 @@ import { checks62 } from './checks_62.mjs';
 import { checks63 } from './checks_63.mjs';
 import { checks64 } from './checks_64.mjs';
 import { checks66 } from './checks_66.mjs';
+import { checks67 } from './checks_67.mjs';
 
 const dir = process.argv[2];
 const db = new PGlite();
 // Stand-ins for Supabase's roles and auth schema. auth.uid() reads the request claims, as Supabase's does.
 await db.exec(`
   create role anon; create role authenticated; create role service_role;
+  create role studio_reader; -- made by hand on the live database; 0084 grants to it
   create schema auth;
   create table auth.users (id uuid primary key);
   create function auth.uid() returns uuid language sql stable as $$
@@ -217,7 +219,7 @@ const ALL = [checks2a, checks2b, checks2c, checks2d, checks30, checks3, checks4,
   checks28, checks29, checks31, checks32, checks33, checks34, checks35, checks36, checks37, checks38,
   checks39, checks40, checks41, checks42, checks43, checks44, checks45, checks46, checks47, checks48,
   checks49, checks50, checks51, checks52, checks53, checks54, checks55, checks56, checks57, checks58,
-  checks59, checks60, checks65, checks61, checks62, checks63, checks64, checks66];
+  checks59, checks60, checks65, checks61, checks62, checks63, checks64, checks66, checks67];
 const part = Number(process.argv[process.argv.indexOf('--part') + 1]) * (process.argv.includes('--part') ? 1 : 0);
 const [from, to] = { 0: [0, ALL.length], 1: [0, ALL.indexOf(checks43)], 2: [ALL.indexOf(checks43), ALL.indexOf(checks54)],
   3: [ALL.indexOf(checks54), ALL.length] }[part];

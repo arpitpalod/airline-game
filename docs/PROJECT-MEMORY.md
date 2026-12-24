@@ -1,4 +1,4 @@
-# Project memory, phase 1: design (not built, not yet approved)
+# Project memory: design (phase 1 approved 24 Dec 2026; phase 2 = migration 0085)
 
 Keeps decisions and the reasons for them, so Studio and the builder need not be told twice.
 Code, database schema and `docs/SPEC.md` stay the authority for their own subjects. Where memory disagrees with them, both are shown to the owner.
@@ -8,7 +8,7 @@ Code, database schema and `docs/SPEC.md` stay the authority for their own subjec
 | Table | Holds | Main columns |
 |---|---|---|
 | projects | one row per project | id, name |
-| entries | one memory | id, project_id, category, title, status, builder_ok, current_version |
+| entries | one memory | id, project_id, category, title, status, current_version |
 | versions | every change ever made, never edited | entry_id, version, body, why, status, actor, at |
 | relations | links between memories | from_id, to_id, kind: depends / contradicts / supersedes |
 | sources | where it came from | entry_id, type: chat / issue / pr / doc / code, reference, quote |
@@ -32,9 +32,9 @@ draft -> approved -> superseded or archived. A draft may also be rejected (archi
 |---|---|---|
 | Studio chat | search approved (history on request), propose a draft | approve |
 | Owner, in Studio | create, approve, edit, reject, archive, export | delete |
-| Builder (OpenCode) | read approved entries with builder_ok, picked for the card | write, read drafts |
+| Builder (OpenCode) | read approved entries, picked for the card | write, read drafts |
 
-- New database login `studio_writer`: may run the memory functions only, no table access. Its password is set by the owner in Supabase, never committed or pasted in chat.
+- New database login `studio_writer`: may run the memory functions only, no table access. Its password is set by the owner in Supabase, never committed or pasted in chat. Its connection string goes to Vercel only, never to GitHub Actions.
 - `studio_reader` gets no write rights and no direct table access; it reads through a function.
 - The builder never receives the writer login.
 - AI proposals and owner approvals use separate functions; the approve function is called only by the Studio's approve button, not offered to any model as a tool.
@@ -46,7 +46,7 @@ Postgres full-text search plus category filter; at most 8 entries, each cut to a
 
 | Threat | Guard | Left over |
 |---|---|---|
-| Private memory shows up in the public repo, a card, a pull request or a build log | builder_ok flag; the builder is told not to quote memory; its context file is not printed | a model can still quote it |
+| Private memory shows up in the public repo, a card, a pull request or a build log | the builder is told not to quote memory; its context file is not printed. The owner chose no per-memory switch (24 Dec) | a model can still quote it |
 | Memory text is sent to model companies | only relevant approved entries are sent | they do see those |
 | A chat or a row tries to give the AI orders | memory is passed as data; only the owner approves | |
 | Secrets or personal data saved | refused on save by pattern (keys, passwords, emails, phone numbers) | patterns miss things |

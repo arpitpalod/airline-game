@@ -6,6 +6,7 @@ const [dir, ...names] = process.argv.slice(2);
 const db = new PGlite();
 await db.exec(`
   create role anon; create role authenticated; create role service_role;
+  create role studio_reader; -- made by hand on the live database; 0084 grants to it
   create schema auth;
   create table auth.users (id uuid primary key);
   create function auth.uid() returns uuid language sql stable as $$
