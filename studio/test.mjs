@@ -64,3 +64,8 @@ assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, 'Studio page has an inlin
 new Script(html.slice(scriptStart + 8, scriptEnd), { filename: 'studio/index.html' });
 
 assert.ok(html.trimEnd().endsWith('</script>'), 'No content may appear after the inline script');
+
+const modelApi = await readFile(new URL('./api/models.js', import.meta.url), 'utf8');
+assert.ok(modelApi.includes('anthropic/claude-sonnet-5.6'), 'Curated primary model is present');
+assert.ok(modelApi.includes('openai/gpt-6.2-sol'), 'Curated reasoning model is present');
+assert.ok(modelApi.includes('z-ai/glm-5.4'), 'Curated value model is present');
