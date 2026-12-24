@@ -107,15 +107,43 @@ export async function searchProject(query) {
   }
 
   let database;
-  try { database = await searchDatabaseCatalogue(query); }
+  try { database = await searchDatabaseCatalogue(query, { max_chars: 10000, dependency_depth: 2 }); }
   catch (error) { database = { unavailable: error.message }; }
 
-  return JSON.stringify({
+  const result = {
     query,
-    repository_docs: docResults.slice(0, 28),
-    code_files_considered: candidates.map(c => c.path),
-    code_matches: codeResults.slice(0, 24),
     live_database_matches: database,
-    guidance: 'Use docs/SPEC.md as the game-rules source of truth and CLAUDE.md for build constraints. Repository results describe committed code; database results describe the current live schema. If they disagree, report the discrepancy rather than silently choosing one.'
-  }, null, 2).slice(0, 24_000);
+    repository_docs: docResults.slice(0, 18),
+    code_files_considered: candidates.map(c => c.path),
+    code_matches: codeResults.slice(0, 16),
+    guidance: 'Use docs/SPEC.md as the game-rules source of truth and CLAUDE.md for build constraints. Database context is selected by semantic relevance and foreign-key dependencies within a character budget, not a fixed table count. Business dictionary entries carry draft status, confidence and source evidence; verify uncertain meanings against the referenced code and rules. Repository results describe committed code; database results describe the current live schema. If they disagree, report the discrepancy rather than silently choosing one.'
+  };
+  // Keep the result valid JSON: trim low-priority repository excerpts rather
+  // than slicing the serialized string in the middle of an object.
+  while (JSON.stringify(result).length > 24_000 && result.code_matches.length) result.code_matches.pop();
+  while (JSON.stringify(result).length > 24_000 && result.repository_docs.length) result.repository_docs.pop();
+  while (JSON.stringify(result).length > 24_000 && result.code_files_considered.length) result.code_files_considered.pop();
+  if (JSON.stringify(result).length > 24_000) {
+    result.live_database_matches = {
+      access_mode: database.access_mode,
+      schema_scope: database.schema_scope,
+      total_schema_tables: database.total_schema_tables,
+      total_schema_columns: database.total_schema_columns,
+      dictionary_status: database.dictionary_status,
+      matched_tables: (database.matched_tables || []).map(table => ({
+        table_name: table.table_name,
+        business_domain: table.business_domain,
+        business_description: table.business_description,
+        columns: (table.columns || []).map(column => ({
+          column_name: column.column_name,
+          data_type: column.data_type,
+          business_definition: column.business_definition,
+          definition_status: column.definition_status
+        }))
+      })),
+      related_foreign_keys: database.related_foreign_keys || [],
+      note: 'Compact context summary. Use search_database_context or inspect_business_dictionary for expansion.'
+    };
+  }
+  return JSON.stringify(result, null, 2);
 }

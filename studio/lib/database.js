@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './data-dictionary.js';
 
 const { Pool } = pg;
 let pool;
@@ -63,82 +64,80 @@ const sqlOperators = { eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=
 async function directInspect(section = 'all', tableName) {
   return withReadOnly(async client => {
     const tablesResult = await client.query(`
-      SELECT t.table_name AS table, t.table_type,
-             COUNT(c.column_name)::int AS column_count
-      FROM information_schema.tables t
-      LEFT JOIN information_schema.columns c
-        ON c.table_schema = t.table_schema AND c.table_name = t.table_name
-      WHERE t.table_schema = 'public'
-        AND t.table_type IN ('BASE TABLE', 'VIEW', 'FOREIGN')
-      GROUP BY t.table_name, t.table_type
-      ORDER BY t.table_name
+      SELECT n.nspname AS schema, c.relname AS table,
+             CASE c.relkind WHEN 'r' THEN 'BASE TABLE' WHEN 'p' THEN 'PARTITIONED TABLE'
+               WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE' END AS table_type,
+             count(a.attnum)::int AS column_count
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      LEFT JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+      WHERE n.nspname IN ('public','game') AND c.relkind IN ('r','p','v','m','f')
+      GROUP BY n.nspname,c.relname,c.relkind
+      ORDER BY n.nspname,c.relname
     `);
-    if (section === 'tables') return trim({ schema: 'public', access_mode: 'direct read-only role (BYPASSRLS)', tables: tablesResult.rows });
+    if (section === 'tables') return trim({ schemas: ['public','game'], access_mode: 'direct read-only role (BYPASSRLS)', tables: tablesResult.rows });
 
     if (section === 'table') {
-      if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(String(tableName || ''))) throw new Error('Pass a valid table name from inspect_database(section="tables").');
-      const exists = tablesResult.rows.some(row => row.table === tableName);
-      if (!exists) throw new Error('Unknown public table. Run inspect_database(section="tables") first.');
+      const requested = String(tableName || '');
+      const parts = requested.includes('.') ? requested.split('.') : ['public', requested];
+      const schema = parts[0], name = parts[1];
+      if (parts.length !== 2 || !['public','game'].includes(schema) || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(String(name || '')))
+        throw new Error('Pass a table name or schema-qualified name such as game.aircraft from inspect_database(section="tables").');
+      const exists = tablesResult.rows.some(row => row.schema === schema && row.table === name);
+      if (!exists) throw new Error('Unknown table in the public or game schema. Run inspect_database(section="tables") first.');
       const columns = await client.query(`
-        SELECT c.column_name AS name, c.data_type, c.udt_name, c.is_nullable,
-               c.column_default, (pk.column_name IS NOT NULL) AS primary_key
-        FROM information_schema.columns c
-        LEFT JOIN (
-          SELECT kcu.table_name, kcu.column_name
-          FROM information_schema.table_constraints tc
-          JOIN information_schema.key_column_usage kcu
-            ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-          WHERE tc.table_schema = 'public' AND tc.constraint_type = 'PRIMARY KEY'
-        ) pk ON pk.table_name = c.table_name AND pk.column_name = c.column_name
-        WHERE c.table_schema = 'public' AND c.table_name = $1
-        ORDER BY c.ordinal_position
-      `, [tableName]);
-      return trim({ schema: 'public', table: tableName, columns: columns.rows, access_mode: 'direct read-only role (BYPASSRLS)' });
+        SELECT a.attname AS name, format_type(a.atttypid,a.atttypmod) AS data_type, t.typname AS udt_name,
+               NOT a.attnotnull AS is_nullable, pg_get_expr(ad.adbin,ad.adrelid) AS column_default,
+               EXISTS (SELECT 1 FROM pg_constraint pk WHERE pk.conrelid=c.oid AND pk.contype='p' AND a.attnum=ANY(pk.conkey)) AS primary_key,
+               col_description(c.oid,a.attnum) AS description
+        FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_type t ON t.oid=a.atttypid
+        LEFT JOIN pg_attrdef ad ON ad.adrelid=c.oid AND ad.adnum=a.attnum
+        WHERE n.nspname=$1 AND c.relname=$2 AND a.attnum>0 AND NOT a.attisdropped
+        ORDER BY a.attnum
+      `, [schema, name]);
+      return { schema, table: name, columns: columns.rows, access_mode: 'direct read-only role (BYPASSRLS)', note: 'Schema metadata only. query_database remains limited to public tables.' };
     }
 
     if (section === 'relationships' || section === 'all') {
       const rel = await client.query(`
-        SELECT tc.table_name AS table, kcu.column_name AS column,
-               ccu.table_name AS referenced_table, ccu.column_name AS referenced_column,
-               tc.constraint_name
-        FROM information_schema.table_constraints tc
-        JOIN information_schema.key_column_usage kcu
-          ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-        JOIN information_schema.constraint_column_usage ccu
-          ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
-        WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public'
-        ORDER BY tc.table_name, kcu.ordinal_position
+        SELECT n.nspname AS schema, c.relname AS table, a.attname AS column,
+               rn.nspname AS referenced_schema, rc.relname AS referenced_table, ra.attname AS referenced_column,
+               con.conname AS constraint_name
+        FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace
+        JOIN LATERAL unnest(con.conkey) WITH ORDINALITY src(attnum,ord) ON true
+        JOIN LATERAL unnest(con.confkey) WITH ORDINALITY dst(attnum,ord) ON dst.ord=src.ord
+        JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=src.attnum
+        JOIN pg_class rc ON rc.oid=con.confrelid JOIN pg_namespace rn ON rn.oid=rc.relnamespace
+        JOIN pg_attribute ra ON ra.attrelid=rc.oid AND ra.attnum=dst.attnum
+        WHERE con.contype='f' AND n.nspname IN ('public','game')
+        ORDER BY n.nspname,c.relname,src.ord
       `);
       if (section === 'relationships') return trim({ relationships: rel.rows, access_mode: 'direct read-only role (BYPASSRLS)' });
       const funcs = await client.query(`
-        SELECT p.proname AS name,
+        SELECT p.proname AS name, n.nspname AS schema,
                pg_get_function_identity_arguments(p.oid) AS arguments,
                pg_get_function_result(p.oid) AS returns
-        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname = 'public' AND p.prokind = 'f'
-        ORDER BY p.proname
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname IN ('public','game') AND p.prokind='f'
+        ORDER BY n.nspname,p.proname
       `);
-      return trim({
-        schema: 'public',
-        access_mode: 'direct read-only role (BYPASSRLS)',
-        tables: tablesResult.rows,
-        relationships: rel.rows,
-        functions: funcs.rows
-      });
+      return trim({ schemas: ['public','game'], access_mode: 'direct read-only role (BYPASSRLS)',
+        tables: tablesResult.rows, relationships: rel.rows, functions: funcs.rows });
     }
 
     if (section === 'functions') {
       const funcs = await client.query(`
-        SELECT p.proname AS name,
+        SELECT p.proname AS name, n.nspname AS schema,
                pg_get_function_identity_arguments(p.oid) AS arguments,
                pg_get_function_result(p.oid) AS returns
-        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname = 'public' AND p.prokind = 'f'
-        ORDER BY p.proname
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname IN ('public','game') AND p.prokind='f'
+        ORDER BY n.nspname,p.proname
       `);
       return trim({ functions: funcs.rows, access_mode: 'direct read-only role (BYPASSRLS)' });
     }
-    return trim({ schema: 'public', access_mode: 'direct read-only role (BYPASSRLS)', tables: tablesResult.rows });
+    return trim({ schemas: ['public','game'], access_mode: 'direct read-only role (BYPASSRLS)', tables: tablesResult.rows });
   });
 }
 
@@ -257,58 +256,151 @@ async function restQueryDatabase({ table, columns = ['*'], filters = [], limit =
 let catalogueCache;
 let catalogueCachedAt = 0;
 
-export async function searchDatabaseCatalogue(query) {
+export async function searchDatabaseCatalogue(query, options = {}) {
   if (!directUrl()) return { access_mode: 'anon REST fallback (RLS applies)', note: 'Direct catalogue search is unavailable without STUDIO_DATABASE_URL. Use inspect_database instead.' };
+  const maxChars = Math.max(6000, Math.min(42000, Number(options.max_chars) || 18000));
+  const requestedDepth = Number(options.dependency_depth);
+  const dependencyDepth = Math.max(0, Math.min(3, Number.isFinite(requestedDepth) ? requestedDepth : 2));
   if (!catalogueCache || Date.now() - catalogueCachedAt > 60_000) {
     catalogueCache = await withReadOnly(async client => {
       const [tables, columns, relationships, functions] = await Promise.all([
-        client.query(`SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`),
-        client.query(`SELECT table_name, column_name, data_type, udt_name, is_nullable FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position`),
-        client.query(`SELECT tc.table_name, kcu.column_name, ccu.table_name AS referenced_table, ccu.column_name AS referenced_column FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public' ORDER BY tc.table_name, kcu.ordinal_position`),
-        client.query(`SELECT p.proname AS name, pg_get_function_identity_arguments(p.oid) AS arguments, pg_get_function_result(p.oid) AS returns FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public','game') AND p.prokind = 'f' ORDER BY p.proname`)
+        client.query(`SELECT n.nspname AS schema_name, c.relname AS table_name,
+            CASE c.relkind WHEN 'r' THEN 'BASE TABLE' WHEN 'p' THEN 'PARTITIONED TABLE' WHEN 'v' THEN 'VIEW'
+              WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE' END AS table_type,
+            obj_description(c.oid, 'pg_class') AS database_description
+          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname IN ('public','game') AND c.relkind IN ('r','p','v','m','f')
+          ORDER BY n.nspname,c.relname`),
+        client.query(`SELECT n.nspname AS schema_name, c.relname AS table_name, a.attname AS column_name,
+            format_type(a.atttypid,a.atttypmod) AS data_type, t.typname AS udt_name,
+            NOT a.attnotnull AS is_nullable, pg_get_expr(ad.adbin,ad.adrelid) AS column_default,
+            col_description(c.oid,a.attnum) AS database_description
+          FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_type t ON t.oid=a.atttypid
+          LEFT JOIN pg_attrdef ad ON ad.adrelid=c.oid AND ad.adnum=a.attnum
+          WHERE n.nspname IN ('public','game') AND c.relkind IN ('r','p','v','m','f')
+            AND a.attnum>0 AND NOT a.attisdropped
+          ORDER BY n.nspname,c.relname,a.attnum`),
+        client.query(`SELECT n.nspname AS schema_name, c.relname AS table_name, a.attname AS column_name,
+            rn.nspname AS referenced_schema, rc.relname AS referenced_table, ra.attname AS referenced_column
+          FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          JOIN LATERAL unnest(con.conkey) WITH ORDINALITY src(attnum,ord) ON true
+          JOIN LATERAL unnest(con.confkey) WITH ORDINALITY dst(attnum,ord) ON dst.ord=src.ord
+          JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=src.attnum
+          JOIN pg_class rc ON rc.oid=con.confrelid JOIN pg_namespace rn ON rn.oid=rc.relnamespace
+          JOIN pg_attribute ra ON ra.attrelid=rc.oid AND ra.attnum=dst.attnum
+          WHERE con.contype='f' AND n.nspname IN ('public','game')
+          ORDER BY n.nspname,c.relname,src.ord`),
+        client.query(`SELECT p.proname AS name, pg_get_function_identity_arguments(p.oid) AS arguments, pg_get_function_result(p.oid) AS returns
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public','game') AND p.prokind = 'f' ORDER BY p.proname`)
       ]);
       return { tables: tables.rows, columns: columns.rows, relationships: relationships.rows, functions: functions.rows };
     });
     catalogueCachedAt = Date.now();
   }
-  const terms = [...new Set(String(query || '').toLowerCase().match(/[a-z0-9_]+/g) || [])].filter(t => t.length > 2).slice(0, 12);
+
+  const dictionary = await loadDataDictionary();
+  const dictionaryByName = new Map((dictionary.tables || []).map(table => [table.qualified_name || ((table.schema || 'public') + '.' + table.name), table]));
+  const terms = [...new Set(String(query || '').toLowerCase().match(/[a-z0-9_]+/g) || [])].filter(t => t.length > 2).slice(0, 24);
   if (!terms.length) return { access_mode: 'direct read-only role (BYPASSRLS)', note: 'No searchable terms supplied.' };
   const score = value => {
     const hay = String(value || '').toLowerCase();
     return terms.reduce((n, term) => n + (hay.includes(term) ? hay.split(term).length - 1 : 0), 0);
   };
-  const tableScores = new Map();
+  const scores = new Map();
   for (const row of catalogueCache.tables) {
-    const points = score(row.table_name);
-    if (points) tableScores.set(row.table_name, points + 2);
+    const tableKey = row.schema_name + '.' + row.table_name;
+    const dictionaryEntry = dictionaryByName.get(tableKey);
+    const points = score([row.schema_name, row.table_name, row.database_description, dictionaryEntry?.domain, dictionaryEntry?.description, dictionaryEntry?.purpose, ...(dictionaryEntry?.relationships || []).map(edge => edge.business_meaning)].join(' '));
+    if (points) scores.set(tableKey, points + 2);
   }
   for (const row of catalogueCache.columns) {
-    const points = score(row.table_name + ' ' + row.column_name + ' ' + row.data_type);
-    if (points) tableScores.set(row.table_name, (tableScores.get(row.table_name) || 0) + points);
+    const dictionaryEntry = dictionaryByName.get(row.schema_name + '.' + row.table_name);
+    const definition = dictionaryEntry?.columns?.find(column => column.name === row.column_name);
+    const points = score([row.schema_name, row.table_name, row.column_name, row.data_type, row.database_description, definition?.description, definition?.semantic_role, definition?.units].join(' '));
+    if (points) scores.set(row.schema_name + '.' + row.table_name, (scores.get(row.schema_name + '.' + row.table_name) || 0) + points);
   }
   for (const row of catalogueCache.relationships) {
     const points = score(Object.values(row).join(' '));
     if (points) {
-      tableScores.set(row.table_name, (tableScores.get(row.table_name) || 0) + points);
-      tableScores.set(row.referenced_table, (tableScores.get(row.referenced_table) || 0) + points);
+      const sourceKey = row.schema_name + '.' + row.table_name;
+      const targetKey = row.referenced_schema + '.' + row.referenced_table;
+      scores.set(sourceKey, (scores.get(sourceKey) || 0) + points);
+      scores.set(targetKey, (scores.get(targetKey) || 0) + points);
     }
   }
-  const ranked = [...tableScores.entries()].sort((a,b) => b[1]-a[1]).slice(0, 12);
-  const selected = new Set(ranked.map(([name]) => name));
-  const functions = catalogueCache.functions
-    .map(row => ({ ...row, score: score(Object.values(row).join(' ')) }))
-    .filter(row => row.score > 0).sort((a,b) => b.score-a.score).slice(0, 12);
-  const tables = catalogueCache.tables.filter(row => selected.has(row.table_name));
-  const columns = catalogueCache.columns.filter(row => selected.has(row.table_name));
-  const relationships = catalogueCache.relationships.filter(row => selected.has(row.table_name) || selected.has(row.referenced_table));
+
+  // Rank semantic matches first, then expand through real FK dependencies.
+  const ranked = [...scores.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]));
+  const adjacency = new Map();
+  for (const edge of catalogueCache.relationships) {
+    const sourceKey = edge.schema_name + '.' + edge.table_name;
+    const targetKey = edge.referenced_schema + '.' + edge.referenced_table;
+    if (!adjacency.has(sourceKey)) adjacency.set(sourceKey, new Set());
+    if (!adjacency.has(targetKey)) adjacency.set(targetKey, new Set());
+    adjacency.get(sourceKey).add(targetKey);
+    adjacency.get(targetKey).add(sourceKey);
+  }
+  const selected = new Set();
+  const selectedRows = [];
+  let used = 0;
+  const addTable = (name, limit = maxChars) => {
+    if (selected.has(name)) return false;
+    const table = catalogueCache.tables.find(row => row.schema_name + '.' + row.table_name === name);
+    if (!table) return false;
+    const entry = dictionaryByName.get(name);
+    const columns = catalogueCache.columns.filter(row => row.schema_name === table.schema_name && row.table_name === table.table_name).map(row => {
+      const definition = entry?.columns?.find(column => column.name === row.column_name);
+      return { ...row, business_definition: definition?.description || null, semantic_role: definition?.semantic_role || null,
+        units: definition?.units ?? null, definition_status: definition?.status || 'undocumented',
+        definition_confidence: definition?.confidence || 'unknown', source_evidence: definition?.source_evidence || [] };
+    });
+    const item = { ...table, qualified_name: name, business_domain: entry?.domain || 'undocumented', business_description: entry?.description || null,
+      business_purpose: entry?.purpose || null, business_relationships: entry?.relationships || [], definition_status: entry?.status || 'undocumented',
+      definition_confidence: entry?.confidence || 'unknown', columns };
+    const size = JSON.stringify(item).length;
+    if (used + size > limit) return false;
+    selected.add(name); selectedRows.push(item); used += size;
+    return true;
+  };
+  // Reserve roughly 30% of the budget for FK-connected dependencies so
+  // direct keyword matches cannot crowd out the tables they depend on.
+  const directBudget = Math.floor(maxChars * 0.7);
+  for (const [name] of ranked) addTable(name, directBudget);
+  if (!selected.size && ranked.length) addTable(ranked[0][0], maxChars);
+  let frontier = [...selected];
+  for (let depth = 0; depth < dependencyDepth && frontier.length; depth++) {
+    const next = [];
+    for (const name of frontier) {
+      const neighbors = [...(adjacency.get(name) || [])].sort((a,b) => (scores.get(b)||0)-(scores.get(a)||0));
+      for (const neighbor of neighbors) if (!selected.has(neighbor) && addTable(neighbor, maxChars)) next.push(neighbor);
+    }
+    frontier = next;
+  }
+  // Use any remaining budget for additional direct matches after dependency expansion.
+  for (const [name] of ranked) addTable(name, maxChars);
+  const selectedNames = new Set(selected);
+  const relationships = catalogueCache.relationships.filter(row => selectedNames.has(row.schema_name + '.' + row.table_name) || selectedNames.has(row.referenced_schema + '.' + row.referenced_table));
+  const functions = catalogueCache.functions.map(row => ({ ...row, score: score(Object.values(row).join(' ')) }))
+    .filter(row => row.score > 0).sort((a,b) => b.score-a.score).slice(0, 30);
+  const dictionaryMatches = await searchDataDictionary(query, { limit: 30, max_chars: 4000 });
   return {
     access_mode: 'direct read-only role (BYPASSRLS)',
-    catalogue_cached_for_seconds: 60,
-    total_public_tables: catalogueCache.tables.length,
-    matched_tables: tables,
-    matched_columns: columns,
+    schema_scope: ['public','game'],
+    total_schema_tables: catalogueCache.tables.length,
+    total_schema_columns: catalogueCache.columns.length,
+    dictionary_status: dictionary.status || 'not_generated',
+    dictionary_generated_at: dictionary.generated_at || null,
+    matched_tables: selectedRows,
+    matched_table_count: selectedRows.length,
+    dependency_expansion_depth: dependencyDepth,
     related_foreign_keys: relationships,
-    matched_functions: functions
+    matched_functions: functions,
+    dictionary_matches: dictionaryMatches,
+    context_chars: used,
+    context_char_budget: maxChars,
+    omitted_relevant_tables: ranked.filter(([name]) => !selectedNames.has(name)).map(([name]) => name)
   };
 }
 
@@ -329,33 +421,44 @@ export async function getDatabaseCatalogue() {
   }
   return withReadOnly(async client => {
     const [tables, columns, relationships, functions] = await Promise.all([
-      client.query(`SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`),
-      client.query(`SELECT c.table_name, c.column_name, c.ordinal_position, c.data_type, c.udt_name, c.is_nullable, c.column_default, (pk.column_name IS NOT NULL) AS primary_key
-        FROM information_schema.columns c
-        LEFT JOIN (
-          SELECT kcu.table_name, kcu.column_name
-          FROM information_schema.table_constraints tc
-          JOIN information_schema.key_column_usage kcu
-            ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-          WHERE tc.table_schema = 'public' AND tc.constraint_type = 'PRIMARY KEY'
-        ) pk ON pk.table_name = c.table_name AND pk.column_name = c.column_name
-        WHERE c.table_schema = 'public'
-        ORDER BY c.table_name, c.ordinal_position`),
-      client.query(`SELECT tc.table_name, kcu.column_name, ccu.table_name AS referenced_table, ccu.column_name AS referenced_column
-        FROM information_schema.table_constraints tc
-        JOIN information_schema.key_column_usage kcu
-          ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-        JOIN information_schema.constraint_column_usage ccu
-          ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
-        WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public'
-        ORDER BY tc.table_name, kcu.ordinal_position`),
-      client.query(`SELECT p.proname AS name, n.nspname AS schema, pg_get_function_identity_arguments(p.oid) AS arguments, pg_get_function_result(p.oid) AS returns
-        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname IN ('public', 'game') AND p.prokind = 'f'
-        ORDER BY n.nspname, p.proname`)
+      client.query(`SELECT n.nspname AS schema, c.relname AS table,
+          CASE c.relkind WHEN 'r' THEN 'BASE TABLE' WHEN 'p' THEN 'PARTITIONED TABLE'
+            WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE' END AS table_type,
+          obj_description(c.oid,'pg_class') AS description
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname IN ('public','game') AND c.relkind IN ('r','p','v','m','f')
+        ORDER BY n.nspname,c.relname`),
+      client.query(`SELECT n.nspname AS schema, c.relname AS table, a.attname AS column,
+          a.attnum AS ordinal_position, format_type(a.atttypid,a.atttypmod) AS data_type, t.typname AS postgres_type,
+          NOT a.attnotnull AS nullable, pg_get_expr(ad.adbin,ad.adrelid) AS column_default,
+          EXISTS (SELECT 1 FROM pg_constraint pk WHERE pk.conrelid=c.oid AND pk.contype='p' AND a.attnum=ANY(pk.conkey)) AS primary_key,
+          col_description(c.oid,a.attnum) AS description
+        FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_type t ON t.oid=a.atttypid
+        LEFT JOIN pg_attrdef ad ON ad.adrelid=c.oid AND ad.adnum=a.attnum
+        WHERE n.nspname IN ('public','game') AND c.relkind IN ('r','p','v','m','f')
+          AND a.attnum>0 AND NOT a.attisdropped
+        ORDER BY n.nspname,c.relname,a.attnum`),
+      client.query(`SELECT n.nspname AS schema, c.relname AS table, a.attname AS column,
+          rn.nspname AS referenced_schema, rc.relname AS referenced_table, ra.attname AS referenced_column
+        FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace
+        JOIN LATERAL unnest(con.conkey) WITH ORDINALITY src(attnum,ord) ON true
+        JOIN LATERAL unnest(con.confkey) WITH ORDINALITY dst(attnum,ord) ON dst.ord=src.ord
+        JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=src.attnum
+        JOIN pg_class rc ON rc.oid=con.confrelid JOIN pg_namespace rn ON rn.oid=rc.relnamespace
+        JOIN pg_attribute ra ON ra.attrelid=rc.oid AND ra.attnum=dst.attnum
+        WHERE con.contype='f' AND n.nspname IN ('public','game')
+        ORDER BY n.nspname,c.relname,src.ord`),
+      client.query(`SELECT p.proname AS name, n.nspname AS schema,
+          pg_get_function_identity_arguments(p.oid) AS arguments, pg_get_function_result(p.oid) AS returns
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname IN ('public','game') AND p.prokind='f'
+        ORDER BY n.nspname,p.proname`)
     ]);
     const payload = {
-      scope: 'Complete live metadata catalogue; public tables/columns/foreign keys and public/game function signatures. No table rows.',
+      scope: 'Complete project schema metadata for public and game: relations, columns, primary keys, foreign keys and function signatures. No table rows.',
+      schemas: ['public','game'],
       access_mode: 'direct read-only studio_reader role (BYPASSRLS)',
       tables: tables.rows,
       columns: columns.rows,

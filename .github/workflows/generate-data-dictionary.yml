@@ -1,0 +1,56 @@
+name: Generate business data dictionary
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check credentials
+        env:
+          STUDIO_DATABASE_URL: ${{ secrets.STUDIO_DATABASE_URL }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          STUDIO_GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$STUDIO_DATABASE_URL" || { echo "Missing STUDIO_DATABASE_URL" >&2; exit 1; }
+          test -n "$OPENROUTER_API_KEY" || { echo "Missing OPENROUTER_API_KEY" >&2; exit 1; }
+          test -n "$STUDIO_GITHUB_TOKEN" || { echo "Missing STUDIO_GITHUB_TOKEN" >&2; exit 1; }
+
+      - uses: actions/checkout@v6
+        with:
+          token: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Generate dictionary
+        env:
+          STUDIO_DATABASE_URL: ${{ secrets.STUDIO_DATABASE_URL }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DICTIONARY_MODEL: anthropic/claude-sonnet-5.6
+        run: |
+          set -euo pipefail
+          npm install --prefix studio --no-package-lock --no-audit --no-fund
+          node studio/scripts/generate-data-dictionary.js
+
+      - name: Open review pull request
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          BRANCH="generated/business-data-dictionary-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add studio/data/data-dictionary.json
+          git commit -m "docs: generate draft airline business data dictionary"
+          git push origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" --title "Docs: generate draft airline business data dictionary" --body "Generates draft business descriptions for every public table and column using live schema metadata and repository evidence. All descriptions are explicitly marked draft and require owner review. No database changes."
