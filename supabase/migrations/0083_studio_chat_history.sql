@@ -13,6 +13,10 @@ CREATE SCHEMA IF NOT EXISTS studio_private AUTHORIZATION postgres;
 REVOKE ALL ON SCHEMA studio_private FROM PUBLIC;
 GRANT USAGE ON SCHEMA studio_private TO studio_history_access;
 
+-- Reuse the existing Studio database login. It can assume this role only for
+-- the private history schema; its existing public/game-table grants are unchanged.
+GRANT studio_history_access TO studio_reader;
+
 CREATE TABLE IF NOT EXISTS studio_private.conversations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_key text NOT NULL DEFAULT 'studio-owner',
