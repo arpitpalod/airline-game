@@ -96,7 +96,7 @@ jobs:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
-        run: bash studio/scripts/update-build-progress.sh "Starting build" "GitHub Actions accepted the request and is preparing the build environment."
+        run: bash studio/scripts/update-build-progress.sh "Starting build" "GitHub Actions accepted the request and is preparing the build environment." || echo "::warning::Could not publish Studio progress; build will continue."
 
       - name: Install OpenCode CLI
         run: |
@@ -110,7 +110,7 @@ jobs:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
-        run: bash studio/scripts/update-build-progress.sh "Preparing project context" "Loading repository structure, relevant source references and live database schema metadata."
+        run: bash studio/scripts/update-build-progress.sh "Preparing project context" "Loading repository structure, relevant source references and live database schema metadata." || echo "::warning::Could not publish Studio progress; build will continue."
 
       - name: Prepare shared Studio project and database context
         id: context
@@ -135,14 +135,14 @@ jobs:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
-        run: bash studio/scripts/update-build-progress.sh "Project context ready" "Repository and database context is prepared."
+        run: bash studio/scripts/update-build-progress.sh "Project context ready" "Repository and database context is prepared." || echo "::warning::Could not publish Studio progress; build will continue."
 
       - name: Report implementation started
         env:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
-        run: bash studio/scripts/update-build-progress.sh "Analysing and implementing" "OpenCode is reading the specification and source files, then making the requested change."
+        run: bash studio/scripts/update-build-progress.sh "Analysing and implementing" "OpenCode is reading the specification and source files, then making the requested change." || echo "::warning::Could not publish Studio progress; build will continue."
 
       - name: Run OpenCode v2
         env:
@@ -220,7 +220,7 @@ jobs:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
-        run: bash studio/scripts/update-build-progress.sh "Implementation complete" "OpenCode finished its implementation. The workflow is verifying the branch and preparing the pull request."
+        run: bash studio/scripts/update-build-progress.sh "Implementation complete" "OpenCode finished its implementation. The workflow is verifying the branch and preparing the pull request." || echo "::warning::Could not publish Studio progress; build will continue."
 
       - name: Verify pull request
         id: verify
@@ -254,7 +254,7 @@ jobs:
           gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "Build ready for review: $PR_URL
 
           The Studio will track the pull request checks. Nothing has been merged."
-          bash studio/scripts/update-build-progress.sh "Pull request created" "The pull request is open and GitHub validation checks are running."
+          bash studio/scripts/update-build-progress.sh "Pull request created" "The pull request is open and GitHub validation checks are running." || echo "::warning::Could not publish Studio progress; build will continue."
 
       - name: Report build failure
         if: failure() && steps.task.outputs.card_number != ''
