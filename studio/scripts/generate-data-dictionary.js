@@ -69,8 +69,7 @@ ${evidence}`;
       if (attempt < 3) continue;
       throw new Error('Column coverage mismatch for ' + table.name + '; refusing partial dictionary output.');
     }
-    const allowedReferences = new Set(evidence.split('
-').map(line => {
+    const allowedReferences = new Set(evidence.split('\n').map(line => {
       const match = /^([^:]+:\d+):/.exec(line);
       return match?.[1] || null;
     }).filter(Boolean));
@@ -140,6 +139,7 @@ try {
     for (const table of tables) {
       const cols = await client.query(`
         SELECT c.column_name AS name, c.data_type, c.udt_name, c.is_nullable, c.column_default,
+               EXISTS (SELECT 1 FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name AND tc.table_schema=kcu.table_schema WHERE tc.table_schema=c.table_schema AND tc.table_name=c.table_name AND tc.constraint_type='PRIMARY KEY' AND kcu.column_name=c.column_name) AS is_primary_key,
                col_description((quote_ident(c.table_schema)||'.'||quote_ident(c.table_name))::regclass,
                  (SELECT a.attnum FROM pg_attribute a WHERE a.attrelid=(quote_ident(c.table_schema)||'.'||quote_ident(c.table_name))::regclass AND a.attname=c.column_name)) AS comment
         FROM information_schema.columns c
