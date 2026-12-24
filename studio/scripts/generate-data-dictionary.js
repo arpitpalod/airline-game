@@ -65,8 +65,8 @@ ${evidence}`;
       if (attempt < 3) continue;
       throw new Error('Column coverage mismatch for ' + table.name + '; refusing partial dictionary output.');
     }
-    const allowedReferences = new Set(evidence.split('\\n').map(line => {
-      const match = /^([^:]+:\\d+):/.exec(line);
+    const allowedReferences = new Set(evidence.split('\n').map(line => {
+      const match = /^([^:]+:\d+):/.exec(line);
       return match?.[1] || null;
     }).filter(Boolean));
     const hasTableComment = Boolean(table.comment);
