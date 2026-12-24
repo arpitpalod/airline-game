@@ -318,7 +318,7 @@ export async function searchDatabaseCatalogue(query, options = {}) {
     if (points) scores.set(tableKey, points + 2);
   }
   for (const row of catalogueCache.columns) {
-    const dictionaryEntry = dictionaryByName.get(row.table_name);
+    const dictionaryEntry = dictionaryByName.get(row.schema_name + '.' + row.table_name);
     const definition = dictionaryEntry?.columns?.find(column => column.name === row.column_name);
     const points = score([row.schema_name, row.table_name, row.column_name, row.data_type, row.database_description, definition?.description, definition?.semantic_role, definition?.units].join(' '));
     if (points) scores.set(row.schema_name + '.' + row.table_name, (scores.get(row.schema_name + '.' + row.table_name) || 0) + points);
@@ -337,10 +337,12 @@ export async function searchDatabaseCatalogue(query, options = {}) {
   const ranked = [...scores.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]));
   const adjacency = new Map();
   for (const edge of catalogueCache.relationships) {
-    if (!adjacency.has(edge.table_name)) adjacency.set(edge.table_name, new Set());
-    if (!adjacency.has(edge.referenced_table)) adjacency.set(edge.referenced_table, new Set());
-    adjacency.get(edge.table_name).add(edge.referenced_table);
-    adjacency.get(edge.referenced_table).add(edge.table_name);
+    const sourceKey = edge.schema_name + '.' + edge.table_name;
+    const targetKey = edge.referenced_schema + '.' + edge.referenced_table;
+    if (!adjacency.has(sourceKey)) adjacency.set(sourceKey, new Set());
+    if (!adjacency.has(targetKey)) adjacency.set(targetKey, new Set());
+    adjacency.get(sourceKey).add(targetKey);
+    adjacency.get(targetKey).add(sourceKey);
   }
   const selected = new Set();
   const selectedRows = [];
@@ -357,7 +359,7 @@ export async function searchDatabaseCatalogue(query, options = {}) {
         definition_confidence: definition?.confidence || 'unknown', source_evidence: definition?.source_evidence || [] };
     });
     const item = { ...table, qualified_name: name, business_domain: entry?.domain || 'undocumented', business_description: entry?.description || null,
-      business_purpose: entry?.purpose || null, definition_status: entry?.status || 'undocumented',
+      business_purpose: entry?.purpose || null, business_relationships: entry?.relationships || [], definition_status: entry?.status || 'undocumented',
       definition_confidence: entry?.confidence || 'unknown', columns };
     const size = JSON.stringify(item).length;
     if (used + size > limit) return false;
@@ -368,6 +370,7 @@ export async function searchDatabaseCatalogue(query, options = {}) {
   // direct keyword matches cannot crowd out the tables they depend on.
   const directBudget = Math.floor(maxChars * 0.7);
   for (const [name] of ranked) addTable(name, directBudget);
+  if (!selected.size && ranked.length) addTable(ranked[0][0], maxChars);
   let frontier = [...selected];
   for (let depth = 0; depth < dependencyDepth && frontier.length; depth++) {
     const next = [];
@@ -386,8 +389,9 @@ export async function searchDatabaseCatalogue(query, options = {}) {
   const dictionaryMatches = await searchDataDictionary(query, { limit: 30, max_chars: 4000 });
   return {
     access_mode: 'direct read-only role (BYPASSRLS)',
-    total_public_tables: catalogueCache.tables.length,
-    total_public_columns: catalogueCache.columns.length,
+    schema_scope: ['public','game'],
+    total_schema_tables: catalogueCache.tables.length,
+    total_schema_columns: catalogueCache.columns.length,
     dictionary_status: dictionary.status || 'not_generated',
     dictionary_generated_at: dictionary.generated_at || null,
     matched_tables: selectedRows,
