@@ -124,7 +124,25 @@ export async function searchProject(query) {
   while (JSON.stringify(result).length > 24_000 && result.repository_docs.length) result.repository_docs.pop();
   while (JSON.stringify(result).length > 24_000 && result.code_files_considered.length) result.code_files_considered.pop();
   if (JSON.stringify(result).length > 24_000) {
-    result.live_database_matches = { ...database, matched_functions: [], dictionary_matches: { status: database.dictionary_status, matches: [] } };
+    result.live_database_matches = {
+      access_mode: database.access_mode,
+      total_public_tables: database.total_public_tables,
+      total_public_columns: database.total_public_columns,
+      dictionary_status: database.dictionary_status,
+      matched_tables: (database.matched_tables || []).map(table => ({
+        table_name: table.table_name,
+        business_domain: table.business_domain,
+        business_description: table.business_description,
+        columns: (table.columns || []).map(column => ({
+          column_name: column.column_name,
+          data_type: column.data_type,
+          business_definition: column.business_definition,
+          definition_status: column.definition_status
+        }))
+      })),
+      related_foreign_keys: database.related_foreign_keys || [],
+      note: 'Compact context summary. Use search_database_context or inspect_business_dictionary for expansion.'
+    };
   }
   return JSON.stringify(result, null, 2);
 }
