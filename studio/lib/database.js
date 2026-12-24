@@ -260,7 +260,7 @@ let catalogueCachedAt = 0;
 
 export async function searchDatabaseCatalogue(query, options = {}) {
   if (!directUrl()) return { access_mode: 'anon REST fallback (RLS applies)', note: 'Direct catalogue search is unavailable without STUDIO_DATABASE_URL. Use inspect_database instead.' };
-  const maxChars = Math.max(6000, Math.min(42000, Number(options.max_chars) || 24000));
+  const maxChars = Math.max(6000, Math.min(42000, Number(options.max_chars) || 18000));
   const requestedDepth = Number(options.dependency_depth);
   const dependencyDepth = Math.max(0, Math.min(3, Number.isFinite(requestedDepth) ? requestedDepth : 2));
   if (!catalogueCache || Date.now() - catalogueCachedAt > 60_000) {
@@ -327,7 +327,7 @@ export async function searchDatabaseCatalogue(query, options = {}) {
   const selected = new Set();
   const selectedRows = [];
   let used = 0;
-  const addTable = name => {
+  const addTable = (name, limit = maxChars) => {
     if (selected.has(name)) return false;
     const table = catalogueCache.tables.find(row => row.table_name === name);
     if (!table) return false;
@@ -342,25 +342,30 @@ export async function searchDatabaseCatalogue(query, options = {}) {
       business_purpose: entry?.purpose || null, definition_status: entry?.status || 'undocumented',
       definition_confidence: entry?.confidence || 'unknown', columns };
     const size = JSON.stringify(item).length;
-    if (used + size > maxChars) return false;
+    if (used + size > limit) return false;
     selected.add(name); selectedRows.push(item); used += size;
     return true;
   };
-  for (const [name] of ranked) addTable(name);
+  // Reserve roughly 30% of the budget for FK-connected dependencies so
+  // direct keyword matches cannot crowd out the tables they depend on.
+  const directBudget = Math.floor(maxChars * 0.7);
+  for (const [name] of ranked) addTable(name, directBudget);
   let frontier = [...selected];
   for (let depth = 0; depth < dependencyDepth && frontier.length; depth++) {
     const next = [];
     for (const name of frontier) {
       const neighbors = [...(adjacency.get(name) || [])].sort((a,b) => (scores.get(b)||0)-(scores.get(a)||0));
-      for (const neighbor of neighbors) if (!selected.has(neighbor) && addTable(neighbor)) next.push(neighbor);
+      for (const neighbor of neighbors) if (!selected.has(neighbor) && addTable(neighbor, maxChars)) next.push(neighbor);
     }
     frontier = next;
   }
+  // Use any remaining budget for additional direct matches after dependency expansion.
+  for (const [name] of ranked) addTable(name, maxChars);
   const selectedNames = new Set(selected);
   const relationships = catalogueCache.relationships.filter(row => selectedNames.has(row.table_name) || selectedNames.has(row.referenced_table));
   const functions = catalogueCache.functions.map(row => ({ ...row, score: score(Object.values(row).join(' ')) }))
     .filter(row => row.score > 0).sort((a,b) => b.score-a.score).slice(0, 30);
-  const dictionaryMatches = await searchDataDictionary(query, { limit: 40 });
+  const dictionaryMatches = await searchDataDictionary(query, { limit: 40, max_chars: 7000 });
   return {
     access_mode: 'direct read-only role (BYPASSRLS)',
     total_public_tables: catalogueCache.tables.length,
