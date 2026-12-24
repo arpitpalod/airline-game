@@ -34,7 +34,7 @@ const context = {
     task_relevant_definitions: dictionaryMatches
   },
   database_scope: process.env.STUDIO_DATABASE_URL
-    ? 'Live database catalogue metadata plus versioned business dictionary definitions and provenance. No table rows are queried or exported.'
+    ? 'Live public/game schema metadata plus versioned business dictionary definitions and provenance. No table rows are queried or exported.'
     : 'STUDIO_DATABASE_URL is not configured in GitHub Actions. Repository context is available, but live database metadata was not retrieved.',
   security: 'No database rows, database credentials, API keys or secrets are included in this context file.'
 };
