@@ -10,7 +10,7 @@
           "GITHUB_TOKEN": "{env:GITHUB_TOKEN}",
           "STUDIO_DATABASE_URL": "{env:STUDIO_DATABASE_URL}"
         },
-        "protocol": "legacy",
+        "protocol": "2026-07-28",
         "codemode": false,
         "timeout": {
           "startup": 30000,
