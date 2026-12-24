@@ -175,8 +175,8 @@ try {
     source: { database_schema: 'public', table_count: tables.length, column_count: tables.reduce((n,t)=>n+t.columns.length,0), repository_commit: execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim() },
     tables: dictionary
   };
-  await mkdir('docs', { recursive: true });
-  await writeFile('docs/data-dictionary.json', JSON.stringify(output, null, 2) + '\n');
+  await mkdir('studio/data', { recursive: true });
+  await writeFile('studio/data/data-dictionary.json', JSON.stringify(output, null, 2) + '\n');
   console.log('Wrote studio/data/data-dictionary.json: ' + tables.length + ' tables, ' + output.source.column_count + ' columns.');
 } finally {
   await pool.end();
