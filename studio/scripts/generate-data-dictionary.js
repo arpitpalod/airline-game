@@ -14,9 +14,13 @@ function sourceEvidence(table, columns) {
   const terms = [table, ...columns.slice(0, 30).map(c => c.name)];
   try {
     const output = execFileSync('git', ['grep', '-n', '-I', '-F', ...terms.flatMap(term => ['-e', term]), '--', 'app', 'supabase', 'docs', 'CLAUDE.md'], { encoding: 'utf8', maxBuffer: 3 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-    return output.split('\n').filter(Boolean).slice(0, 70).map(line => line.slice(0, 420)).join('\n').slice(0, 14000);
+    return output.split('
+').filter(Boolean).slice(0, 70).map(line => line.slice(0, 420)).join('
+').slice(0, 14000);
   } catch (error) {
-    return String(error.stdout || '').split('\n').filter(Boolean).slice(0, 70).map(line => line.slice(0, 420)).join('\n').slice(0, 14000);
+    return String(error.stdout || '').split('
+').filter(Boolean).slice(0, 70).map(line => line.slice(0, 420)).join('
+').slice(0, 14000);
   }
 }
 
@@ -65,7 +69,8 @@ ${evidence}`;
       if (attempt < 3) continue;
       throw new Error('Column coverage mismatch for ' + table.name + '; refusing partial dictionary output.');
     }
-    const allowedReferences = new Set(evidence.split('\n').map(line => {
+    const allowedReferences = new Set(evidence.split('
+').map(line => {
       const match = /^([^:]+:\d+):/.exec(line);
       return match?.[1] || null;
     }).filter(Boolean));
@@ -73,7 +78,10 @@ ${evidence}`;
     const cleanEvidence = (items, hasComment = false) => (Array.isArray(items) ? items : []).filter(item =>
       item && (allowedReferences.has(String(item.reference || '')) || (hasComment && item.reference === 'PostgreSQL COMMENT'))
     );
-    parsed.source_evidence = cleanEvidence(parsed.source_evidence, hasTableComment);\n    if (hasTableComment && !parsed.source_evidence.some(item => item.reference === 'PostgreSQL COMMENT')) parsed.source_evidence.push({ reference: 'PostgreSQL COMMENT', supports: table.comment });\n    parsed.relation_type = table.table_type;\n    parsed.database_comment = table.comment || null;
+    parsed.source_evidence = cleanEvidence(parsed.source_evidence, hasTableComment);
+    if (hasTableComment && !parsed.source_evidence.some(item => item.reference === 'PostgreSQL COMMENT')) parsed.source_evidence.push({ reference: 'PostgreSQL COMMENT', supports: table.comment });
+    parsed.relation_type = table.table_type;
+    parsed.database_comment = table.comment || null;
     if (!parsed.source_evidence.length && !hasTableComment) {
       parsed.confidence = 'unknown';
       parsed.description = 'Meaning not established from available evidence.';
@@ -82,8 +90,14 @@ ${evidence}`;
     parsed.columns = parsed.columns.map(column => {
       const sourceColumn = table.columns.find(item => item.name === column.name);
       const refs = cleanEvidence(column.source_evidence, Boolean(sourceColumn?.comment));
+      if (sourceColumn?.comment && !refs.some(item => item.reference === 'PostgreSQL COMMENT')) refs.push({ reference: 'PostgreSQL COMMENT', supports: sourceColumn.comment });
       return {
         ...column,
+        sql_type: sourceColumn?.data_type || null,
+        postgres_type: sourceColumn?.udt_name || null,
+        nullable: sourceColumn?.is_nullable === 'YES',
+        default: sourceColumn?.column_default || null,
+        is_primary_key: sourceColumn?.is_primary_key || false,
         source_evidence: refs,
         ...(refs.length || sourceColumn?.comment ? {} : {
           confidence: 'unknown',
@@ -160,7 +174,8 @@ try {
     tables: dictionary
   };
   await mkdir('docs', { recursive: true });
-  await writeFile('docs/data-dictionary.json', JSON.stringify(output, null, 2) + '\n');
+  await writeFile('docs/data-dictionary.json', JSON.stringify(output, null, 2) + '
+');
   console.log('Wrote docs/data-dictionary.json: ' + tables.length + ' tables, ' + output.source.column_count + ' columns.');
 } finally {
   await pool.end();
