@@ -1,5 +1,4 @@
 import { McpServer } from '@modelcontextprotocol/server';
-import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import { gh } from './core.js';
 import { projectMap, searchProject } from './knowledge.js';
@@ -126,6 +125,3 @@ export function createProjectMcpServer() {
   return server;
 }
 
-export async function startProjectMcpStdio() {
-  await serveStdio(() => createProjectMcpServer());
-}
