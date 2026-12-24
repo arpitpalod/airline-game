@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { gh } from './core.js';
 import { projectMap, searchProject } from './knowledge.js';
 import { getDatabaseCatalogue, inspectDatabase, queryDatabase } from './database.js';
+import { searchDataDictionary, inspectDataDictionary } from './data-dictionary.js';
 
 const textResult = value => ({
   content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
@@ -53,7 +54,7 @@ export function createProjectMcpServer() {
   });
 
   server.registerTool('search_project', {
-    description: 'Search game specifications, build constraints, source-code matches and live database catalogue metadata together. Use this to orient investigations; read exact files and inspect relevant tables before making claims.',
+    description: 'Search game specifications, build constraints, source-code matches, live schema and the business data dictionary together. Database matches include business descriptions, column semantics and foreign-key dependency expansion within a character budget.',
     inputSchema: z.object({ query: z.string().min(2).max(6000) })
   }, async ({ query }) => {
     try { return textResult(await searchProject(query)); } catch (error) { return errorResult(error); }
@@ -90,7 +91,7 @@ export function createProjectMcpServer() {
   });
 
   server.registerTool('inspect_database', {
-    description: 'Inspect the live Supabase public schema: tables, columns, foreign-key relationships and functions. Schema inspection only; no writes.',
+    description: 'Inspect the live Supabase public schema: tables, columns, foreign-key relationships and functions. For business definitions and provenance use inspect_business_dictionary. Schema inspection only; no writes.',
     inputSchema: z.object({
       section: z.enum(['all', 'tables', 'table', 'relationships', 'functions']).optional(),
       table: z.string().max(200).optional()
@@ -100,10 +101,24 @@ export function createProjectMcpServer() {
   });
 
   server.registerTool('get_database_catalogue', {
-    description: 'Retrieve the complete live database metadata catalogue: all public tables, every column and data type, primary keys, foreign-key relationships, and public/game function signatures. Metadata only; no table rows and no writes.',
+    description: 'Retrieve the live PostgreSQL schema catalogue: public tables, columns, types, keys, foreign keys and public/game function signatures. Business definitions are available through search_business_dictionary and inspect_business_dictionary. Metadata only; no rows and no writes.',
     inputSchema: z.object({})
   }, async () => {
     try { return textResult(await getDatabaseCatalogue()); } catch (error) { return errorResult(error); }
+  });
+
+  server.registerTool('search_business_dictionary', {
+    description: 'Search the generated airline business data dictionary by table, column, business concept or domain. Returns definitions, confidence, draft status and source provenance. Unknown definitions must not be guessed.',
+    inputSchema: z.object({ query: z.string().min(2).max(3000), limit: z.number().int().min(1).max(100).optional() })
+  }, async ({ query, limit }) => {
+    try { return textResult(await searchDataDictionary(query, { limit })); } catch (error) { return errorResult(error); }
+  });
+
+  server.registerTool('inspect_business_dictionary', {
+    description: 'Retrieve the complete business dictionary entry for one exact public table, including table purpose, domain, every column definition, units, confidence, status and provenance.',
+    inputSchema: z.object({ table: z.string().min(1).max(200) })
+  }, async ({ table }) => {
+    try { return textResult(await inspectDataDictionary(table)); } catch (error) { return errorResult(error); }
   });
 
   server.registerTool('query_database', {
