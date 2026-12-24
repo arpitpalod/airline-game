@@ -1,0 +1,823 @@
+## * | used where a table does not say otherwise
+world_id: The game world the row belongs to.
+airline_id: The airline the row belongs to.
+route_id: The route the row belongs to.
+aircraft_id: The aircraft the row belongs to.
+report_id: The consultant report the row belongs to.
+pass_id: The door pass (an outside consultant's key) the row belongs to.
+user_id: The signed-in person behind the row.
+id: The row's own identifying number.
+game_day: Day number inside the game world.
+week: Week number inside the game world.
+sell_week: The week in which the selling recorded here happened (flight week minus this = weeks before flying).
+at: Real date and time it was recorded.
+made_at: Real date and time it was created.
+created_at: Real date and time it was created.
+sort: Order in which it is listed on screen.
+name: Display name.
+key: Short code identifying the entry.
+note: Plain note explaining the entry.
+active: Whether it is in use now.
+a: First airport of the city pair (codes are kept in alphabetical order).
+b: Second airport of the city pair.
+hub: Airport where the connecting traveller changes planes.
+iata: Three-letter airport code.
+
+## game.applied_files | Which database change files have already run.
+file: Name of the change file.
+md5: Fingerprint of the file's contents.
+how: How it was applied (by the automatic workflow or by hand).
+applied_at: When it was applied.
+
+## game.bot_plan | What each computer-run airline intends to fly on a route.
+trips: Planned return trips a week.
+type_id: Aircraft model planned.
+biz_rows, biz_pitch, econ_pitch: Cabin layout planned: business rows, and legroom in inches in each cabin.
+base: Airport where those aircraft are based.
+since_day: Game day the plan began.
+
+## game.bot_start | How many aircraft each computer-run airline began with.
+aircraft: Aircraft count at the start.
+
+## game.consultant_states | A half-written consultant report saved between server runs.
+hop: Which run is allowed to pick it up next.
+key_hash: Scrambled form of the one-time key that run is given.
+state: The whole conversation with the AI so far.
+saved_at: When it was saved.
+
+## game.engine_log | Messages from the game's background engine.
+message: What the engine noted.
+
+## game.market_balance | A per-airport balancing factor used when working out demand (likely).
+f: The factor.
+
+## game.market_knowledge | What an airline's study told autopilot about a city pair.
+src: Which kind of study or guess it came from.
+err: How far its traveller figure is from the truth.
+sd: How unsure it is.
+
+## game.market_weights | How attractive each city pair is when travel demand is shared out (likely).
+km: Distance.
+w: Weight of the pair.
+
+## game.pass_keys | Scrambled keys for consultant door passes; the real key is never stored.
+key_hash: Scrambled form of the key.
+
+## game.route_knowledge | What autopilot has learned about demand on a route.
+since_week: Week this learning record began.
+flown: Flight weeks flown so far.
+prior_src: Where the first guess came from: rough, quick study or full study.
+prior_err: How far that first guess was from the truth.
+prior_sd: How unsure that guess was.
+obs_sum: Running total of what flown weeks have shown.
+
+## game.route_week_oracle | Working totals for the score: what a team knowing everything would have sold.
+from_week: First week of selling counted.
+sold0_e, sold0_b: Economy and business seats already sold before counting began.
+rev0_e, rev0_b: Money already taken before counting began.
+qe, re, qb, rb: Travellers and money on the best path, for each trial value of a seat (economy, then business).
+lp, lr, lo: Same best-path totals under partial knowledge, used to split the loss by cause.
+
+## game.settings | Server settings stored as name and value.
+value: The setting's value.
+
+## game.world_gems | Hidden sources of extra demand in a world, waiting to be discovered.
+kind: Type of hidden demand.
+a: The airport, or first airport of the pair.
+b: Second airport, if it is a pair.
+country: Country affected, if it is country-wide.
+start_week, weeks: When it starts and how long it lasts.
+mult: Demand multiplier at its peak.
+drift: Weeks it moves earlier or later each year.
+clue_week: When the next hint appears in the news.
+clued: Whether a hint has already been published.
+known_by: Airlines that have found out about it.
+
+## public.activity_log | Record of every decision and settings change, for troubleshooting.
+tx: Groups the rows changed by one action.
+is_bot: Whether a computer-run airline did it.
+api_role: Access level of whoever made the call.
+action: The game action that made the change.
+via: Chain of server functions involved.
+tbl, op: Table changed, and whether it was added, updated or deleted.
+row_key: Which row changed.
+changes: Old and new values.
+
+## public.ai_bands | Price tiers of AI models used to write consultant reports.
+max_turns: Most back-and-forth steps a report may take.
+max_quotes: Most slow what-if calculations a report may run.
+wait_seconds: Time limit for a model; empty means none.
+built_at, built_note: When and how the list of models was last built.
+
+## public.ai_models | AI models the consultant may use, with prices and health.
+provider: Company serving the model.
+model: Model name the provider expects.
+band: Price tier.
+rank: Order in which models are tried.
+free: Whether it costs nothing.
+usd_mtok_in, usd_mtok_out: Dollars per million words-pieces read and written.
+usd_mtok_cache_read, usd_mtok_cache_write: Dollars per million when reused text is read or saved.
+score, score_of, scores_as_of: Quality rating, which rating it is, and its date.
+context: How much text the model can hold at once.
+last_ok_at, last_fail_at, last_fail, fails: Last success, last failure, its reason and failure count.
+
+## public.aircraft | Every aircraft in a world, who has it and its seating.
+type_id: Aircraft model.
+airline_id: Operating airline; empty means it sits in the leasing pool.
+reg: Registration painted on the aircraft.
+built_day: Game day it was built (negative: older than the world).
+status: Current state of the aircraft.
+available_day: First day it can fly again.
+base_iata: Home airport.
+biz_rows, biz_pitch, econ_pitch: Business rows and legroom (inches) in each cabin.
+seats_biz, seats_econ: Business and economy seat counts.
+grounded_day: Day it was grounded, if it is.
+
+## public.aircraft_daily | Recent daily results for each aircraft.
+flights: Flights flown.
+block_h: Hours from leaving the gate to arriving.
+seats, pax: Seats offered and passengers carried.
+revenue_inr: Money earned, rupees.
+flying_cost_inr: Cost of flying it that day.
+aircraft_cost_inr: Cost of having the aircraft (rent, loan and the like).
+
+## public.aircraft_terms | Private money terms for each aircraft: rent, purchase and loans.
+holding: How it is held (owned, leased and so on).
+lease_usd_month: Monthly rent in dollars.
+lease_end_day: Day the lease ends.
+deposit_inr: Deposit paid.
+price_usd: Purchase price in dollars.
+start_day: Day it joins the fleet.
+wet_usd_bh: Rate per flying hour when rented with crew.
+ordered_day: Day a factory order was placed.
+pay_plan: How the order is paid: cash, or sold and leased back.
+finance_loan: Whether the balance is paid with a loan on delivery.
+loan_usd, loan_pay_usd_day: Dollar loan outstanding and daily repayment.
+loan_ccy: Currency of the loan.
+loan_inr, loan_pay_inr_day: Rupee loan outstanding and daily repayment.
+delay_weeks: Weeks the maker pushed delivery back.
+wet_min_until: Earliest day a crewed rental can be ended.
+starter: Whether it was one of the free starting aircraft (likely).
+
+## public.aircraft_types | Aircraft models with size, range, fuel use and prices.
+role: Kind of flying it is meant for.
+econ_abreast, biz_abreast: Seats across a row.
+biz_kind: Business seat style: recliner or flat bed.
+cabin_len_in: Usable cabin length in inches.
+max_seats, ref_seats: Most seats allowed and the usual number.
+range_km, cruise_kmh: Range and speed.
+fuel_fixed_kg, fuel_per_km_kg: Fuel burnt per flight regardless of distance, and per kilometre.
+block_offset_h: Extra hours per flight for taxiing and climbing.
+base_turn_min: Usual minutes on the ground between flights.
+day_window_h: Hours a day it can be flown.
+lease_usd_month, price_usd_m: Monthly rent in dollars, and price in millions of dollars.
+maint_usd_fh, maint_usd_cycle: Maintenance dollars per flying hour and per flight.
+runway_class: Runway size it needs.
+pool_per_airline, deliveries_per_airline_qtr: Leasing stock and factory slots, per airline place.
+pilot_fixed_inr_day, pilot_inr_bh: Pilot salary per aircraft per day, and pay per flying hour.
+landing_inr, nav_inr_km: Landing charge and air-traffic charge per kilometre, in rupees.
+starter_rank: Order in which it is offered as a free starting aircraft.
+pilot_family: Which group of pilots can fly it.
+
+## public.airline_daily | Each airline's results for every game day.
+pax: Passengers carried.
+ask, rpk: Seats times kilometres offered, and passengers times kilometres carried.
+rev_ticket, rev_anc: Money from tickets and from extras.
+c_fuel, c_crew, c_maint, c_airport: Cost of fuel, crew, maintenance and airports.
+c_rent, c_slots, c_dist, c_marketing: Cost of aircraft rent, airport time slots, selling tickets and advertising.
+c_overhead, c_interest, c_other: Head office, interest and other costs.
+c_depr: Loss of value of owned aircraft (no cash leaves).
+c_insurance, c_tax, c_comp, c_delay: Insurance, tax, passenger compensation and delay costs.
+i_cash: Interest earned on cash.
+cash_end: Cash at the end of the day.
+brand: Brand score.
+otp: Share of flights on time.
+flights, cancelled: Flights planned or flown, and flights cancelled.
+loan_repaid: Loan principal repaid (not a cost).
+refunds_inr: Money returned to passengers.
+fuel_kg, hedge_inr: Fuel used, and money saved or lost by fuel locked in ahead.
+groundings: Aircraft grounded.
+usd_cost_usd, usd_cost_inr: Dollar costs, in dollars and in rupees.
+usd_hedge_inr, fx_effect_inr: Gain or loss from dollars bought ahead, and from the exchange rate moving.
+late_flights, long_delays, missed_cx: Late flights, delays over three hours, and missed connections.
+
+## public.airline_extras | Which add-ons (bags, meals and so on) an airline sells or includes.
+product_id: The add-on.
+included: Whether it comes free with the ticket.
+price_mult: Price against the usual price.
+
+## public.airline_finance | An airline's cash, borrowing and pilot choices.
+cash_inr, debt_inr, credit_limit_inr: Cash, borrowing and borrowing limit, rupees.
+insolvent_days: Days in a row unable to pay.
+pilot_pay: Pay level against the market.
+pilot_buffer: Spare pilots kept, as a share of need.
+pilot_cadets: Trainee pilots started each quarter.
+pilot_expats: Whether foreign captains may be hired.
+credit_cut_from: Borrowing limit before the bank cut it.
+tax_loss_inr: Past losses that can still reduce tax.
+
+## public.airline_ops | An airline's running choices: maintenance, style and hedging.
+maint_plan, maint_next, maint_next_day, maint_locked_until: Current maintenance plan, the one coming next, when it starts, and until when it cannot change.
+op_style: Operating style.
+hedge_share, usd_hedge_share: Share of fuel and of dollars bought ahead.
+
+## public.airline_pilots | Pilots an airline has, by aircraft family.
+family: Group of aircraft the pilots can fly.
+captains, fos: Captains and first officers.
+expats: Foreign captains.
+need: Pilots needed in each rank.
+
+## public.airline_rm | An airline's fare-setting choices.
+policy: Way of selling (how eagerly fares are cut or raised).
+overbook: How many extra seats are sold beyond the cabin.
+saver_days: Days before flying when the cheap fare closes (0: never).
+pricing: Fixed price list, or autopilot moves fares.
+
+## public.airline_weeks | Weekly money from ticket sales for each airline.
+sales_inr, refunds_inr, comp_inr: Tickets sold, refunds and denied-boarding compensation.
+advance_inr: Money held for flights not yet flown.
+cut_flights, cancel_comp_inr: Flights cancelled at short notice and the compensation paid.
+
+## public.airlines | Every airline in a world, run by a player or the computer.
+is_ai: Whether the computer runs it.
+code: Two-character airline code.
+livery: Colours and look.
+status: Trading, in administration or closed.
+brand, otp: Brand score and on-time share.
+marketing_inr_day: Advertising spend per day.
+created_day, first_flight_day: Day it was founded and day it may first fly.
+administrations: Times it has gone into administration.
+ready_day: Day the player said they were ready to move on.
+brand_target, brand_day: Where the brand score is heading, smoothed and for today.
+
+## public.airports | Airports with their location, traffic and limits.
+city, country, region: Where it is.
+is_india: Whether it is in India.
+lat, lon: Map position.
+pax_m: Passengers a year, millions.
+pax_src: V published figure, G estimate.
+intl_share: Share of passengers who are international.
+mass: Weight of a foreign airport in India's international travel.
+biz_idx, tour_idx: How business-heavy and how touristy it is.
+runway_class: Runway size.
+slot_cap, slot_cap_full: Take-offs and landings allowed a day (empty: no limit), in India worlds and elsewhere.
+opens_day: Game day it opens.
+sibling: Older airport serving the same city.
+home: Home region whose airlines can base there.
+od_share: Share of passengers not changing planes there.
+seen_in: Regions whose worlds show this airport.
+
+## public.airspace_detours | Extra distance when a region's airspace is closed.
+region: Destination region affected.
+detour_km: Added kilometres.
+
+## public.ancillary_products | Add-ons airlines can sell, with how travellers react.
+ref_share: Usual price as a share of the economy fare.
+takeup, inc_use: Share who buy it, and share who use it when free.
+cost_share: Cost per use as a share of the fare.
+w_biz, w_lei, w_bud: Share of business, holiday and budget travellers who weigh its price.
+
+## public.app_events | Errors, refusals and join attempts from the app.
+kind: Type of event.
+fn, args: Action called and what was sent.
+message, detail: Error text and extra context.
+
+## public.bases | Airports where each airline keeps aircraft.
+opened_day: Day the base opened.
+
+## public.bot_airlines | The computer-run airlines and their characters.
+code: Airline code.
+style: Kind of airline.
+fare_lo, fare_hi: Lowest and highest fares, as multiples of the usual fare.
+defend_lo: Lowest fare when a player undercuts it at home.
+mkt_inr_pax: Advertising rupees per daily passenger.
+strategy: Way of selling.
+aggression: How hard it fights new rivals.
+
+## public.bot_network | Starting routes of the computer-run airlines.
+code: Which computer-run airline.
+origin, dest: Route ends.
+type_id: Aircraft model.
+biz_rows, biz_pitch, econ_pitch: Cabin layout.
+aircraft, weekly_trips: Aircraft on the route and return trips each a week, for a full-size world.
+
+## public.bot_strategy_mix | Chance of each selling style for a computer-run airline.
+code: Which airline.
+strategy: Selling style.
+weight: Relative chance.
+
+## public.conn_options | The choices for selling connecting journeys on a route.
+line: One-line explanation shown to players.
+network: Whether connections are sold.
+conn_pct: Old setting for the connection's price; no longer used by the current fare engine.
+conn_share: Share of seats connecting travellers may take.
+
+## public.connection_week_history | Week-by-week record of connecting journeys sold.
+ask_b, ask_l, ask_u: Business, holiday and budget travellers who wanted it.
+bk_b, bk_l, bk_u: Those who got seats on both flights.
+rev1, rev2: Money to the first and second route.
+fare: Connection fare that week.
+pair_fare: Going fare for flying between the two cities, which the connection is priced under.
+
+## public.connection_weeks | Total connecting bookings per flight week.
+r1, r2: The two routes joined.
+bk_b, bk_l, bk_u: Business, holiday and budget travellers booked.
+rev1, rev2: Money to each route.
+
+## public.consultant_areas | Subjects a consultant firm can be hired for.
+line: What it covers.
+fns: Actions it may recommend.
+read_first: Information it reads first.
+brief: Extra instructions for that subject.
+
+## public.consultant_exam_runs | One airline's result under one firm in a consultant test.
+exam_id: The test.
+firm: Firm tested; empty means nothing was changed.
+rank: Airline's place by revenue.
+status: Writing, written, failed or scored.
+applied: Advice carried out, and any the game refused.
+result: Profit and ticket money after running forward.
+ms: Time taken, milliseconds.
+done_at: When it finished.
+
+## public.consultant_exams | Tests comparing how much each firm's advice is worth.
+weeks: Game weeks run forward.
+seed: Starting number so every run has the same luck.
+firms, airlines: Firms and airlines tested.
+status: Progress of the test.
+created_by, scoring_at, done_at: Who started it, when scoring began and ended.
+result: Averages and verdict.
+
+## public.consultant_firms | Consultant firms players can hire.
+line: One-line pitch.
+band: AI price tier used; empty means the player's own AI.
+strong_in: Areas it is known for.
+price_pct: Monthly price as a share of recent revenue.
+reports_month: Reports included a month.
+seats_per_10: Clients allowed per 10 airline places.
+
+## public.consultant_hires | Which airline hired which firm, for how long and at what price.
+firm, area: Firm and subject; empty area means the whole airline.
+start_day, end_day, months: Term of the hire.
+price_inr, revenue_28d, mult: Price paid, revenue it was based on, and price multiplier.
+reports, used: Reports allowed and used.
+ended_day: Day it was ended early.
+
+## public.consultant_lookups | The information and what-if calculations a consultant may ask for.
+kind: Type: data, calculation, instructions or ready question.
+does: Plain description given to the consultant.
+fields: Inputs it needs.
+call: Server expression it runs.
+slow: Whether it takes long and is rationed.
+outside_only, inside_only: Only for outside consultants, or only for built-in reports.
+max_chars: Longest answer allowed.
+
+## public.consultant_passes | Keys that let a player's own AI read their airline.
+made_by, label: Who made it and their note on who holds it.
+ends_at, ended_at: Expiry, and early ending.
+last_at, calls: Last use and total uses.
+day, day_calls, day_quotes: Today's date and today's counts against the daily limits.
+hire_id: Hire it came from.
+
+## public.consultant_playbook | The consultant's written instructions, by version.
+version: Version number.
+model: AI model named for it.
+body: The instructions.
+
+## public.consultant_prompts | Ready-made questions for a consultant.
+title, ask: Short name and the full question.
+reads: Information to read first.
+
+## public.consultant_reports | Each consultant report asked for, its cost and result.
+status: Waiting, done or failed.
+fee_inr: Game money charged.
+model, playbook, band: AI model, instruction version and price tier.
+tokens_in, tokens_cached, tokens_out: Text read, reused and written.
+cost_usd: Real cost in dollars.
+report: The advice.
+error: Why it failed.
+quotes: Slow calculations run.
+hire_id, firm: Hire and firm that wrote it.
+alive_at: Last sign it was still working.
+exam_id: Set if written for a test.
+
+## public.consultant_traces | Full conversation behind a report, for admins.
+updated_at: Last saved.
+chars: Size.
+trace: The conversation.
+
+## public.cost_benchmarks | Typical cost per seat-kilometre across airlines, by cost type.
+line: Cost type.
+airlines: Airlines compared.
+median_inr_ask: Middle value, rupees per seat-kilometre.
+
+## public.demand_events | Festivals and events that lift demand.
+start_doy, days: Day of year it starts and how long.
+domestic: Whether it is limited to domestic travel (likely).
+airports, regions, region: Places affected.
+biz, lei, bud: Demand multiplier for business, holiday and budget travellers.
+
+## public.door_log | Every request made by outside consultants.
+name, args: What was asked and with what.
+chars, ms: Answer size and time taken.
+refused: Message given when refused.
+detail: Real error, for admins.
+
+## public.engine_runs | Each run of the game clock, its speed and any error.
+from_day, to_day, days: Game days processed.
+ms, day_ms: Total time and time for each day.
+error, sqlstate, context: Error message, code and where it happened.
+
+## public.events | Announced world events such as fuel shocks or closures.
+kind: Type of event.
+announced_day, starts_day, ends_day: When announced, begins and ends.
+payload: Details.
+
+## public.fa_api_calls | Log of calls to an outside flight-data service (from names only).
+called_at: When called.
+endpoint: Address called.
+cache_key: Saved answer it matches.
+status: Response code.
+
+## public.fa_schedule_cache | Saved answers from the outside flight-data service (from names only).
+cache_key: Request identifier.
+response: Saved answer.
+fetched_at: When fetched.
+
+## public.firm_cases | Past advice by each firm and whether it worked.
+firm: The consultant firm concerned.
+region, season: Home region of the world, and quarter of the game year.
+area, fn: Subject and game action advised.
+title, did: Headline and exact settings.
+route_kind: Domestic, international or not about a route.
+made_day, taken_day: When advised and when acted on.
+revenue_28d: Client's recent revenue.
+result_4w, result_13w: Effect on profit against the typical airline, after about 4 and 13 weeks.
+done: Judging is finished.
+
+## public.firm_notes | What a firm noticed about city pairs its clients fly.
+firm: The consultant firm that noted it.
+region: Home region of the world it was seen in.
+made_day, weeks: When noted and weeks covered.
+load: Share of seats filled.
+fare_ratio: Fare paid against the usual fare.
+cx_share: Share of travellers who were connecting.
+
+## public.forecast_calls | Whether a player's own demand forecast beat autopilot's.
+pct: Player's change to autopilot's forecast, percent.
+came_pct: What actually came, against autopilot's forecast.
+closer: Whether the player was nearer.
+earned, could, c_fc: Money earned, best possible, and amount lost to forecasting.
+
+## public.fuel_hedges | Fuel bought ahead at a locked price.
+share: Share of that week's fuel.
+price_inr_kg: Locked price per kilogram.
+
+## public.game_params | Adjustable numbers that control the game's rules.
+num: The value.
+
+## public.gem_kinds | The types of hidden demand that can appear in a world.
+scope: What it applies to (airport, pair or country).
+pick: Where it can appear.
+per_year, at_start: How often drawn, and how many at the start.
+mult_lo, mult_hi: Range of demand multiplier.
+weeks_lo, weeks_hi: Range of duration.
+shape: How demand rises and falls.
+recurs, drift: Whether it returns yearly and how its date shifts.
+w_biz, w_lei, w_bud: How much each traveller type feels it.
+clue_share, clue_weeks, clue: Chance, timing and wording of a news hint.
+
+## public.history_files | Old sales detail moved out of the database into files.
+rows, bytes: Rows moved and file size.
+path: Where the file is.
+moved_at: When moved.
+kind: Which record was moved.
+
+## public.hub_studies | Paid studies of connections through one airport.
+cost_inr: Price paid.
+result: Findings.
+
+## public.intl_affinity | How strongly Indian and foreign regions travel to each other.
+india_region, foreign_region: The two regions.
+mult: Demand multiplier.
+
+## public.maint_plans | Maintenance choices and their trade-offs.
+blurb, good_for: Short description and when it suits.
+rate_mult, age_k: Cost multiplier and extra cost for older aircraft.
+fixed_inr_week: Fixed weekly cost.
+ground_mult, ground_len_mult: Chance and length of groundings.
+engine_mult: Chance of engine trouble.
+otp_delta: Change in on-time share.
+lock_weeks, setup_inr, setup_weeks: Commitment period, switching cost and switching time.
+
+## public.market_moves | Public record of rivals changing fares or flights.
+kind: What changed.
+old_value, new_value: Before and after.
+
+## public.market_watch | What each route is offering now, visible to rivals.
+fare_e, fare_b: Economy and business fares on sale.
+trips, seats: Flights and seats next week.
+
+## public.market_week_history | What became of all travellers on each city pair, week by week.
+look_b, look_l, look_u: Business, holiday and budget travellers who looked.
+ns_b, ns_l, ns_u: Of those, booked a direct flight.
+cx_b, cx_l, cx_u: Booked a connection.
+out_b, out_l, out_u: Booked an airline outside the game.
+none_b, none_l, none_u: Booked nothing.
+away_b, away_l, away_u: Found no seat.
+extra_b, extra_l, extra_u: Counted twice by an old flaw; zero since it was fixed.
+routes, seats: Direct routes and seats on sale.
+fare_low: Cheapest direct economy fare with seats left.
+rev_ns, rev_cx: Money taken by direct flights and by connections.
+
+## public.markets | How many people want to travel between each pair of airports.
+km: Distance.
+intl: Whether international.
+n_biz, n_lei, n_bud: Business, holiday and budget travellers a day each way, before world size.
+ref_fare: Usual economy fare, rupees.
+zone: Home region when both ends are in it.
+
+## public.news | The in-game news feed.
+kind: Type of item.
+body: Text.
+private: Visible only to that airline.
+
+## public.op_styles | Ways of running the daily operation and their trade-offs.
+blurb, good_for: Short description and when it suits.
+fuel_mult, hour_cost_mult: Effect on fuel use and hourly costs.
+turn_delta_min: Minutes added or removed between flights.
+allowance_inr_turn: Extra pay per turnaround.
+otp_delta, brand_delta: Change in on-time share and brand.
+
+## public.pilot_families | Groups of aircraft a pilot can be trained for, with pay.
+pay_c_inr_day, pay_f_inr_day: Captain's and first officer's daily pay at market rate.
+pool_c, pool_f: Captains and first officers available, per airline place.
+
+## public.pilot_market | Pilots looking for work and the going pay.
+family: Aircraft group.
+captains, fos: Available captains and first officers.
+pay_index: Market pay level.
+
+## public.pilot_moves | Pilots due to join or leave.
+family, rank, kind, n: Aircraft group, rank, type of movement and number.
+start_day, due_day: When begun and when it takes effect.
+done: Already happened.
+
+## public.player_actions | Every action a player can take, described for the app and consultant.
+fn: Server function name.
+title, does: Name and what it does.
+say: Sentence shown before confirming.
+fields: Inputs.
+consultant, why_not: Whether the consultant may recommend it, and if not why.
+
+## public.pool_targets | How many of each aircraft model the leasing pool should hold.
+type_id: Aircraft model.
+target: Number wanted.
+
+## public.pos_options | Where an international route sells tickets, and the trade-off.
+blurb: Short description.
+usd_share: Share of tickets priced in dollars.
+sales_cost_share: Sales cost as a share of revenue.
+util_bonus: Extra appeal to travellers starting abroad.
+
+## public.price_tests | Autopilot trying higher and lower fares to learn a market.
+start_week, end_week: First week of the trial and first week after it.
+cost_est: Cost shown in advance.
+lost_week: Weekly loss from guessing wrong at the time.
+
+## public.profiles | People who can sign in.
+display_name: Name shown.
+is_admin: Whether they run the game.
+
+## public.quarterly_reports | Public results for each airline each quarter.
+quarter: Quarter number.
+revenue, op_profit, net_profit: Sales, profit from running, and profit after everything.
+pax: Passengers.
+load_factor: Share of seats filled.
+rask, cask: Revenue and cost per seat-kilometre.
+otp, brand: On-time share and brand.
+net_worth, score, rank: Company value, game score and position.
+tax_inr: Tax.
+ask, rpk: Seat-kilometres offered and passenger-kilometres carried.
+
+## public.real_flight_movements | Real-world flights seen at hub airports (from names only).
+movement_key: Identifier of the sighting.
+airline_iata, flight_iata: Airline and flight codes.
+hub_iata, direction, other_iata: Airport, arriving or leaving, and the other end.
+sched_date, sched_time, sched_utc: Scheduled date, local time and world time.
+aircraft_model, fetched_at: Aircraft, and when collected.
+
+## public.real_flight_schedules | Real-world timetables (from names only).
+route_key: Identifier of the service.
+airline_iata, flight_iata, flight_number: Airline and flight codes and number.
+dep_iata, dep_time, dep_time_utc: Departure airport and time.
+arr_iata, arr_time, arr_time_utc: Arrival airport and time.
+duration_min, days, weekly_freq: Minutes, days flown and times a week.
+aircraft_icao: Aircraft code.
+source_updated, fetched_at: Source's update time and collection time.
+
+## public.real_flight_sync_runs | Log of each collection of real flight data (from names only).
+airline_iata: Airline collected.
+started_at, finished_at, status, error: Timing and outcome.
+rows_upserted, rows_deleted, api_requests: Rows saved and removed, and requests made.
+
+## public.real_flight_weekly | Weekly pattern of real flights (from names only).
+airline_iata, flight_iata: Airline and flight codes.
+hub_iata, direction, other_iata: Airport, direction and other end.
+sched_time, dows: Time and weekdays.
+aircraft_model: Aircraft.
+n_dates, first_date, last_date, days: Days seen, first and last, and day count.
+
+## public.regions | Home regions, each with its own money and economy.
+currency, symbol, style: Currency code, sign and way of writing large numbers.
+unit_inr: Rupees per unit of it.
+fuel_level, pay_level, charge_level: Fuel, pay and airport charges compared with India.
+fare_premium, price_level: Extra fare level and overall fare level.
+growth_mult, price_sens_mult, demand_mult: Demand growth, fare sensitivity and demand size against India.
+fx_vol_mult, fx_event_mult, fx_drift_year: Currency daily swings, shock frequency and yearly drift.
+loan_rate_delta: Loan rate difference.
+pilot_pool_mult: Pilot supply.
+reg_prefix: Aircraft registration prefix.
+
+## public.rm_strategies | The named ways of selling tickets and their fare behaviour.
+blurb: Short description.
+target_lf: Seat fill it aims for.
+early_mult, late_mult: Fare level early and close to departure.
+biz_early_mult, biz_late_mult: Same for business class.
+min_mult, max_mult: Lowest and highest fares, against the usual fare.
+step, band: Size of a fare change and tolerance before changing.
+follow_gap: How far under or over the cheapest rival to sit.
+overbook: Seats sold beyond the cabin.
+bp_mult, markup_mult, lo2, hi2: Tuning numbers for the current fare engine: seat-value weight, mark-up and limits.
+
+## public.rotations | Which aircraft flies which route, how often.
+weekly_trips: Return trips a week.
+
+## public.route_daily | Recent daily results for each route.
+flights: Flights.
+seats_econ, seats_biz, pax_econ, pax_biz: Seats and passengers by cabin.
+spill: Travellers turned away.
+revenue_inr, var_cost_inr, aircraft_cost_inr: Revenue, flying cost and aircraft cost.
+delay_inr, late_flights, long_delays, missed_cx: Delay cost, late flights, long delays and missed connections.
+
+## public.route_plans | How each route is sold and connected.
+strategy, prev_strategy: Selling way now, and the one to return to after a fight.
+fight_until, fight_pos: When a computer airline's fare fight ends and how close it goes to the player's fare.
+sell_where: Where tickets are sold for international routes.
+network, conn_pct, conn_share: Whether connections are sold, an old price setting, and share of seats for them.
+net_day: Day this was last reviewed.
+gem_prev, gem_until: Selling way before using a discovered demand, and when to return.
+overbook, saver_days: Route's own overbooking and cheap-fare closing.
+
+## public.route_studies | Paid studies of a city pair, given as ranges.
+depth: Quick or full study.
+carriers: Airlines flying it.
+flying_lo, flying_hi, turned_lo, turned_hi: Travellers a day flying, and finding no seat.
+lf_lo, lf_hi: Seat fill range.
+untapped_lo, untapped_hi: Travellers who would fly if someone served it.
+biz_share, lei_share, bud_share: Traveller mix.
+next_qtr: Demand next quarter against now.
+gem_note: Hint about hidden demand.
+
+## public.route_week_fares | Which fare sold how many seats, for each flight week and week of selling.
+step, steps: First selling step these fares were on sale, and how many steps used them.
+fare_s, fare_f, fare_b: Cheap, flexible and business fares.
+n_s, n_f, n_b: Seats sold at each.
+n_cx: Connecting travellers seated.
+money, money_cx: Money from direct and from connecting travellers.
+fxm: Exchange-rate effect on the money.
+
+## public.route_week_history | Full weekly record of each flight week's selling.
+price_s, price_f, price_b: Cheap, flexible and business fares at week's end.
+rival_low: Cheapest rival economy fare.
+fare_min, fare_max, demand_pct: Hand-set fare limits and forecast change.
+seats_e, seats_b, over_e: Economy and business seats, and overbooked seats allowed.
+b_bs, b_bf, b_ls, b_lf, b_us, b_uf: Booked this week by business, holiday and budget travellers on cheap (s) or flexible (f) fares.
+b_bb, b_cb, b_cl, b_cu: Business-cabin bookings, and connecting bookings by traveller type.
+t_be, t_l, t_u, t_b, t_f, t_cx: Booked so far: business in economy, holiday, budget, business cabin, flexible and connecting.
+rev_e, rev_f, rev_b, rev_cx: Money this week: economy, flexible part, business and connections.
+bid_e, bid_b: Value of one more seat, economy and business.
+fc_b, fc_l, fc_u: Travellers still expected, by type.
+exp_e: Economy bookings expected by departure.
+lost: Travellers turned away.
+ob, saver_days, saver_open: Overbooking level, cheap-fare closing setting and whether it is on sale.
+network, by_hand, policy: Connections on, hand settings used and selling way.
+
+## public.route_week_plans | A player's own settings for particular flight weeks.
+policy, overbook, saver_days: Selling way, overbooking and cheap-fare closing.
+fare_min, fare_max, demand_pct: Fare limits and forecast change.
+set_day: Day it was set.
+
+## public.route_week_scores | How well each flight week was sold against the best possible.
+from_week, whole: First week counted, and whether the whole sale is covered.
+ask: Seat-kilometres.
+earned, could, best_path, could_free: Money earned, best possible, money on the ideal path, and best with unlimited seats.
+pax_cost: Cost of carrying a passenger.
+spoil, spill: Money lost to empty seats and to selling too cheap.
+q_e, q_could_e, q_free_e, cap_e: Economy passengers carried, ideal, with unlimited seats, and seats.
+q_b, q_could_b, q_free_b, cap_b: The same for business.
+seat_e, seat_b: Value of a seat on the ideal path.
+c_fc, c_ps, c_rv, c_ot: Loss from bad forecast, misjudged price sensitivity, late view of rivals, and other.
+flown: Whether or how much it has flown (likely).
+
+## public.route_weeks | Seats on sale and bookings for each route and flight week.
+trips: Flights each way.
+seats_e, seats_b, seats_max_e, seats_max_b: Seats now, and the most ever on sale.
+adj_e, adj_b: Fare adjustment from pace of sales (older engine).
+price_e, price_b, price_f: Economy, business and flexible fares now.
+bk_be, bk_l, bk_u, bk_b, bk_f: Booked: business travellers in economy, holiday, budget, business cabin and flexible.
+rev_e, rev_b, rev_f, rev_cx: Money from economy, business, flexible and connections.
+sold_wk: Seats sold in the latest week.
+listed: Week it went on sale.
+spill, spoil: Travellers turned away, and seats flown empty.
+noshow, denied, comp: Passengers who did not turn up, could not board, and were paid.
+flown_e, flown_b, rev_flown_e, rev_flown_b: Passengers and money once flown.
+strategy: Selling way used.
+cut_in_e, cut_in_b, cut_in_trips: Seats and flights cancelled at short notice.
+bk_cx, bk_cxb: Connecting passengers, economy and business.
+disp: Local passengers displaced by connecting ones (likely).
+cx_wh: Waiting time for the next flight if a connection is missed.
+saver_open: Cheap fare on sale.
+bid_e, bid_b: Value of one more seat.
+ob_e: Extra seats that may be sold.
+exp_e: Bookings expected by departure.
+sold_n, price_n, bid_n: History by weeks before flying: seats sold, fare and seat value.
+
+## public.routes | Where each airline flies and its listed fares.
+origin, dest: Base airport and destination.
+fare_econ, fare_biz: Set fares (used by the older daily-fare rules).
+opened_day, first_flight_day: When opened and first flown.
+status: Open or closed.
+
+## public.season_factors | How demand changes by month.
+month: Calendar month.
+biz, lei, bud: Multiplier for business, holiday and budget travel.
+
+## public.seat_limits | Weekly seat limits to each country under air agreements.
+country, name: Country.
+seats_week: Seats a week each way, for a full-size world.
+
+## public.sector_insights | Which selling ways work on which kind of route (admins only).
+band: Distance group.
+shape: Number of airlines on the pair.
+strategy: Selling way.
+routes, weeks: Routes and weeks counted.
+load, fare_index, rev_index: Seat fill, fare per passenger and revenue per seat against the usual fare.
+
+## public.transactions | One-off money in and out of an airline.
+kind: Type of payment.
+amount_inr: Amount, rupees.
+pnl_inr: Part counted in profit.
+
+## public.usd_hedges | Dollars bought ahead at a locked rate.
+share: Share of that week's dollar costs.
+rate_inr_usd: Rupees per dollar locked.
+
+## public.world_daily | Fuel price and exchange rate for each game day.
+fuel_inr_kg: Fuel price per kilogram.
+fx_inr_usd: Rupees per dollar.
+
+## public.world_options | Choices available when creating a world.
+setting, option: The setting and one choice for it.
+label, blurb: Text shown.
+vals: Game values the choice sets.
+available, is_default: Whether selectable, and whether preselected.
+
+## public.world_params | Game values that differ for one world.
+num: The value.
+public: Whether players can see it.
+
+## public.world_secrets | Private invite codes for worlds.
+invite_code: Code needed to join.
+
+## public.world_week_history | Weekly totals of all travellers and sales in a world.
+look_b, look_l, look_u: Business, holiday and budget travellers who looked.
+ns_b, ns_l, ns_u: Booked direct.
+cx_b, cx_l, cx_u: Booked connections.
+out_b, out_l, out_u: Booked airlines outside the game.
+none_b, none_l, none_u: Booked nothing.
+away_b, away_l, away_u: Found no seat.
+extra_b, extra_l, extra_u: Counted twice by an old flaw.
+pairs, routes, seats: City pairs, routes and seats on sale.
+rev_ns, rev_cx: Direct and connecting money.
+
+## public.world_weeks | Fare level, fuel and exchange rate for each week.
+fare_index: General fare level.
+fuel_inr_kg, fx_inr_usd: Fuel price and rupees per dollar.
+
+## public.worlds | Each game world and its clock and rules.
+status: Setup, running, paused or ended.
+speed, started_at, paused_at, paused_seconds: Clock speed and timing.
+season, season_days: Season number and length.
+demand_scale, slot_scale, bot_scale: Size of demand, airport slots and computer airlines.
+crew_rule, pilots: Crew duty rules, and whether pilots are simulated.
+fuel_inr_kg, fx_inr_usd: Current fuel price and exchange rate.
+settings, rules: Extra settings and founder's choices.
+max_airlines, min_players: Places, and players needed to start.
+fuel_walk, fx_walk: Prices before event shocks.
+prelaunch_weeks, prelaunch_minutes, start_date: Planning period before flying, and calendar start.
+selling, rm: Whether tickets are sold ahead, and which fare engine.
+fuel_avg, fare_index: Average fuel price and fare level.
+founder_id: Player who created it.
+turn_mode: Clock-driven or when all are ready.
+join_deadline, closed_at: Join cut-off and closing time.
