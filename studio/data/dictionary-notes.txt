@@ -48,17 +48,17 @@ saved_at: When it was saved.
 ## game.engine_log | Messages from the game's background engine.
 message: What the engine noted.
 
-## game.market_balance | A per-airport balancing factor used when working out demand (likely).
-f: The factor.
+## game.market_balance | A correction factor per Indian airport, so the game's travellers there add up to the airport's published passenger numbers.
+f: The correction factor (starts at 1 and is adjusted round by round).
 
 ## game.market_knowledge | What an airline's study told autopilot about a city pair.
 src: Which kind of study or guess it came from.
 err: How far its traveller figure is from the truth.
 sd: How unsure it is.
 
-## game.market_weights | How attractive each city pair is when travel demand is shared out (likely).
-km: Distance.
-w: Weight of the pair.
+## game.market_weights | Working table for sharing India's travellers among city pairs.
+km: Straight-line distance between the two airports.
+w: Share of travellers on a trip of that distance who would go by air.
 
 ## game.pass_keys | Scrambled keys for consultant door passes; the real key is never stored.
 key_hash: Scrambled form of the key.
@@ -76,7 +76,7 @@ from_week: First week of selling counted.
 sold0_e, sold0_b: Economy and business seats already sold before counting began.
 rev0_e, rev0_b: Money already taken before counting began.
 qe, re, qb, rb: Travellers and money on the best path, for each trial value of a seat (economy, then business).
-lp, lr, lo: Same best-path totals under partial knowledge, used to split the loss by cause.
+lp, lr, lo: Running estimates of money lost to price sensitivity, to rival fares seen late, and to other causes.
 
 ## game.settings | Server settings stored as name and value.
 value: The setting's value.
@@ -157,7 +157,7 @@ loan_ccy: Currency of the loan.
 loan_inr, loan_pay_inr_day: Rupee loan outstanding and daily repayment.
 delay_weeks: Weeks the maker pushed delivery back.
 wet_min_until: Earliest day a crewed rental can be ended.
-starter: Whether it was one of the free starting aircraft (likely).
+starter: The crewed rental an airline got when founded, charged at a cheaper starter rate.
 
 ## public.aircraft_types | Aircraft models with size, range, fuel use and prices.
 role: Kind of flying it is meant for.
@@ -413,7 +413,7 @@ median_inr_ask: Middle value, rupees per seat-kilometre.
 
 ## public.demand_events | Festivals and events that lift demand.
 start_doy, days: Day of year it starts and how long.
-domestic: Whether it is limited to domestic travel (likely).
+domestic: True: domestic routes only. False: international only. Empty: both.
 airports, regions, region: Places affected.
 biz, lei, bud: Demand multiplier for business, holiday and budget travellers.
 
@@ -433,15 +433,15 @@ kind: Type of event.
 announced_day, starts_day, ends_day: When announced, begins and ends.
 payload: Details.
 
-## public.fa_api_calls | Log of calls to an outside flight-data service (from names only).
+## public.fa_api_calls | Log of paid calls to the FlightAware flight-data service, used to stop spending past a cap. Real-world data, not game data.
 called_at: When called.
-endpoint: Address called.
-cache_key: Saved answer it matches.
-status: Response code.
+endpoint: What was asked for: schedules, or the month's usage.
+cache_key: Route, time window and airline asked about.
+status: The service's reply code (200 means success).
 
-## public.fa_schedule_cache | Saved answers from the outside flight-data service (from names only).
-cache_key: Request identifier.
-response: Saved answer.
+## public.fa_schedule_cache | FlightAware timetable answers kept for 12 hours so the same question is not paid for twice. Real-world data, not game data.
+cache_key: Route, time window and airline asked about.
+response: The flights returned.
 fetched_at: When fetched.
 
 ## public.firm_cases | Past advice by each firm and whether it worked.
@@ -600,33 +600,44 @@ net_worth, score, rank: Company value, game score and position.
 tax_inr: Tax.
 ask, rpk: Seat-kilometres offered and passenger-kilometres carried.
 
-## public.real_flight_movements | Real-world flights seen at hub airports (from names only).
-movement_key: Identifier of the sighting.
-airline_iata, flight_iata: Airline and flight codes.
-hub_iata, direction, other_iata: Airport, arriving or leaving, and the other end.
-sched_date, sched_time, sched_utc: Scheduled date, local time and world time.
-aircraft_model, fetched_at: Aircraft, and when collected.
+## public.real_flight_movements | Real flights on specific dates at the UAE airports and Delhi (Delhi: departures to the UAE), for a few airlines, from AeroDataBox. Real-world data, not game data.
+movement_key: Flight, airport, direction, date and time joined together.
+airline_iata: Airline code.
+flight_iata: Flight number with airline code.
+hub_iata: Airport whose board was read.
+direction: dep leaving, arr arriving.
+other_iata: Airport at the other end.
+sched_date, sched_time: Scheduled date and local time.
+sched_utc: Scheduled time in world standard time.
+aircraft_model: Aircraft type, if given.
+fetched_at: Start time of the collection run that saved it.
 
-## public.real_flight_schedules | Real-world timetables (from names only).
+## public.real_flight_schedules | Timetables from the AirLabs service, an earlier source; empty, and the current collector does not fill it. Real-world data, not game data.
 route_key: Identifier of the service.
-airline_iata, flight_iata, flight_number: Airline and flight codes and number.
-dep_iata, dep_time, dep_time_utc: Departure airport and time.
-arr_iata, arr_time, arr_time_utc: Arrival airport and time.
-duration_min, days, weekly_freq: Minutes, days flown and times a week.
-aircraft_icao: Aircraft code.
-source_updated, fetched_at: Source's update time and collection time.
+airline_iata, flight_iata, flight_number: Airline code, flight number with code, and number alone.
+dep_iata, dep_time, dep_time_utc: Departure airport, local time and world time.
+arr_iata, arr_time, arr_time_utc: Arrival airport, local time and world time.
+duration_min: Flight length in minutes.
+days, weekly_freq: Weekdays flown and times a week.
+aircraft_icao: Aircraft type code.
+source_updated, fetched_at: When the service updated it and when it was collected.
 
-## public.real_flight_sync_runs | Log of each collection of real flight data (from names only).
-airline_iata: Airline collected.
-started_at, finished_at, status, error: Timing and outcome.
-rows_upserted, rows_deleted, api_requests: Rows saved and removed, and requests made.
+## public.real_flight_sync_runs | Log of each collection run of real flight data, used to limit how often it can run. Real-world data, not game data.
+airline_iata: Despite the name, holds the airport and start date of the run (for example DXB@2026-12-07).
+started_at, finished_at: Start and end.
+status: running, ok or error.
+error: Failure message.
+rows_upserted, rows_deleted: Flights saved and old ones removed.
+api_requests: Paid requests made.
 
-## public.real_flight_weekly | Weekly pattern of real flights (from names only).
-airline_iata, flight_iata: Airline and flight codes.
-hub_iata, direction, other_iata: Airport, direction and other end.
-sched_time, dows: Time and weekdays.
-aircraft_model: Aircraft.
-n_dates, first_date, last_date, days: Days seen, first and last, and day count.
+## public.real_flight_weekly | The dated flights summed into a weekly pattern (a view over real_flight_movements). Real-world data, not game data.
+airline_iata, flight_iata: Airline and flight number.
+hub_iata, direction, other_iata: Airport, leaving or arriving, and the other end.
+sched_time: Local scheduled time.
+dows: Weekdays seen, as numbers (1 is Monday).
+days: The same weekdays as names.
+aircraft_model: Most common aircraft type.
+n_dates, first_date, last_date: Number of dated flights seen, first and last date.
 
 ## public.regions | Home regions, each with its own money and economy.
 currency, symbol, style: Currency code, sign and way of writing large numbers.
@@ -718,7 +729,7 @@ q_e, q_could_e, q_free_e, cap_e: Economy passengers carried, ideal, with unlimit
 q_b, q_could_b, q_free_b, cap_b: The same for business.
 seat_e, seat_b: Value of a seat on the ideal path.
 c_fc, c_ps, c_rv, c_ot: Loss from bad forecast, misjudged price sensitivity, late view of rivals, and other.
-flown: Whether or how much it has flown (likely).
+flown: Flight weeks autopilot had already flown on the route when this week was scored.
 
 ## public.route_weeks | Seats on sale and bookings for each route and flight week.
 trips: Flights each way.
@@ -735,7 +746,7 @@ flown_e, flown_b, rev_flown_e, rev_flown_b: Passengers and money once flown.
 strategy: Selling way used.
 cut_in_e, cut_in_b, cut_in_trips: Seats and flights cancelled at short notice.
 bk_cx, bk_cxb: Connecting passengers, economy and business.
-disp: Local passengers displaced by connecting ones (likely).
+disp: The route's own travellers turned away because connecting travellers took seats.
 cx_wh: Waiting time for the next flight if a connection is missed.
 saver_open: Cheap fare on sale.
 bid_e, bid_b: Value of one more seat.
