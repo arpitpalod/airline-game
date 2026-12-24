@@ -34,7 +34,7 @@ RULES:
 - Cite evidence as exact repository path and line number when present (e.g. supabase/functions/foo/index.ts:42); database comments may use reference "PostgreSQL COMMENT".
 - Table domain must be one of: revenue_management, commercial, operations, fleet, finance, world_simulation, player_and_airline, reference_data, security_and_access, studio_internal, other, unknown.
 - status is always "draft"; confidence is "high", "medium", "low" or "unknown".
-- Return valid JSON only, matching: {"name":"...", "domain":"...", "description":"...", "purpose":"...", "status":"draft", "confidence":"...", "source_evidence":[{"reference":"...","supports":"..."}], "columns":[{"name":"...", "description":"...", "semantic_role":"...", "units":null, "origin":"unknown|user_input|game_generated|derived|reference_data|system_managed", "confidence":"high|medium|low|unknown", "status":"draft", "source_evidence":[{"reference":"...","supports":"..."}]}]}.
+- Return valid JSON only, matching: {"name":"...", "domain":"...", "description":"...", "purpose":"...", "status":"draft", "confidence":"...", "source_evidence":[{"reference":"...","supports":"..."}], "relationships":[{"column":"...", "referenced_table":"...", "referenced_column":"...", "business_meaning":"...", "confidence":"high|medium|low|unknown", "source_evidence":[{"reference":"...","supports":"..."}]}], "columns":[{"name":"...", "description":"...", "semantic_role":"...", "units":null, "origin":"unknown|user_input|game_generated|derived|reference_data|system_managed", "confidence":"high|medium|low|unknown", "status":"draft", "source_evidence":[{"reference":"...","supports":"..."}]}]}.
 - Include EVERY supplied column exactly once, preserving names. No extra columns.
 
 TABLE INPUT:
@@ -61,10 +61,52 @@ ${evidence}`;
     try { parsed = JSON.parse(content); } catch { if (attempt < 3) continue; throw new Error('Invalid JSON for ' + table.name); }
     const expected = new Set(table.columns.map(c => c.name));
     const returned = new Set((parsed.columns || []).map(c => c.name));
-    if (parsed.name !== table.name || expected.size !== returned.size || [...expected].some(name => !returned.has(name))) {
+    if (parsed.name !== table.name || (parsed.columns || []).length !== expected.size || expected.size !== returned.size || [...expected].some(name => !returned.has(name))) {
       if (attempt < 3) continue;
       throw new Error('Column coverage mismatch for ' + table.name + '; refusing partial dictionary output.');
     }
+    const allowedReferences = new Set(evidence.split('\\n').map(line => {
+      const match = /^([^:]+:\\d+):/.exec(line);
+      return match?.[1] || null;
+    }).filter(Boolean));
+    const hasTableComment = Boolean(table.comment);
+    const cleanEvidence = (items, hasComment = false) => (Array.isArray(items) ? items : []).filter(item =>
+      item && (allowedReferences.has(String(item.reference || '')) || (hasComment && item.reference === 'PostgreSQL COMMENT'))
+    );
+    parsed.source_evidence = cleanEvidence(parsed.source_evidence, hasTableComment);
+    if (!parsed.source_evidence.length && !hasTableComment) {
+      parsed.confidence = 'unknown';
+      parsed.description = 'Meaning not established from available evidence.';
+      parsed.purpose = 'Purpose not established from available evidence.';
+    }
+    parsed.columns = parsed.columns.map(column => {
+      const sourceColumn = table.columns.find(item => item.name === column.name);
+      const refs = cleanEvidence(column.source_evidence, Boolean(sourceColumn?.comment));
+      return {
+        ...column,
+        source_evidence: refs,
+        ...(refs.length || sourceColumn?.comment ? {} : {
+          confidence: 'unknown',
+          description: 'Meaning not established from available evidence.',
+          semantic_role: 'Unknown'
+        })
+      };
+    });
+    parsed.relationships = table.foreign_keys.map(edge => {
+      const match = (parsed.relationships || []).find(item =>
+        item.column === edge.column_name && item.referenced_table === edge.referenced_table && item.referenced_column === edge.referenced_column
+      );
+      const refs = cleanEvidence(match?.source_evidence, false);
+      return {
+        column: edge.column_name,
+        referenced_table: edge.referenced_table,
+        referenced_column: edge.referenced_column,
+        business_meaning: refs.length ? String(match.business_meaning || 'Business meaning not established.') : 'Business meaning not established from available evidence.',
+        confidence: refs.length ? (match.confidence || 'low') : 'unknown',
+        status: 'draft',
+        source_evidence: refs
+      };
+    });
     return parsed;
   }
 }
