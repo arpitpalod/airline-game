@@ -73,6 +73,7 @@ ${evidence}`;
     const cleanEvidence = (items, hasComment = false) => (Array.isArray(items) ? items : []).filter(item =>
       item && (allowedReferences.has(String(item.reference || '')) || (hasComment && item.reference === 'PostgreSQL COMMENT'))
     );
+    parsed.model_used = data.model || model;
     parsed.schema = table.schema_name;
     parsed.qualified_name = table.qualified_name;
     parsed.status = 'draft';
@@ -200,7 +201,7 @@ try {
   const output = {
     version: 1,
     generated_at: new Date().toISOString(),
-    generator: { model, method: 'OpenRouter with live PostgreSQL schema, comments, constraints, foreign keys and repository source evidence', review_policy: 'All generated entries are drafts; approve only after human review.' },
+    generator: { model, models_used: [...new Set(dictionary.map(entry => entry.model_used).filter(Boolean))], method: 'OpenRouter with live PostgreSQL schema, comments, constraints, foreign keys and repository source evidence', review_policy: 'All generated entries are drafts; approve only after human review.' },
     source: { database_schemas: ['public','game'], table_count: tables.length, column_count: tables.reduce((n,t)=>n+t.columns.length,0), repository_commit: execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim() },
     tables: dictionary
   };
