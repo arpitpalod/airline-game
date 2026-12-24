@@ -29,14 +29,14 @@ export async function searchDataDictionary(query, { limit = 30, max_chars = 1400
   if (!terms.length) return { status: dictionary.status || 'available', tables: [], note: 'Provide business terms, table names or column names.' };
   const matches = [];
   for (const table of dictionary.tables) {
-    const tableText = [table.name, table.domain, table.description, table.purpose, ...(table.relationships || []).flatMap(x => [x.column, x.referenced_table, x.referenced_column, x.business_meaning]), ...(table.source_evidence || []).map(x => x.reference)].join(' ');
+    const tableText = [table.schema, table.qualified_name, table.name, table.domain, table.description, table.purpose, ...(table.relationships || []).flatMap(x => [x.column, x.referenced_table, x.referenced_column, x.business_meaning]), ...(table.source_evidence || []).map(x => x.reference)].join(' ');
     const tableScore = hitScore(tableText, terms);
     const columns = (table.columns || []).map(column => {
       const score = hitScore([column.name, column.description, column.semantic_role, column.units, ...(column.source_evidence || []).map(x => x.reference)].join(' '), terms);
       return score ? { ...column, score } : null;
     }).filter(Boolean).sort((a,b) => b.score-a.score);
     if (tableScore || columns.length) matches.push({
-      name: table.name, domain: table.domain, description: table.description, purpose: table.purpose,
+      name: table.name, schema: table.schema || 'public', qualified_name: table.qualified_name || ('public.' + table.name), domain: table.domain, description: table.description, purpose: table.purpose,
       confidence: table.confidence, status: table.status, source_evidence: table.source_evidence || [], relationships: table.relationships || [],
       columns: columns.slice(0, 40), score: tableScore + columns.reduce((n,c)=>n+c.score,0)
     });
@@ -67,7 +67,9 @@ export async function searchDataDictionary(query, { limit = 30, max_chars = 1400
 
 export async function inspectDataDictionary(tableName) {
   const dictionary = await loadDataDictionary();
-  const table = dictionary.tables.find(item => item.name === tableName);
+  const requested = String(tableName || '');
+  const table = dictionary.tables.find(item => (item.qualified_name || ((item.schema || 'public') + '.' + item.name)) === requested)
+    || (!requested.includes('.') ? dictionary.tables.find(item => item.name === requested && (item.schema || 'public') === 'public') : null);
   if (!table) return { found: false, table: tableName, note: 'No business dictionary entry exists yet. Use live schema inspection; do not infer a definition.' };
   return { found: true, generated_at: dictionary.generated_at || null, ...table };
 }
