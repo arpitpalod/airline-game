@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
-import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge } from './lib/cards.js';
+import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent } from './lib/cards.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
 
 // a card survives being written to and read back from GitHub, even with tricky text
@@ -39,6 +39,12 @@ assert.match(blocker(c({ number: 2 }), [c({ number: 1, stage: 'testing', title: 
 assert.equal(blocker(c({ number: 2 }), [c({ number: 1 })]), '');
 assert.match(blocker(c({ number: 2, bundle: 'b', step: 1, files: ['z'] }), [c({ number: 1, bundle: 'b', step: 0 })]), /Waiting/);
 assert.equal(merge([c({ bundle: 'b', step: 1, database: true }), c({ bundle: 'b' })]).database, true);
+
+// Explicit build requests must produce structured cards; ordinary board discussion must not.
+assert.equal(isExplicitBuildIntent([{ role: 'user', content: 'Here is the build card. Please add it.' }]), true);
+assert.equal(isExplicitBuildIntent([{ role: 'user', content: 'Create a build card for this change.' }]), true);
+assert.equal(isExplicitBuildIntent([{ role: 'user', content: 'How does the Build board work?' }]), false);
+assert.equal(isExplicitBuildIntent([{ role: 'assistant', content: 'Here is the build card.' }]), false);
 console.log('studio rules: all passed');
 
 assert.equal(makeTitle('  A  long\nchat  '), 'A long chat');
