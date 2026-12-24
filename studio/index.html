@@ -77,8 +77,10 @@ async function showHistory() {
   d.showModal(); await refresh();
 }
 async function busy(btn, fn) { btn.disabled = true; try { await fn() } catch (e) { notice(e.message, true) } finally { btn.disabled = false } }
-busy($('send'), async () => { const { list } = await api('/api/models'); list.forEach(m => $('model').add(new Option(m.name, m.id)));
-  const want = store('model') || list.find(m => /glm.*flash|deepseek.*flash/.test(m.id))?.id; if (list.some(m => m.id === want)) $('model').value = want; await restoreHistory(); });
+busy($('send'), async () => { const { list, defaultModel } = await api('/api/models'); list.forEach(m => $('model').add(new Option(m.name, m.id)));
+  const saved = store('model'); const want = list.some(m => m.id === saved) ? saved : defaultModel;
+  if (want && list.some(m => m.id === want)) { $('model').value = want; store('model', want); }
+  await restoreHistory(); });
 $('model').onchange = () => store('model', $('model').value);
 $('clear').onclick = () => { msgs = []; activeConversationId = ''; store('activeConversation', ''); $('log').textContent = ''; $('box').value = ''; $('board').hidden = true; $('log').hidden = false; $('foot').hidden = false; $('tab').textContent = '◈ Build board'; notice('New chat started. Your earlier conversations are safe in History.'); };
 $('historyBtn').onclick = () => busy($('historyBtn'), showHistory);
