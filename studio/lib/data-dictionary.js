@@ -1,5 +1,34 @@
 import { readFile } from 'node:fs/promises';
 
+// Descriptions written by hand in data/dictionary-notes.txt replace the generated ones, so a new run never loses them.
+// "## table | what it holds", then "column[, column]: meaning"; "## *" serves any table that does not say otherwise.
+export function parseNotes(text) {
+  const notes = {};
+  let table;
+  for (const line of String(text).split('\n')) {
+    if (line.startsWith('## ')) { const [name, ...about] = line.slice(3).split(' | '); table = notes[name] = { about: about.join(' | '), columns: {} }; continue; }
+    const at = line.indexOf(': ');
+    if (table && at > 0) for (const column of line.slice(0, at).split(', ')) table.columns[column.trim()] = line.slice(at + 2).trim();
+  }
+  return notes;
+}
+
+export function applyNotes(dictionary, notes) {
+  for (const table of dictionary.tables) {
+    const own = notes[(table.schema || 'public') + '.' + table.name];
+    const note = (text, about) => ({
+      description: text, status: 'draft', confidence: /from names only|likely/i.test(text + ' ' + about) ? 'low' : 'medium',
+      source_evidence: [{ reference: 'studio/data/dictionary-notes.txt', supports: 'Written by Claude from the SQL and project notes; not yet reviewed by the owner.' }]
+    });
+    if (own?.about) Object.assign(table, note(own.about, ''), { purpose: own.about });
+    for (const column of table.columns || []) {
+      const text = own?.columns[column.name] || notes['*']?.columns[column.name];
+      if (text) Object.assign(column, note(text, own?.about || ''), { semantic_role: column.is_primary_key ? 'primary_key' : column.semantic_role });
+    }
+  }
+  return dictionary;
+}
+
 let cached;
 let cachedAt = 0;
 
@@ -9,6 +38,7 @@ export async function loadDataDictionary() {
     const raw = await readFile(new URL('../data/data-dictionary.json', import.meta.url), 'utf8');
     const parsed = JSON.parse(raw);
     cached = parsed && parsed.version === 1 && Array.isArray(parsed.tables) ? parsed : { version: 1, tables: [] };
+    applyNotes(cached, parseNotes(await readFile(new URL('../data/dictionary-notes.txt', import.meta.url), 'utf8')));
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     cached = { version: 1, tables: [], status: 'not_generated' };
