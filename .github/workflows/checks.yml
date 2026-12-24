@@ -43,5 +43,7 @@ jobs:
         run: npm ci && npm run build
       - name: Studio checks
         run: |
+          npm install --prefix studio --no-package-lock --no-audit --no-fund
           node studio/test.mjs
+          node studio/test-mcp.mjs
           find studio/api studio/lib studio/scripts -type f -name '*.js' -print0 | xargs -0 -n1 node --check
