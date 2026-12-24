@@ -421,33 +421,44 @@ export async function getDatabaseCatalogue() {
   }
   return withReadOnly(async client => {
     const [tables, columns, relationships, functions] = await Promise.all([
-      client.query(`SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`),
-      client.query(`SELECT c.table_name, c.column_name, c.ordinal_position, c.data_type, c.udt_name, c.is_nullable, c.column_default, (pk.column_name IS NOT NULL) AS primary_key
-        FROM information_schema.columns c
-        LEFT JOIN (
-          SELECT kcu.table_name, kcu.column_name
-          FROM information_schema.table_constraints tc
-          JOIN information_schema.key_column_usage kcu
-            ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-          WHERE tc.table_schema = 'public' AND tc.constraint_type = 'PRIMARY KEY'
-        ) pk ON pk.table_name = c.table_name AND pk.column_name = c.column_name
-        WHERE c.table_schema = 'public'
-        ORDER BY c.table_name, c.ordinal_position`),
-      client.query(`SELECT tc.table_name, kcu.column_name, ccu.table_name AS referenced_table, ccu.column_name AS referenced_column
-        FROM information_schema.table_constraints tc
-        JOIN information_schema.key_column_usage kcu
-          ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-        JOIN information_schema.constraint_column_usage ccu
-          ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
-        WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public'
-        ORDER BY tc.table_name, kcu.ordinal_position`),
-      client.query(`SELECT p.proname AS name, n.nspname AS schema, pg_get_function_identity_arguments(p.oid) AS arguments, pg_get_function_result(p.oid) AS returns
-        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname IN ('public', 'game') AND p.prokind = 'f'
-        ORDER BY n.nspname, p.proname`)
+      client.query(`SELECT n.nspname AS schema, c.relname AS table,
+          CASE c.relkind WHEN 'r' THEN 'BASE TABLE' WHEN 'p' THEN 'PARTITIONED TABLE'
+            WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE' END AS table_type,
+          obj_description(c.oid,'pg_class') AS description
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname IN ('public','game') AND c.relkind IN ('r','p','v','m','f')
+        ORDER BY n.nspname,c.relname`),
+      client.query(`SELECT n.nspname AS schema, c.relname AS table, a.attname AS column,
+          a.attnum AS ordinal_position, format_type(a.atttypid,a.atttypmod) AS data_type, t.typname AS postgres_type,
+          NOT a.attnotnull AS nullable, pg_get_expr(ad.adbin,ad.adrelid) AS column_default,
+          EXISTS (SELECT 1 FROM pg_constraint pk WHERE pk.conrelid=c.oid AND pk.contype='p' AND a.attnum=ANY(pk.conkey)) AS primary_key,
+          col_description(c.oid,a.attnum) AS description
+        FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_type t ON t.oid=a.atttypid
+        LEFT JOIN pg_attrdef ad ON ad.adrelid=c.oid AND ad.adnum=a.attnum
+        WHERE n.nspname IN ('public','game') AND c.relkind IN ('r','p','v','m','f')
+          AND a.attnum>0 AND NOT a.attisdropped
+        ORDER BY n.nspname,c.relname,a.attnum`),
+      client.query(`SELECT n.nspname AS schema, c.relname AS table, a.attname AS column,
+          rn.nspname AS referenced_schema, rc.relname AS referenced_table, ra.attname AS referenced_column
+        FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace
+        JOIN LATERAL unnest(con.conkey) WITH ORDINALITY src(attnum,ord) ON true
+        JOIN LATERAL unnest(con.confkey) WITH ORDINALITY dst(attnum,ord) ON dst.ord=src.ord
+        JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=src.attnum
+        JOIN pg_class rc ON rc.oid=con.confrelid JOIN pg_namespace rn ON rn.oid=rc.relnamespace
+        JOIN pg_attribute ra ON ra.attrelid=rc.oid AND ra.attnum=dst.attnum
+        WHERE con.contype='f' AND n.nspname IN ('public','game')
+        ORDER BY n.nspname,c.relname,src.ord`),
+      client.query(`SELECT p.proname AS name, n.nspname AS schema,
+          pg_get_function_identity_arguments(p.oid) AS arguments, pg_get_function_result(p.oid) AS returns
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname IN ('public','game') AND p.prokind='f'
+        ORDER BY n.nspname,p.proname`)
     ]);
     const payload = {
-      scope: 'Complete live metadata catalogue; public tables/columns/foreign keys and public/game function signatures. No table rows.',
+      scope: 'Complete project schema metadata for public and game: relations, columns, primary keys, foreign keys and function signatures. No table rows.',
+      schemas: ['public','game'],
       access_mode: 'direct read-only studio_reader role (BYPASSRLS)',
       tables: tables.rows,
       columns: columns.rows,
