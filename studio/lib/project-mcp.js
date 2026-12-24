@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { gh, REPO } from './core.js';
+import { gh } from './core.js';
 import { projectMap, searchProject } from './knowledge.js';
 import { inspectDatabase, queryDatabase } from './database.js';
 
@@ -22,7 +22,8 @@ const safePath = value => {
 
 async function readRepoFile(path) {
   const filePath = safePath(path);
-  const result = await gh('/contents/' + filePath.split('/').map(encodeURIComponent).join('/'));
+  const ref = process.env.VERCEL_GIT_COMMIT_REF || 'main';
+  const result = await gh('/contents/' + filePath.split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent(ref));
   const raw = result.content || (await gh('/git/blobs/' + result.sha)).content;
   return Buffer.from(raw, 'base64').toString('utf8');
 }
