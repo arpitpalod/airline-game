@@ -35,7 +35,7 @@ jobs:
         env:
           STUDIO_DATABASE_URL: ${{ secrets.STUDIO_DATABASE_URL }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          DICTIONARY_MODEL: anthropic/claude-sonnet-5.6
+          DICTIONARY_MODEL: openai/gpt-oss-120b
         run: |
           set -euo pipefail
           npm install --prefix studio --no-package-lock --no-audit --no-fund
