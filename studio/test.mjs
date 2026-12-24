@@ -53,6 +53,7 @@ assert.throws(() => normaliseMessages([{ role: 'system', content: 'no' }]), /inv
 assert.throws(() => normaliseMessages([{ role: 'user', content: 'x'.repeat(50001) }]), /invalid/i);
 
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
-const inlineScript = html.match(/<script>([\\s\\S]*?)<\\/script>/)?.[1];
-assert.ok(inlineScript, 'Studio page has an inline script');
-new Script(inlineScript, { filename: 'studio/index.html' });
+const scriptStart = html.indexOf('<script>');
+const scriptEnd = html.indexOf('</script>', scriptStart);
+assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, 'Studio page has an inline script');
+new Script(html.slice(scriptStart + 8, scriptEnd), { filename: 'studio/index.html' });
