@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Script } from 'node:vm';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge } from './lib/cards.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
@@ -49,3 +51,8 @@ assert.equal(savedMessages.length, 1);
 assert.equal(validConversationId(savedMessages[0].id), true);
 assert.throws(() => normaliseMessages([{ role: 'system', content: 'no' }]), /invalid/i);
 assert.throws(() => normaliseMessages([{ role: 'user', content: 'x'.repeat(50001) }]), /invalid/i);
+
+const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+const inlineScript = html.match(/<script>([\\s\\S]*?)<\\/script>/)?.[1];
+assert.ok(inlineScript, 'Studio page has an inline script');
+new Script(inlineScript, { filename: 'studio/index.html' });
