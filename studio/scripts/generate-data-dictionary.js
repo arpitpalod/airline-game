@@ -82,6 +82,7 @@ ${evidence}`;
     if (hasTableComment && !parsed.source_evidence.some(item => item.reference === 'PostgreSQL COMMENT')) parsed.source_evidence.push({ reference: 'PostgreSQL COMMENT', supports: table.comment });
     parsed.relation_type = table.table_type;
     parsed.database_comment = table.comment || null;
+    parsed.database_constraints = table.constraints || [];
     if (!parsed.source_evidence.length && !hasTableComment) {
       parsed.confidence = 'unknown';
       parsed.domain = 'unknown';
@@ -161,6 +162,11 @@ try {
         WHERE n.nspname=$1 AND c.relname=$2 AND a.attnum>0 AND NOT a.attisdropped
         ORDER BY a.attnum
       `, [table.schema_name, table.name]);
+      const constraints = await client.query(`
+        SELECT conname AS name, contype AS type, pg_get_constraintdef(oid, true) AS definition
+        FROM pg_constraint WHERE conrelid=(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname=$2)
+        ORDER BY conname
+      `, [table.schema_name, table.name]);
       const fks = await client.query(`
         SELECT a.attname AS column_name, rn.nspname AS referenced_schema,
                rc.relname AS referenced_table, ra.attname AS referenced_column
@@ -177,6 +183,7 @@ try {
         ORDER BY src.ord
       `, [table.schema_name, table.name]);
       table.columns = cols.rows;
+      table.constraints = constraints.rows;
       table.foreign_keys = fks.rows;
     }
   } finally { client.release(); }
