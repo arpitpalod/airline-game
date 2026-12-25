@@ -138,8 +138,8 @@ async function streamChat(payload, wait) {
     buffer += decoder.decode(part.value, { stream: true });
     const events = buffer.split('\n\n'); buffer = events.pop() || '';
     for (const block of events) {
-      const type = block.match(/^event:\\s*(.+)$/m)?.[1];
-      const raw = block.match(/^data:\\s*(.+)$/m)?.[1]; if (!raw) continue;
+      const type = block.match(/^event:\s*(.+)$/m)?.[1];
+      const raw = block.match(/^data:\s*(.+)$/m)?.[1]; if (!raw) continue;
       const data = JSON.parse(raw);
       if (type === 'activity') activityLine(wait, data.label, data.detail);
       if (type === 'complete') result = data;
