@@ -141,17 +141,29 @@ async function recoverExplicitCardProposal(model, chat, finalMessage) {
   return { cards: proposed, cost: data.usage?.cost || 0 };
 }
 
+function sendEvent(res, event, data) {
+  if (res.writableEnded || res.destroyed) return;
+  res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n');
+}
+
 export default async function handler(req, res) {
   if (!guard(req, res)) return;
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+  const progress = (label, detail = '') => sendEvent(res, 'activity', { label, detail, at: Date.now() });
   let mcpClients = [];
   try {
     const { model, messages } = req.body || {};
     if (!model || !Array.isArray(messages)) throw new Error('A model and conversation messages are required.');
     if (!process.env.STUDIO_KEY) throw new Error('Studio MCP authentication is not configured.');
 
+    progress('Connecting to project tools', 'Opening the shared Airline Project MCP connection.');
     const registry = await connectMcpRegistry();
     mcpClients = registry.clients;
     const availableTools = [...registry.tools, proposeCardsTool];
+    progress('Project tools ready', registry.tools.length + ' tools discovered.');
 
     const chat = [{ role: 'system', content: SYSTEM }, ...messages.slice(-12)];
     if (registry.unavailable.length) {
@@ -159,6 +171,7 @@ export default async function handler(req, res) {
     }
     let cost = 0, cards = [];
     for (let turn = 0; turn < 8; turn++) {
+      progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
       const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + process.env.OPENROUTER_API_KEY, 'Content-Type': 'application/json' },
@@ -177,20 +190,21 @@ export default async function handler(req, res) {
           const recovered = await recoverExplicitCardProposal(model, chat, message);
           cards = recovered.cards;
           cost += recovered.cost;
-          return res.json({ reply: message.content?.trim() || 'I have converted your request into a structured build card. Review it below before adding it to the backlog.', cost, cards });
+          sendEvent(res, 'complete', { reply: message.content?.trim() || 'I have converted your request into a structured build card. Review it below before adding it to the backlog.', cost, cards });
+          return res.end();
         }
-        if (message.content?.trim()) return res.json({ reply: message.content, cost, cards });
-        if (cards.length) return res.json({ reply: 'Here are the cards.', cost, cards });
+        if (message.content?.trim()) { sendEvent(res, 'complete', { reply: message.content, cost, cards }); return res.end(); }
+        if (cards.length) { sendEvent(res, 'complete', { reply: 'Here are the cards.', cost, cards }); return res.end(); }
         // Do not repeatedly call a model that has returned an empty final
         // response. That burns credits without adding useful context.
-        return res.json({
-          reply: `The model ${model} returned an empty response (finish reason: ${d.choices[0].finish_reason || 'unknown'}). No further retries were sent. Please choose another available model.`,
-          cost
-        });
+        sendEvent(res, 'complete', { reply: `The model ${model} returned an empty response (finish reason: ${d.choices[0].finish_reason || 'unknown'}). No further retries were sent. Please choose another available model.`, cost });
+        return res.end();
       }
 
       chat.push(message);
       for (const call of message.tool_calls) {
+        const displayName = call.function.name.replace(/^airline_project__/, '').replace(/_/g, ' ');
+        progress('Using project tool', displayName);
         let output;
         try {
           const args = JSON.parse(call.function.arguments || '{}');
@@ -210,9 +224,11 @@ export default async function handler(req, res) {
         chat.push({ role: 'tool', tool_call_id: call.id, content: String(output) });
       }
     }
-    return res.json({ reply: cards.length ? 'Here are the cards.' : 'I read too much without finishing. Ask a narrower question.', cost, cards });
+    sendEvent(res, 'complete', { reply: cards.length ? 'Here are the cards.' : 'I read too much without finishing. Ask a narrower question.', cost, cards });
+    return res.end();
   } catch (error) {
-    return res.status(500).json({ error: error.message });
+    sendEvent(res, 'failure', { error: error.message || 'The chat request failed.' });
+    return res.end();
   } finally {
     for (const client of mcpClients) try { await client.close(); } catch {}
   }

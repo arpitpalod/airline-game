@@ -10,7 +10,7 @@ button{cursor:pointer;border:1px solid var(--line);background:#152238;border-rad
 #tab{background:#263d70;border-color:#506fc0;color:#fff}#clear{background:transparent;color:#a9b8cc}#history{width:min(94vw,620px);max-height:86dvh;padding:20px;border:1px solid #42536d;border-radius:22px;background:#101a2a;color:var(--text);box-shadow:0 30px 100px #000b}#history::backdrop{background:#030711b8;backdrop-filter:blur(5px)}#history input{width:100%;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:11px;background:#111b2b;color:var(--text)}#history .historylist{display:flex;flex-direction:column;gap:8px;max-height:55dvh;overflow:auto}#history .historyitem{display:block;width:100%;text-align:left;padding:13px 14px;white-space:pre-line;line-height:1.45}
 #notice{padding:10px 14px;margin:12px auto 0;width:min(100% - 28px,1080px);border:1px solid #4565a555;border-radius:12px;background:#182944;color:#b9cbef;font-size:12px;white-space:pre-wrap;line-height:1.5}#notice.error{background:#3a1d2a;border-color:#b94c6488;color:#ffb8be}#notice.info{background:#152942}
 main,#board{flex:1;min-height:0;overflow:auto;padding:clamp(16px,3vw,30px);width:100%;max-width:1120px;margin:0 auto;scrollbar-width:thin;scrollbar-color:#34445c transparent}
-#log{display:flex;flex-direction:column;gap:13px}.m{white-space:pre-wrap;overflow-wrap:anywhere;max-width:min(82%,780px);align-self:flex-start;margin:0;padding:15px 17px;border:1px solid #ffffff12;border-radius:5px 17px 17px 17px;background:linear-gradient(145deg,#162337,#111b2b);color:#dce7f8;line-height:1.65;box-shadow:0 8px 26px #0002}.m.u{align-self:flex-end;margin-left:18%;background:linear-gradient(135deg,#304c91,#273d72);border-color:#7996ff55;border-radius:17px 5px 17px 17px;color:white}.m button{display:block;margin-top:12px;background:#6b87f2;border-color:#91a5ff;color:white}
+#log{display:flex;flex-direction:column;gap:13px}.m.activity{border-color:#526fa9;background:linear-gradient(145deg,#172b45,#111d30);color:#bcd0f4;font-size:12px}.m.activity .activityline{padding:3px 0}.m.activity .activityline:before{content:'› ';color:#82a0ff;font-weight:700}.m{white-space:pre-wrap;overflow-wrap:anywhere;max-width:min(82%,780px);align-self:flex-start;margin:0;padding:15px 17px;border:1px solid #ffffff12;border-radius:5px 17px 17px 17px;background:linear-gradient(145deg,#162337,#111b2b);color:#dce7f8;line-height:1.65;box-shadow:0 8px 26px #0002}.m.u{align-self:flex-end;margin-left:18%;background:linear-gradient(135deg,#304c91,#273d72);border-color:#7996ff55;border-radius:17px 5px 17px 17px;color:white}.m button{display:block;margin-top:12px;background:#6b87f2;border-color:#91a5ff;color:white}
 footer{width:min(100% - 28px,920px);margin:0 auto;padding:10px 0 max(15px,env(safe-area-inset-bottom));display:flex;gap:10px;align-items:flex-end}textarea{flex:1;resize:none;min-height:54px;max-height:150px;padding:15px 17px;border:1px solid #34445e;border-radius:16px;background:#111b2b;outline:none;line-height:1.5;box-shadow:var(--shadow)}textarea:focus,select:focus{border-color:#7895ff;box-shadow:0 0 0 3px #7895ff20}#send{height:54px;padding:0 22px;background:linear-gradient(135deg,#7894ff,#566bdc);border:0;color:#fff;box-shadow:0 8px 24px #526bdc44}
 #board{padding-top:22px}.boardtop{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:0 0 22px}.eyebrow{color:#8ea6ff;font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase}.boardtitle{font:700 clamp(24px,4vw,34px) 'Space Grotesk',sans-serif;letter-spacing:-1.2px;margin:5px 0}.boardhint{color:var(--muted);font-size:12px}.row{display:flex;flex-wrap:wrap;gap:13px;align-items:stretch;margin:0 0 17px}.box{padding:17px;border:1px solid #ffffff16;border-radius:20px;background:linear-gradient(145deg,#121e30d9,#0e1725d9);box-shadow:0 12px 35px #0002}.box h3{width:100%;margin:0 0 4px;color:#9db0ca;font-size:11px;font-weight:700;letter-spacing:1.3px;text-transform:uppercase}
 .bub{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;text-align:center;overflow:hidden;padding:14px;background:linear-gradient(150deg,#1a2a42,#121d2e);border:1px solid #52647e;border-radius:17px;color:#eaf1ff;box-shadow:0 8px 24px #0003;white-space:pre-line;line-height:1.35;font-size:12px;font-weight:600}.bub:before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:#8295b4}.bub:hover{background:linear-gradient(150deg,#23395a,#17263b);border-color:#8099ff;transform:translateY(-3px)}.s1{width:150px;min-height:116px}.s2{width:180px;min-height:132px}.s3{width:210px;min-height:148px}.building,.testing{border-color:#b98436}.building:before,.testing:before{background:var(--amber)}.ready{border-color:#318c72}.ready:before{background:var(--green)}.failed{border-color:#a94c5b}.failed:before{background:var(--red)}.wait{opacity:.65}.row>button:not(.bub){align-self:center;background:#243a62;border-color:#4966a2}
@@ -94,7 +94,7 @@ $('send').onclick = () => busy($('send'), async () => {
     const userMessage = { id: crypto.randomUUID(), role: 'user', content: text, model: $('model').value };
     await api('/api/conversations/' + activeConversationId + '/messages', { messages: [userMessage] });
     msgs.push({ role: 'user', content: text }); add(text, 'u'); wait = add('Thinking…');
-    const d = await api('/api/chat', { model: $('model').value, messages: msgs });
+    const d = await streamChat({ model: $('model').value, messages: msgs }, wait);
     msgs.push({ role: 'assistant', content: d.reply }); spent += d.cost; store('spent', spent);
     wait.textContent = d.reply + '\n\n(chat cost so far on this phone: $' + spent.toFixed(3) + ')';
     try {
@@ -106,10 +106,51 @@ $('send').onclick = () => busy($('send'), async () => {
     }
     offer(d.cards);
   } catch (e) {
-    if (wait) wait.textContent = e.message;
-    else { $('box').value = text; notice(e.message, true); }
+    if (wait) {
+      wait.classList.remove('activity');
+      wait.textContent = (navigator.onLine ? 'Connection interrupted or server unavailable. ' : 'You are offline. ') + e.message + '\nYour question is saved. Retrying may repeat model work if the server already processed it.';
+      const retry = button('Retry request', async () => {
+        if (!navigator.onLine) { notice('Still offline. Reconnect, then retry.', true); return; }
+        const again = await streamChat({ model: $('model').value, messages: msgs }, wait);
+        msgs.push({ role: 'assistant', content: again.reply });
+        spent += again.cost || 0; store('spent', spent);
+        wait.textContent = again.reply;
+        await api('/api/conversations/' + activeConversationId + '/messages', { messages: [{ id: crypto.randomUUID(), role: 'assistant', content: again.reply, model: $('model').value, cost: again.cost || 0 }] });
+        offer(again.cards);
+      });
+      wait.append(retry);
+    } else { $('box').value = text; notice(e.message, true); }
   }
 });
+function activityLine(container, label, detail) {
+  const line = el('div', label + (detail ? ' · ' + detail : ''), 'activityline');
+  container.append(line);
+}
+async function streamChat(payload, wait) {
+  const response = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' }, body: JSON.stringify(payload) });
+  if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error || ('Studio returned HTTP ' + response.status + '.')); }
+  if (!response.body) throw new Error('This browser cannot read the live activity stream.');
+  wait.classList.add('activity'); wait.textContent = 'AI activity';
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let buffer = '', result = null;
+  while (true) {
+    const part = await reader.read(); if (part.done) break;
+    buffer += decoder.decode(part.value, { stream: true });
+    const events = buffer.split('\n\n'); buffer = events.pop() || '';
+    for (const block of events) {
+      const type = block.match(/^event:\s*(.+)$/m)?.[1];
+      const raw = block.match(/^data:\s*(.+)$/m)?.[1]; if (!raw) continue;
+      const data = JSON.parse(raw);
+      if (type === 'activity') activityLine(wait, data.label, data.detail);
+      if (type === 'complete') result = data;
+      if (type === 'failure') throw new Error(data.error || 'The chat request failed.');
+    }
+  }
+  if (!result) throw new Error('The connection ended before Studio returned a final answer.');
+  wait.classList.remove('activity'); return result;
+}
+window.addEventListener('offline', () => notice('You are offline. Your current chat remains on screen; reconnect before retrying.', true));
+window.addEventListener('online', () => notice('Connection restored. Retry the last request if it did not finish.', false));
 function el(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e }
 function button(text, fn) { const b = el('button', text); b.onclick = () => busy(b, fn); return b }
 function offer(cards) {
