@@ -179,15 +179,17 @@ landing_inr, nav_inr_km: Landing charge and air-traffic charge per kilometre, in
 starter_rank: Order in which it is offered as a free starting aircraft.
 pilot_family: Which group of pilots can fly it.
 
-## public.airline_daily | Each airline's results for every game day.
+## public.airline_daily | Each airline's results for every game day. Money and travellers cover both directions.
 pax: Passengers carried.
 ask, rpk: Seats times kilometres offered, and passengers times kilometres carried.
-rev_ticket, rev_anc: Money from tickets and from extras.
+rev_ticket, rev_anc: Ticket money for flights flown that day, and money from extras. Where tickets sell in advance, the ticket cash arrived earlier, at the sale.
 c_fuel, c_crew, c_maint, c_airport: Cost of fuel, crew, maintenance and airports.
 c_rent, c_slots, c_dist, c_marketing: Cost of aircraft rent, airport time slots, selling tickets and advertising.
-c_overhead, c_interest, c_other: Head office, interest and other costs.
+c_overhead, c_interest: Head office and interest.
+c_other: The day's one-off costs less one-off gains. Already includes c_comp and c_delay, so never add those again.
 c_depr: Loss of value of owned aircraft (no cash leaves).
-c_insurance, c_tax, c_comp, c_delay: Insurance, tax, passenger compensation and delay costs.
+c_insurance, c_tax: Insurance and tax.
+c_comp, c_delay: Compensation for cancelled flights, and delay costs. Both are parts of c_other.
 i_cash: Interest earned on cash.
 cash_end: Cash at the end of the day.
 brand: Brand score.
@@ -195,10 +197,10 @@ otp: Share of flights on time.
 flights, cancelled: Flights planned or flown, and flights cancelled.
 loan_repaid: Loan principal repaid (not a cost).
 refunds_inr: Money returned to passengers.
-fuel_kg, hedge_inr: Fuel used, and money saved or lost by fuel locked in ahead.
+fuel_kg, hedge_inr: Fuel used, and money saved by fuel locked in ahead (negative: it cost money).
 groundings: Aircraft grounded.
 usd_cost_usd, usd_cost_inr: Dollar costs, in dollars and in rupees.
-usd_hedge_inr, fx_effect_inr: Gain or loss from dollars bought ahead, and from the exchange rate moving.
+usd_hedge_inr, fx_effect_inr: Money saved by dollars bought ahead, and extra cost from the exchange rate having moved.
 late_flights, long_delays, missed_cx: Late flights, delays over three hours, and missed connections.
 
 ## public.airline_extras | Which add-ons (bags, meals and so on) an airline sells or includes.
@@ -233,9 +235,9 @@ overbook: How many extra seats are sold beyond the cabin.
 saver_days: Days before flying when the cheap fare closes (0: never).
 pricing: Fixed price list, or autopilot moves fares.
 
-## public.airline_weeks | Weekly money from ticket sales for each airline.
+## public.airline_weeks | Weekly money from ticket sales for each airline. Money covers both directions.
 sales_inr, refunds_inr, comp_inr: Tickets sold, refunds and denied-boarding compensation.
-advance_inr: Money held for flights not yet flown.
+advance_inr: Tickets sold for flights not yet flown.
 cut_flights, cancel_comp_inr: Flights cancelled at short notice and the compensation paid.
 
 ## public.airlines | Every airline in a world, run by a player or the computer.
@@ -312,14 +314,14 @@ network: Whether connections are sold.
 conn_pct: Old setting for the connection's price; no longer used by the current fare engine.
 conn_share: Share of seats connecting travellers may take.
 
-## public.connection_week_history | Week-by-week record of connecting journeys sold. Older rows move to files after 13 weeks.
+## public.connection_week_history | Week-by-week record of connecting journeys sold. Older rows move to files after 13 weeks. Seats, bookings and money here are one direction only; double them for the round trip.
 ask_b, ask_l, ask_u: Business, holiday and budget travellers who wanted it.
 bk_b, bk_l, bk_u: Those who got seats on both flights.
 rev1, rev2: Money to the first and second route.
 fare: Connection fare that week.
 pair_fare: Going fare for flying between the two cities, which the connection is priced under.
 
-## public.connection_weeks | Total connecting bookings per flight week.
+## public.connection_weeks | Total connecting bookings per flight week. Seats, bookings and money here are one direction only; double them for the round trip.
 r1, r2: The two routes joined.
 bk_b, bk_l, bk_u: Business, holiday and budget travellers booked.
 rev1, rev2: Money to each route.
@@ -664,12 +666,13 @@ bp_mult, markup_mult, lo2, hi2: Tuning numbers for the current fare engine: seat
 ## public.rotations | Which aircraft flies which route, how often.
 weekly_trips: Return trips a week.
 
-## public.route_daily | Recent daily results for each route.
+## public.route_daily | Recent daily results for each route. Covers both directions.
 flights: Flights.
 seats_econ, seats_biz, pax_econ, pax_biz: Seats and passengers by cabin.
 spill: Travellers turned away.
-revenue_inr, var_cost_inr, aircraft_cost_inr: Revenue, flying cost and aircraft cost.
-delay_inr, late_flights, long_delays, missed_cx: Delay cost, late flights, long delays and missed connections.
+revenue_inr, var_cost_inr, aircraft_cost_inr: Revenue including extras, cost of flying and selling, and aircraft cost.
+delay_inr: Delay cost, already inside var_cost_inr.
+late_flights, long_delays, missed_cx: Late flights, long delays and missed connections.
 
 ## public.route_plans | How each route is sold and connected.
 strategy, prev_strategy: Selling way now, and the one to return to after a fight.
@@ -690,7 +693,7 @@ biz_share, lei_share, bud_share: Traveller mix.
 next_qtr: Demand next quarter against now.
 gem_note: Hint about hidden demand.
 
-## public.route_week_fares | Which fare sold how many seats, for each flight week and week of selling. Added so every fare sold can be traced; older lines move to files after 13 weeks.
+## public.route_week_fares | Which fare sold how many seats, for each flight week and week of selling. Added so every fare sold can be traced; older lines move to files after 13 weeks. Seats, bookings and money here are one direction only; double them for the round trip.
 step, steps: First selling step these fares were on sale, and how many steps used them.
 fare_s, fare_f, fare_b: Cheap, flexible and business fares.
 n_s, n_f, n_b: Seats sold at each.
@@ -698,7 +701,7 @@ n_cx: Connecting travellers seated.
 money, money_cx: Money from direct and from connecting travellers.
 fxm: Exchange-rate effect on the money.
 
-## public.route_week_history | Full weekly record of each flight week's selling. Kept for about a game year after the flight week, then moved to files so the database stays small.
+## public.route_week_history | Full weekly record of each flight week's selling. Kept for about a game year after the flight week, then moved to files so the database stays small. Seats, bookings and money here are one direction only; double them for the round trip.
 price_s, price_f, price_b: Cheap, flexible and business fares at week's end.
 rival_low: Cheapest rival economy fare.
 fare_min, fare_max, demand_pct: Hand-set fare limits and forecast change.
@@ -706,7 +709,8 @@ seats_e, seats_b, over_e: Economy and business seats, and overbooked seats allow
 b_bs, b_bf, b_ls, b_lf, b_us, b_uf: Booked this week by business, holiday and budget travellers on cheap (s) or flexible (f) fares.
 b_bb, b_cb, b_cl, b_cu: Business-cabin bookings, and connecting bookings by traveller type.
 t_be, t_l, t_u, t_b, t_f, t_cx: Booked so far: business in economy, holiday, budget, business cabin, flexible and connecting.
-rev_e, rev_f, rev_b, rev_cx: Money this week: economy, flexible part, business and connections.
+rev_e, rev_b: Money this week from economy and business.
+rev_f, rev_cx: Flexible and connecting money, both parts of rev_e.
 bid_e, bid_b: Value of one more seat, economy and business.
 fc_b, fc_l, fc_u: Travellers still expected, by type.
 exp_e: Economy bookings expected by departure.
@@ -719,7 +723,7 @@ policy, overbook, saver_days: Selling way, overbooking and cheap-fare closing.
 fare_min, fare_max, demand_pct: Fare limits and forecast change.
 set_day: Day it was set.
 
-## public.route_week_scores | How well each flight week was sold against the best possible. Kept for good, so a player can see how well each week was sold.
+## public.route_week_scores | How well each flight week was sold against the best possible. Kept for good, so a player can see how well each week was sold. Seats, bookings and money here are one direction only; double them for the round trip.
 from_week, whole: First week counted, and whether the whole sale is covered.
 ask: Seat-kilometres.
 earned, could, best_path, could_free: Money earned, best possible, money on the ideal path, and best with unlimited seats.
@@ -731,13 +735,16 @@ seat_e, seat_b: Value of a seat on the ideal path.
 c_fc, c_ps, c_rv, c_ot: Loss from bad forecast, misjudged price sensitivity, late view of rivals, and other.
 flown: Flight weeks autopilot had already flown on the route when this week was scored.
 
-## public.route_weeks | Seats on sale and bookings for each route and flight week. These totals stay in the database; they are never moved to files.
+## public.route_weeks | Seats on sale and bookings for each route and flight week. These totals stay in the database; they are never moved to files. Seats, bookings and money here are one direction only; double them for the round trip.
 trips: Flights each way.
 seats_e, seats_b, seats_max_e, seats_max_b: Seats now, and the most ever on sale.
 adj_e, adj_b: Fare adjustment from pace of sales (older engine).
-price_e, price_b, price_f: Economy, business and flexible fares now.
-bk_be, bk_l, bk_u, bk_b, bk_f: Booked: business travellers in economy, holiday, budget, business cabin and flexible.
-rev_e, rev_b, rev_f, rev_cx: Money from economy, business, flexible and connections.
+price_e, price_f, price_b: Cheap (Saver), flexible and business fares now.
+bk_be, bk_l, bk_u: Economy bookings by business, holiday and budget travellers, connecting ones included.
+bk_b: Business-cabin bookings.
+bk_f: Flexible-fare bookings, already counted inside bk_be, bk_l and bk_u.
+rev_e, rev_b: Money from the economy and business cabins.
+rev_f, rev_cx: Flexible-fare and connecting money. Both are parts of rev_e, so never add them again.
 sold_wk: Seats sold in the latest week.
 listed: Week it went on sale.
 spill, spoil: Travellers turned away, and seats flown empty.
@@ -745,7 +752,8 @@ noshow, denied, comp: Passengers who did not turn up, could not board, and were 
 flown_e, flown_b, rev_flown_e, rev_flown_b: Passengers and money once flown.
 strategy: Selling way used.
 cut_in_e, cut_in_b, cut_in_trips: Seats and flights cancelled at short notice.
-bk_cx, bk_cxb: Connecting passengers, economy and business.
+bk_cx: Connecting passengers in economy, already counted in the bookings above.
+bk_cxb: Connecting passengers in the business cabin (older fare engine only).
 disp: The route's own travellers turned away because connecting travellers took seats.
 cx_wh: Waiting time for the next flight if a connection is missed.
 saver_open: Cheap fare on sale.
@@ -778,7 +786,7 @@ load, fare_index, rev_index: Seat fill, fare per passenger and revenue per seat 
 ## public.transactions | One-off money in and out of an airline.
 kind: Type of payment.
 amount_inr: Amount, rupees.
-pnl_inr: Part counted in profit.
+pnl_inr: Effect on profit (negative is a cost); differs from the cash amount for things like deposits or loans.
 
 ## public.usd_hedges | Dollars bought ahead at a locked rate.
 share: Share of that week's dollar costs.
