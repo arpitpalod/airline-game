@@ -70,6 +70,12 @@ assert.equal(opencode.mcp.servers.airline_project.type, 'remote');
 assert.equal(opencode.mcp.servers.airline_project.url, 'http://127.0.0.1:8765/mcp');
 assert.equal(opencode.mcp.servers.airline_project.protocol, '2026-07-28');
 
+const buildHistoryApi = readFileSync(new URL('./api/build-history.js', import.meta.url), 'utf8');
+assert.ok(buildHistoryApi.includes("action === 'analyze'"));
+assert.ok(buildHistoryApi.includes("action === 'rollback'"));
+assert.ok(buildHistoryApi.includes('CREATE_REVERT_PR'));
+assert.ok(buildHistoryApi.includes('migration'));
+assert.ok(buildHistoryApi.includes('/compare/'));
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 const scriptStart = html.indexOf('<script>');
 const scriptEnd = html.indexOf('</script>', scriptStart);
