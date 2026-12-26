@@ -162,7 +162,8 @@ busy($('send'), async () => { const { list, defaultModel } = await api('/api/mod
   await restoreHistory(); });
 $('model').onchange = () => store('model', $('model').value);
 $('clear').onclick = () => { msgs = []; activeConversationId = ''; store('activeConversation', ''); $('log').textContent = ''; $('box').value = ''; $('board').hidden = true; $('log').hidden = false; $('foot').hidden = false; $('tab').textContent = '◈ Build board'; notice('New chat started. Your earlier conversations are safe in History.'); };
-$('historyBtn').onclick = () => busy($('historyBtn'), showHistory);\n$('buildHistoryBtn').onclick = () => busy($('buildHistoryBtn'), showBuildHistory);
+$('historyBtn').onclick = () => busy($('historyBtn'), showHistory);
+$('buildHistoryBtn').onclick = () => busy($('buildHistoryBtn'), showBuildHistory);
 $('send').onclick = () => busy($('send'), async () => {
   const text = $('box').value.trim(); if (!text) return; $('box').value = ''; let wait;
   try {
