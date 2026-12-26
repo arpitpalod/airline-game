@@ -10,7 +10,7 @@ header{grid-column:1/3;grid-row:1;display:flex;align-items:center;gap:12px;paddi
 .controls{display:flex;align-items:center;gap:8px;margin-left:auto}select{background:#292929;border:1px solid #454545;border-radius:9px;padding:8px 30px 8px 11px;max-width:220px;min-width:0;outline:none;color:#ddd}select:focus,textarea:focus{border-color:#777;outline:none}
 #tab{background:#303030;border:1px solid #484848;color:#eee}#tab:hover{background:#3a3a3a}#clear{background:#262626;border:1px solid #3d3d3d;color:#e5e5e5}
 .sidebar{grid-column:1;grid-row:2;min-height:0;background:#171717;border-right:1px solid #ffffff0d;padding:14px 12px;display:flex;flex-direction:column;gap:8px}
-.sidebar button{width:100%;text-align:left;display:flex;align-items:center;gap:10px;padding:11px 12px;color:#d4d4d4}.sidebar button:hover{background:#292929}.side-label{margin:19px 10px 5px;color:#858585;font-size:11px;font-weight:600;letter-spacing:.5px}.side-foot{margin-top:auto;padding:12px 10px;color:#777;font-size:11px;line-height:1.5}
+.sidebar button{width:100%;text-align:left;display:flex;align-items:center;gap:10px;padding:11px 12px;color:#d4d4d4}.sidebar button:hover{background:#292929}.historybuild{display:flex;flex-direction:column;gap:9px}.historybuild .historyitem{width:100%;text-align:left;padding:13px;border:1px solid #3d3d3d;border-radius:11px;background:#292929;white-space:pre-line;line-height:1.45}.historybuild .muted{color:var(--muted);font-size:12px}.historybuild .assessment{margin:12px 0;padding:13px;border:1px solid #444;border-radius:11px;background:#292929;white-space:pre-wrap;line-height:1.6}.historybuild .danger{color:#f0b3b7}.side-label{margin:19px 10px 5px;color:#858585;font-size:11px;font-weight:600;letter-spacing:.5px}.side-foot{margin-top:auto;padding:12px 10px;color:#777;font-size:11px;line-height:1.5}
 .workspace{grid-column:2;grid-row:2;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;background:#212121}
 #notice{width:min(100% - 36px,850px);margin:10px auto 0;padding:9px 12px;border:1px solid #454545;border-radius:10px;background:#292929;color:#c8c8c8;font-size:12px;white-space:pre-wrap;line-height:1.45}#notice.error{background:#3b2427;border-color:#78444a;color:#ffbfc3}#notice.info{background:#292929}
 main,#board{flex:1;min-height:0;overflow:auto;width:100%;max-width:900px;margin:0 auto;padding:30px 34px 40px;scrollbar-width:thin;scrollbar-color:#555 transparent}
@@ -34,9 +34,9 @@ dialog{width:min(92vw,520px);max-height:85dvh;overflow:auto;padding:22px;border:
 </style>
 <div class="app">
 <header><div class="brand"><div class="brandmark">✈</div><div><div class="brandname">Airline Studio</div></div></div><div class="controls"><select id="model" aria-label="AI model"></select><button id="tab">Build board</button></div></header>
-<aside class="sidebar"><button id="clear">＋ &nbsp; New chat</button><button id="historyBtn">◷ &nbsp; History</button><div class="side-label">YOUR WORKSPACE</div><div class="side-foot">Private airline development workspace<br>Ideas → reviewed changes → releases</div></aside>
+<aside class="sidebar"><button id="clear">＋ &nbsp; New chat</button><button id="historyBtn">◷ &nbsp; Chat history</button><button id="buildHistoryBtn">▤ &nbsp; Build history</button><div class="side-label">YOUR WORKSPACE</div><div class="side-foot">Private airline development workspace<br>Ideas → reviewed changes → releases</div></aside>
 <section class="workspace"><div id="notice" role="status" aria-live="polite" hidden></div><main id="log"></main><section id="board" hidden></section><footer id="foot"><div class="composer"><textarea id="box" rows="1" placeholder="Message Airline Studio…"></textarea><button id="send" aria-label="Send message">↑</button></div></footer></section>
-<dialog id="sheet"></dialog><dialog id="history"></dialog>
+<dialog id="sheet"></dialog><dialog id="history"></dialog><dialog id="buildHistory"></dialog>
 </div>
 <script>
 const $ = id => document.getElementById(id), store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v) } catch { return null } };
@@ -65,6 +65,70 @@ async function restoreHistory() {
     activeConversationId = id; store('activeConversation', id); store('legacyChatImported', '1'); store('legacyImportConversationId', ''); store('chat', '[]');
   }
   if (activeConversationId) await openConversation(activeConversationId);
+}
+async function showBuildHistory() {
+  const d = $('buildHistory'); d.replaceChildren();
+  const head = el('div', 'Build history', 'boardtitle');
+  const hint = el('div', 'Merged Studio builds · select a build to inspect its changes and rollback options.', 'boardhint');
+  const list = el('div', '', 'historybuild');
+  const close = button('Close', async () => d.close());
+  d.append(head, hint, list, close); d.showModal(); list.textContent = 'Loading merged builds…';
+  try {
+    const data = await api('/api/build-history'); list.textContent = '';
+    if (!data.builds.length) { list.append(el('div', 'No merged Studio builds found yet.', 'muted')); return; }
+    for (const b of data.builds) {
+      const item = document.createElement('button'); item.className = 'historyitem';
+      item.textContent = b.title + '\\nIssue #' + b.issue_number + ' · PR #' + b.pr_number + '\\nMerged ' + new Date(b.merged_at).toLocaleString();
+      item.onclick = () => busy(item, () => showBuildAssessment(b, d));
+      list.append(item);
+    }
+  } catch (e) { list.textContent = 'Could not load build history: ' + e.message; }
+}
+async function showBuildAssessment(build, parent) {
+  const d = $('sheet'); d.replaceChildren();
+  d.append(el('div', build.title, 'boardtitle'));
+  d.append(el('div', 'Merged build · Issue #' + build.issue_number + ' · PR #' + build.pr_number, 'boardhint'));
+  const links = el('div'); const issueLink = el('a', 'Original issue'); issueLink.href = build.issue_url; issueLink.target = '_blank'; issueLink.rel = 'noopener noreferrer';
+  const prLink = el('a', 'Original pull request'); prLink.href = build.pr_url; prLink.target = '_blank'; prLink.rel = 'noopener noreferrer'; prLink.style.marginLeft = '16px';
+  links.append(issueLink, prLink); d.append(links);
+  const panel = el('div', 'Select “Analyse undo impact” to inspect the original commit range, later changes, overlapping files and database migrations.', 'assessment');
+  d.append(panel);
+  const analyse = button('Analyse undo impact', async () => {
+    analyse.disabled = true; panel.textContent = 'Comparing original merge against its base and current main…';
+    try {
+      const result = await api('/api/build-history', { action: 'analyze', issue_number: build.issue_number });
+      const a = result.assessment;
+      panel.textContent = [
+        'Files changed: ' + a.file_count,
+        'Commits in original build: ' + a.commit_count,
+        'Later commits on main: ' + a.later_commit_count,
+        'Files also touched later: ' + (a.later_file_overlap.join(', ') || 'None detected'),
+        'Database migrations: ' + (a.migrations.join(', ') || 'None detected'),
+        '',
+        a.recommendation,
+        a.block_reason ? '\\nBLOCKED: ' + a.block_reason : '\\nCode-only revert can be prepared as a reviewed PR.',
+        '',
+        'Changed files:',
+        a.files.map(f => f.status + ' · ' + f.filename).join('\\n') || 'No file list returned.'
+      ].join('\\n');
+      panel.classList.toggle('danger', a.blocked);
+      if (!a.blocked) {
+        const rollback = button('Create reviewed revert PR', async () => {
+          if (!confirm('Create a rollback task for OpenCode? It will analyse later changes and open a PR. Nothing will be merged or deployed.')) return;
+          rollback.disabled = true; panel.textContent += '\\n\\nCreating rollback task…';
+          try {
+            const created = await api('/api/build-history', { action: 'rollback', issue_number: build.issue_number, confirmation: 'CREATE_REVERT_PR', model: $('model').value });
+            const link = el('a', 'Open rollback task #' + created.issue_number); link.href = created.issue_url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+            panel.append(document.createElement('br'), link, el('div', 'OpenCode will create a separate revert PR. Review and merge it manually; no production action is automatic.', 'muted'));
+            rollback.remove();
+          } catch (e) { rollback.disabled = false; notice(e.message, true); }
+        });
+        d.append(rollback);
+      }
+    } catch (e) { panel.textContent = 'Impact analysis failed: ' + e.message; }
+    finally { analyse.disabled = false; }
+  });
+  d.append(analyse, button('Close', async () => d.close())); d.showModal();
 }
 async function showHistory() {
   const d = $('history'); d.replaceChildren();
@@ -98,7 +162,7 @@ busy($('send'), async () => { const { list, defaultModel } = await api('/api/mod
   await restoreHistory(); });
 $('model').onchange = () => store('model', $('model').value);
 $('clear').onclick = () => { msgs = []; activeConversationId = ''; store('activeConversation', ''); $('log').textContent = ''; $('box').value = ''; $('board').hidden = true; $('log').hidden = false; $('foot').hidden = false; $('tab').textContent = '◈ Build board'; notice('New chat started. Your earlier conversations are safe in History.'); };
-$('historyBtn').onclick = () => busy($('historyBtn'), showHistory);
+$('historyBtn').onclick = () => busy($('historyBtn'), showHistory);\n$('buildHistoryBtn').onclick = () => busy($('buildHistoryBtn'), showBuildHistory);
 $('send').onclick = () => busy($('send'), async () => {
   const text = $('box').value.trim(); if (!text) return; $('box').value = ''; let wait;
   try {
