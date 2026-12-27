@@ -28,6 +28,64 @@ textarea{flex:1;resize:none;min-height:44px;max-height:180px;padding:10px 0;bord
 #history{width:min(94vw,620px);max-height:86dvh;padding:20px;border:1px solid #484848;border-radius:18px;background:#202020;color:var(--text);box-shadow:0 25px 80px #000b}#history::backdrop,dialog::backdrop{background:#0009;backdrop-filter:blur(4px)}#history input{width:100%;margin:12px 0;padding:12px;border:1px solid #444;border-radius:10px;background:#292929;color:var(--text)}#history .historylist{display:flex;flex-direction:column;gap:7px;max-height:55dvh;overflow:auto}#history .historyitem{display:block;width:100%;text-align:left;padding:13px 14px;white-space:pre-line;line-height:1.45;background:#292929;border:1px solid #3b3b3b}
 dialog{width:min(92vw,520px);max-height:85dvh;overflow:auto;padding:22px;border:1px solid #484848;border-radius:18px;background:#202020;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 25px 80px #000b}dialog a{color:#ddd;text-decoration:underline;font-weight:600}dialog button{margin:12px 8px 0 0;background:#333;border:1px solid #505050}
 .empty{width:100%;padding:50px 20px;text-align:center;border:1px dashed #484848;border-radius:16px;background:#252525}.emptyicon{font-size:28px}.empty h3{font-size:18px;margin:12px 0 6px}.empty p{color:var(--muted);margin:0}
+
+/* Build history: a first-class workspace, not a modal */
+#buildHistoryView{flex:1;min-height:0;overflow:auto;width:100%;padding:34px clamp(18px,4vw,56px) 48px;scrollbar-width:thin;scrollbar-color:#555 transparent}
+.bh-wrap{max-width:1180px;margin:0 auto}
+.bh-top{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:28px}
+.bh-kicker{color:#9b9b9b;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase}
+.bh-title{font-size:30px;line-height:1.15;letter-spacing:-1.2px;font-weight:700;margin:8px 0}
+.bh-subtitle{max-width:650px;color:#a7a7a7;font-size:13px;line-height:1.65}
+.bh-actions{display:flex;gap:8px;flex-wrap:wrap}
+.bh-primary{background:#eee!important;color:#171717!important;border-color:#eee!important;font-weight:650!important}
+.bh-primary:hover{background:#fff!important}
+.bh-secondary{background:#2b2b2b!important;border:1px solid #484848!important}
+.bh-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:24px}
+.bh-stat{padding:15px 17px;border:1px solid #393939;border-radius:13px;background:#252525}
+.bh-stat strong{display:block;font-size:23px;letter-spacing:-.7px;margin-bottom:4px}
+.bh-stat span{color:#999;font-size:11px}
+.bh-layout{display:grid;grid-template-columns:minmax(300px,.88fr) minmax(0,1.35fr);gap:16px;align-items:start}
+.bh-listpane,.bh-detail{border:1px solid #393939;border-radius:16px;background:#242424;min-width:0}
+.bh-listhead{padding:16px 17px 12px;border-bottom:1px solid #383838}
+.bh-listtitle{font-size:14px;font-weight:650;margin-bottom:10px}
+.bh-search{width:100%;padding:11px 12px;border:1px solid #454545;border-radius:10px;background:#1d1d1d;color:#eee;outline:none}
+.bh-search:focus{border-color:#888}
+.bh-filters{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.bh-filter{padding:6px 10px!important;border:1px solid #424242!important;border-radius:999px!important;color:#aaa!important;font-size:11px!important}
+.bh-filter.active{background:#eee!important;color:#171717!important;border-color:#eee!important}
+.bh-list{max-height:calc(100dvh - 350px);min-height:220px;overflow:auto;padding:7px}
+.bh-item{display:block;width:100%;text-align:left;padding:13px 13px!important;border:1px solid transparent!important;border-radius:11px!important;background:transparent!important}
+.bh-item:hover{background:#2d2d2d!important}
+.bh-item.selected{background:#303030!important;border-color:#555!important}
+.bh-item-title{display:block;font-size:13px;font-weight:650;line-height:1.45;margin-bottom:8px}
+.bh-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:#969696;font-size:11px}
+.bh-dot{width:6px;height:6px;border-radius:50%;background:var(--green);display:inline-block}
+.bh-detail{padding:22px;min-height:420px}
+.bh-detail-empty{min-height:370px;display:grid;place-items:center;text-align:center;padding:30px;color:#999}
+.bh-detail-empty strong{display:block;color:#ddd;font-size:15px;margin:12px 0 5px}
+.bh-detail-title{font-size:21px;line-height:1.35;letter-spacing:-.5px;font-weight:700;margin:8px 0 12px;overflow-wrap:anywhere}
+.bh-detail-meta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}
+.bh-chip{padding:5px 9px;border:1px solid #444;border-radius:999px;color:#bbb;font-size:10px}
+.bh-link{color:#ddd;text-decoration:none;font-size:12px;font-weight:600}
+.bh-link:hover{text-decoration:underline}
+.bh-section{border-top:1px solid #3b3b3b;padding:16px 0}
+.bh-section h3{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#999;margin:0 0 11px}
+.bh-description{font-size:13px;color:#c9c9c9;line-height:1.65}
+.bh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.bh-metric{padding:11px 12px;border:1px solid #3b3b3b;border-radius:10px;background:#202020}
+.bh-metric span{display:block;color:#999;font-size:10px;margin-bottom:5px}
+.bh-metric strong{font-size:15px;font-weight:650;overflow-wrap:anywhere}
+.bh-warning{padding:12px 13px;border:1px solid #785c37;border-radius:10px;background:#30291f;color:#e6c99b;font-size:12px;line-height:1.6}
+.bh-success{padding:12px 13px;border:1px solid #3c6c59;border-radius:10px;background:#202d27;color:#b7dec9;font-size:12px;line-height:1.6}
+.bh-files{display:flex;flex-direction:column;gap:5px;max-height:190px;overflow:auto}
+.bh-file{padding:7px 9px;border-radius:7px;background:#202020;color:#bdbdbd;font:11px ui-monospace,monospace;overflow-wrap:anywhere}
+.bh-detail-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.bh-empty{padding:42px 18px;text-align:center;color:#999}
+.bh-empty strong{display:block;color:#ddd;font-size:15px;margin:10px 0 5px}
+.bh-loading{padding:20px;color:#999;font-size:12px}
+@media(max-width:850px){.bh-layout{grid-template-columns:1fr}.bh-list{max-height:340px}.bh-detail{min-height:0}.bh-detail-empty{min-height:180px}}
+@media(max-width:700px){#buildHistoryView{padding:22px 14px max(30px,env(safe-area-inset-bottom))}.bh-top{display:block;margin-bottom:20px}.bh-top .bh-actions{margin-top:15px}.bh-title{font-size:26px}.bh-stats{gap:7px}.bh-stat{padding:12px 10px}.bh-stat strong{font-size:20px}.bh-stat span{font-size:10px}.bh-layout{gap:11px}.bh-detail{padding:17px}.bh-grid{grid-template-columns:1fr 1fr}}
+
 [hidden]{display:none!important}
 @media(max-width:700px){.app{grid-template-columns:1fr;grid-template-rows:56px auto minmax(0,1fr)}header{grid-column:1;grid-row:1;padding:0 12px}.brandmark{width:28px;height:28px}.brandname{font-size:13px}.controls{gap:6px}.controls select{max-width:145px;width:38vw;padding:8px 24px 8px 8px;font-size:11px}.controls button{padding:8px 9px;font-size:11px}.sidebar{grid-column:1;grid-row:2;min-height:auto;flex-direction:row;padding:7px 10px;border-right:0;border-bottom:1px solid #ffffff0d;gap:6px}.sidebar button{width:auto;flex:1;justify-content:center;padding:9px 8px;font-size:12px}.side-label,.side-foot{display:none}.workspace{grid-column:1;grid-row:3}#notice{width:calc(100% - 22px);margin-top:7px}main,#board{padding:22px 17px 30px}#log{gap:22px}.m{font-size:15px}.m.u{max-width:88%;padding:11px 14px}footer{width:calc(100% - 20px);padding:8px 0 max(12px,env(safe-area-inset-bottom))}.composer{border-radius:22px;padding:8px 9px 8px 14px}textarea{font-size:15px;min-height:42px}#send{height:38px;min-width:38px;padding:0 11px}.s1,.s2{width:calc(50% - 6px);min-height:110px}.s3{width:100%;min-height:125px}.row{gap:9px}.box{padding:12px}.boardtop{align-items:flex-start}}
 @media(min-width:701px){.sidebar #clear{background:#272727;border:1px solid #3d3d3d}.sidebar #historyBtn{border:1px solid #383838}}
@@ -36,7 +94,7 @@ dialog{width:min(92vw,520px);max-height:85dvh;overflow:auto;padding:22px;border:
 <header><div class="brand"><div class="brandmark">✈</div><div><div class="brandname">Airline Studio</div></div></div><div class="controls"><select id="model" aria-label="AI model"></select><button id="tab">Build board</button></div></header>
 <aside class="sidebar"><button id="clear">＋ &nbsp; New chat</button><button id="historyBtn">◷ &nbsp; Chat history</button><button id="buildHistoryBtn">▤ &nbsp; Build history</button><div class="side-label">YOUR WORKSPACE</div><div class="side-foot">Private airline development workspace<br>Ideas → reviewed changes → releases</div></aside>
 <section class="workspace"><div id="notice" role="status" aria-live="polite" hidden></div><main id="log"></main><section id="board" hidden></section><footer id="foot"><div class="composer"><textarea id="box" rows="1" placeholder="Message Airline Studio…"></textarea><button id="send" aria-label="Send message">↑</button></div></footer></section>
-<dialog id="sheet"></dialog><dialog id="history"></dialog><dialog id="buildHistory"></dialog>
+<dialog id="sheet"></dialog><dialog id="history"></dialog><section id="buildHistoryView" hidden aria-label="Build history"></section>
 </div>
 <script>
 const $ = id => document.getElementById(id), store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v) } catch { return null } };
@@ -66,70 +124,154 @@ async function restoreHistory() {
   }
   if (activeConversationId) await openConversation(activeConversationId);
 }
+let buildHistoryData = [];
+let selectedBuildIssue = null;
+let buildHistoryFilter = 'all';
 async function showBuildHistory() {
-  const d = $('buildHistory'); d.replaceChildren();
-  const head = el('div', 'Build history', 'boardtitle');
-  const hint = el('div', 'Merged Studio builds · select a build to inspect its changes and rollback options.', 'boardhint');
-  const list = el('div', '', 'historybuild');
-  const close = button('Close', async () => d.close());
-  d.append(head, hint, list, close); d.showModal(); list.textContent = 'Loading merged builds…';
-  try {
-    const data = await api('/api/build-history'); list.textContent = '';
-    if (!data.builds.length) { list.append(el('div', 'No merged Studio builds found yet.', 'muted')); return; }
-    for (const b of data.builds) {
-      const item = document.createElement('button'); item.className = 'historyitem';
-      item.textContent = b.title + '\\nIssue #' + b.issue_number + ' · PR #' + b.pr_number + '\\nMerged ' + new Date(b.merged_at).toLocaleString();
-      item.onclick = () => busy(item, () => showBuildAssessment(b, d));
-      list.append(item);
-    }
-  } catch (e) { list.textContent = 'Could not load build history: ' + e.message; }
-}
-async function showBuildAssessment(build, parent) {
-  const d = $('sheet'); d.replaceChildren();
-  d.append(el('div', build.title, 'boardtitle'));
-  d.append(el('div', 'Merged build · Issue #' + build.issue_number + ' · PR #' + build.pr_number, 'boardhint'));
-  const links = el('div'); const issueLink = el('a', 'Original issue'); issueLink.href = build.issue_url; issueLink.target = '_blank'; issueLink.rel = 'noopener noreferrer';
-  const prLink = el('a', 'Original pull request'); prLink.href = build.pr_url; prLink.target = '_blank'; prLink.rel = 'noopener noreferrer'; prLink.style.marginLeft = '16px';
-  links.append(issueLink, prLink); d.append(links);
-  const panel = el('div', 'Select “Analyse undo impact” to inspect the original commit range, later changes, overlapping files and database migrations.', 'assessment');
-  d.append(panel);
-  const analyse = button('Analyse undo impact', async () => {
-    analyse.disabled = true; panel.textContent = 'Comparing original merge against its base and current main…';
+  $('log').hidden = true; $('board').hidden = true; $('foot').hidden = true;
+  $('buildHistoryView').hidden = false;
+  $('tab').textContent = 'Build board';
+  $('buildHistoryBtn').classList.add('active');
+  const view = $('buildHistoryView');
+  view.innerHTML = '';
+  const wrap = el('div', '', 'bh-wrap');
+  const top = el('div', '', 'bh-top');
+  const intro = el('div');
+  intro.append(el('div', 'RELEASES & CHANGE HISTORY', 'bh-kicker'), el('div', 'Build history', 'bh-title'), el('div', 'Every merged Studio build, with its source issue, pull request and a safe path to assess a reversal. Nothing is undone automatically.', 'bh-subtitle'));
+  const actions = el('div', '', 'bh-actions');
+  actions.append(button('↻ Refresh', loadBuildHistory), button('Back to chat', showChat));
+  top.append(intro, actions);
+  const stats = el('div', '', 'bh-stats');
+  const layout = el('div', '', 'bh-layout');
+  const listPane = el('div', '', 'bh-listpane');
+  const detail = el('section', '', 'bh-detail');
+  layout.append(listPane, detail);
+  wrap.append(top, stats, layout); view.append(wrap);
+  listPane.append(el('div', 'All merged builds', 'bh-listtitle'));
+  const listHead = el('div', '', 'bh-listhead');
+  const search = el('input', '', 'bh-search'); search.type = 'search'; search.placeholder = 'Search builds, issues or PRs…'; search.setAttribute('aria-label','Search build history');
+  const filters = el('div', '', 'bh-filters');
+  for (const [key,label] of [['all','All builds'],['recent','Last 30 days']]) {
+    const f=button(label,()=>{buildHistoryFilter=key;renderBuildHistoryList(search.value,listPane,detail,stats);filters.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x.dataset.filter===key));});
+    f.className='bh-filter'+(buildHistoryFilter===key?' active':''); f.dataset.filter=key; filters.append(f);
+  }
+  listHead.append(search,filters);
+  const list=el('div','','bh-list'); list.id='buildHistoryList';
+  listPane.append(listHead,list);
+  detail.append(el('div','Select a build to inspect its release details and rollback safety.','bh-detail-empty'));
+  search.oninput=()=>renderBuildHistoryList(search.value,listPane,detail,stats);
+  await loadBuildHistory();
+  async function loadBuildHistory() {
+    list.textContent='Loading build history…'; list.className='bh-list bh-loading';
     try {
-      const result = await api('/api/build-history', { action: 'analyze', issue_number: build.issue_number });
-      const a = result.assessment;
-      panel.textContent = [
-        'Files changed: ' + a.file_count,
-        'Commits in original build: ' + a.commit_count,
-        'Later commits on main: ' + a.later_commit_count,
-        'Files also touched later: ' + (a.later_file_overlap.join(', ') || 'None detected'),
-        'Database migrations: ' + (a.migrations.join(', ') || 'None detected'),
-        '',
-        a.recommendation,
-        a.block_reason ? '\\nBLOCKED: ' + a.block_reason : '\\nCode-only revert can be prepared as a reviewed PR.',
-        '',
-        'Changed files:',
-        a.files.map(f => f.status + ' · ' + f.filename).join('\\n') || 'No file list returned.'
-      ].join('\\n');
-      panel.classList.toggle('danger', a.blocked);
-      if (!a.blocked) {
-        const rollback = button('Create reviewed revert PR', async () => {
-          if (!confirm('Create a rollback task for OpenCode? It will analyse later changes and open a PR. Nothing will be merged or deployed.')) return;
-          rollback.disabled = true; panel.textContent += '\\n\\nCreating rollback task…';
-          try {
-            const created = await api('/api/build-history', { action: 'rollback', issue_number: build.issue_number, confirmation: 'CREATE_REVERT_PR', model: $('model').value });
-            const link = el('a', 'Open rollback task #' + created.issue_number); link.href = created.issue_url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-            panel.append(document.createElement('br'), link, el('div', 'OpenCode will create a separate revert PR. Review and merge it manually; no production action is automatic.', 'muted'));
-            rollback.remove();
-          } catch (e) { rollback.disabled = false; notice(e.message, true); }
-        });
-        d.append(rollback);
-      }
-    } catch (e) { panel.textContent = 'Impact analysis failed: ' + e.message; }
-    finally { analyse.disabled = false; }
-  });
-  d.append(analyse, button('Close', async () => d.close())); d.showModal();
+      const data=await api('/api/build-history');
+      buildHistoryData=data.builds||[];
+      renderBuildHistoryList(search.value,listPane,detail,stats);
+    } catch(e) {
+      list.className='bh-list'; list.textContent='Build history could not be loaded: '+e.message;
+    }
+  }
+  window.refreshBuildHistory=loadBuildHistory;
 }
+function showChat() {
+  $('buildHistoryView').hidden=true; $('board').hidden=true; $('log').hidden=false; $('foot').hidden=false;
+  $('tab').textContent='Build board'; $('buildHistoryBtn').classList.remove('active');
+}
+function renderBuildHistoryList(query,listPane,detail,stats) {
+  const list=$('buildHistoryList'); if(!list)return;
+  const q=String(query||'').trim().toLowerCase();
+  const cutoff=Date.now()-30*24*60*60*1000;
+  const builds=buildHistoryData.filter(b=>{
+    const match=!q||[b.title,b.issue_number,b.pr_number,b.what].some(v=>String(v||'').toLowerCase().includes(q));
+    const recent=buildHistoryFilter!=='recent'||Date.parse(b.merged_at)>=cutoff;
+    return match&&recent;
+  });
+  const recentCount=buildHistoryData.filter(b=>Date.parse(b.merged_at)>=cutoff).length;
+  stats.replaceChildren(
+    stat(buildHistoryData.length,'Merged builds'),
+    stat(recentCount,'Merged in last 30 days'),
+    stat(new Set(buildHistoryData.map(b=>b.merge_commit_sha).filter(Boolean)).size,'Unique release commits')
+  );
+  list.className='bh-list'; list.replaceChildren();
+  if(!builds.length) {
+    const empty=el('div','','bh-empty'); empty.append(el('div',q?'⌕':'◷','emptyicon'),el('strong',q?'No matching builds':'No builds in this period'),el('div',q?'Try a different search.':'Merged Studio builds will appear here.')); list.append(empty); return;
+  }
+  for(const b of builds) {
+    const item=button('',()=>selectBuild(b,detail));
+    item.className='bh-item'+(selectedBuildIssue===b.issue_number?' selected':'');
+    item.append(el('span',b.title,'bh-item-title'));
+    const meta=el('span','','bh-meta');
+    meta.append(el('span','','bh-dot'),el('span','Merged '+new Date(b.merged_at).toLocaleDateString()),el('span','·'),el('span','Issue #'+b.issue_number),el('span','·'),el('span','PR #'+b.pr_number));
+    item.append(meta); list.append(item);
+  }
+  if(selectedBuildIssue && builds.some(b=>b.issue_number===selectedBuildIssue)) {
+    const selected=builds.find(b=>b.issue_number===selectedBuildIssue);
+    selectBuild(selected,detail);
+  } else if(!selectedBuildIssue) {
+    detail.replaceChildren(el('div','Select a build to inspect its release details and rollback safety.','bh-detail-empty'));
+  }
+}
+function stat(value,label){const box=el('div','','bh-stat');box.append(el('strong',String(value)),el('span',label));return box}
+async function selectBuild(build,detail) {
+  selectedBuildIssue=build.issue_number;
+  $('buildHistoryList')?.querySelectorAll('.bh-item').forEach(item=>item.classList.remove('selected'));
+  const item=[...($('buildHistoryList')?.querySelectorAll('.bh-item')||[])].find(x=>x.textContent.includes('Issue #'+build.issue_number));
+  item?.classList.add('selected');
+  detail.replaceChildren();
+  detail.append(el('div','MERGED BUILD · RELEASE RECORD','bh-kicker'),el('div',build.title,'bh-detail-title'));
+  const meta=el('div','','bh-detail-meta');
+  meta.append(chip('Issue #'+build.issue_number),chip('PR #'+build.pr_number),chip(new Date(build.merged_at).toLocaleString()));
+  detail.append(meta);
+  const links=el('div','','bh-detail-meta');
+  const issue=el('a','↗ Original issue','bh-link');issue.href=build.issue_url;issue.target='_blank';issue.rel='noopener noreferrer';
+  const pr=el('a','↗ Pull request','bh-link');pr.href=build.pr_url;pr.target='_blank';pr.rel='noopener noreferrer';
+  links.append(issue,pr);detail.append(links);
+  if(build.what){const section=el('div','','bh-section');section.append(el('h3','What changed'),el('div',build.what,'bh-description'));detail.append(section);}
+  const commit=el('div','','bh-section');commit.append(el('h3','Release commit'),el('div',build.merge_commit_sha||'Not available','bh-file'));detail.append(commit);
+  const assessment=el('div','','bh-section');assessment.append(el('h3','Undo impact assessment'),el('div','Not analysed yet. Run an assessment to compare this build with the current main branch.','bh-description'));
+  const actions=el('div','','bh-detail-actions');
+  const analyse=button('Analyse undo impact',async()=>{
+    analyse.disabled=true;assessment.replaceChildren(el('h3','Undo impact assessment'),el('div','Comparing the original change with the current main branch…','bh-loading'));
+    try{
+      const response=await api('/api/build-history',{action:'analyze',issue_number:build.issue_number});
+      renderAssessment(response.assessment,assessment,actions,build);
+    }catch(e){assessment.append(el('div','Assessment failed: '+e.message,'bh-warning'));}
+    finally{analyse.disabled=false;}
+  });
+  actions.append(analyse);detail.append(assessment,actions);
+}
+function chip(text){return el('span',text,'bh-chip')}
+function renderAssessment(a,container,actions,build){
+  container.replaceChildren(el('h3','Undo impact assessment'));
+  const metrics=el('div','','bh-grid');
+  metrics.append(metric(a.file_count,'Files changed'),metric(a.commit_count,'Original commits'),metric(a.later_commit_count,'Later commits on main'),metric(a.later_file_overlap.length,'Files changed again later'));
+  container.append(metrics);
+  const warning=el('div',a.blocked?'Undo is blocked':'Review required',a.blocked?'bh-warning':'bh-success');warning.style.marginTop='12px';
+  warning.append(document.createElement('br'),document.createTextNode(a.block_reason||a.recommendation));
+  container.append(warning);
+  if(a.later_file_overlap.length){const overlap=el('div','','bh-section');overlap.append(el('h3','Files also changed later'),el('div',a.later_file_overlap.join('\n'),'bh-description'));container.append(overlap);}
+  if(a.migrations.length){const migration=el('div','','bh-section');migration.append(el('h3','Database migrations'),el('div',a.migrations.join('\n'),'bh-warning'));container.append(migration);}
+  const files=el('div','','bh-section');files.append(el('h3','Original files changed'));
+  const fileList=el('div','','bh-files');(a.files||[]).forEach(f=>fileList.append(el('div',f.status+' · '+f.filename,'bh-file')));
+  files.append(fileList);container.append(files);
+  actions.replaceChildren();
+  if(!a.blocked){
+    actions.append(button('Create reviewed revert PR',async()=>{
+      if(!confirm('Create a rollback task? OpenCode will prepare a separate revert PR. Nothing will be merged or deployed.'))return;
+      const create=actions.querySelector('button');if(create)create.disabled=true;
+      try{
+        const result=await api('/api/build-history',{action:'rollback',issue_number:build.issue_number,confirmation:'CREATE_REVERT_PR',model:$('model').value});
+        const link=el('a','Open rollback task #'+result.issue_number,'bh-link');link.href=result.issue_url;link.target='_blank';link.rel='noopener noreferrer';
+        actions.replaceChildren(link,el('div','A separate revert PR will be created for review. No automatic merge or deployment.','bh-description'));
+      }catch(e){notice(e.message,true);if(create)create.disabled=false;}
+    },'bh-primary'));
+    actions.append(el('div','This creates a task and PR only. You review and merge it manually.','bh-description'));
+  }else{
+    actions.append(el('div','Automated rollback is blocked for this build. A separate, explicitly designed migration or smaller-scope plan is required.','bh-warning'));
+  }
+}
+function metric(value,label){const box=el('div','','bh-metric');box.append(el('span',label),el('strong',String(value)));return box}
+
 async function showHistory() {
   const d = $('history'); d.replaceChildren();
   const head = el('div', 'Your conversations', 'boardtitle');
