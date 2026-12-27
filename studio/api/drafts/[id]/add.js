@@ -35,9 +35,7 @@ export default async function handler(req, res) {
       if (!issue) {
         issue = await gh('/issues', 'POST', {
           title: draft.payload.title,
-          body: marker + '
-
-' + body(draft.payload)
+          body: marker + '\n\n' + body(draft.payload)
         });
       }
       await finishBuildDraft(id, issue.number);
