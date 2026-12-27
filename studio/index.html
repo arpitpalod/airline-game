@@ -496,7 +496,16 @@ $('send').onclick = () => busy($('send'), async () => {
     msgs.push({ role: 'user', content: text }); add(text, 'u'); wait = add('Thinking…');
     const d = await streamChat({ model: $('model').value, messages: msgs }, wait);
     msgs.push({ role: 'assistant', content: d.reply }); spent += d.cost; store('spent', spent);
-    wait.textContent = d.reply + '\n\n(chat cost so far on this phone: 
+    wait.textContent = d.reply;
+    const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', content: d.reply, model: $('model').value, cost: d.cost };
+    const draftCards = (d.cards || []).map(card => ({ ...card, draftId: crypto.randomUUID() }));
+    try {
+      await api('/api/conversations/' + activeConversationId + '/messages', { messages: [assistantMessage], drafts: draftCards });
+      offer(draftCards);
+    } catch (saveError) {
+      notice('The reply arrived, but its history/draft save failed. The drafts are not yet safely stored: ' + saveError.message, true);
+      offer(draftCards);
+    }
   } catch (e) {
     if (wait) {
       wait.classList.remove('activity');
