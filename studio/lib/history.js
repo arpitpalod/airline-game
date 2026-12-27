@@ -105,7 +105,11 @@ export async function getConversation(id) {
 
 export async function appendMessages(id, input, draftInput = []) {
   if (!validConversationId(id)) throw new Error('Invalid conversation id.');
-  const messages = normaliseMessages(input);\n  if (!Array.isArray(draftInput) || draftInput.length > 8) throw new Error('Invalid build draft list.');\n  const drafts = draftInput.map(d => ({ id: validConversationId(d?.draftId) ? d.draftId : randomUUID(), payload: tidy(d) }));\n  const sourceMessage = [...messages].reverse().find(m => m.role === 'assistant');\n  if (drafts.length && !sourceMessage) throw new Error('Build drafts must be attached to an assistant message.');
+  const messages = normaliseMessages(input);
+  if (!Array.isArray(draftInput) || draftInput.length > 8) throw new Error('Invalid build draft list.');
+  const drafts = draftInput.map(d => ({ id: validConversationId(d?.draftId) ? d.draftId : randomUUID(), payload: tidy(d) }));
+  const sourceMessage = [...messages].reverse().find(m => m.role === 'assistant');
+  if (drafts.length && !sourceMessage) throw new Error('Build drafts must be attached to an assistant message.');
   return withHistory(async client => {
     const exists = await client.query(`
       SELECT id FROM studio_private.conversations
@@ -169,7 +173,7 @@ export async function claimBuildDraft(id) {
   if (!validConversationId(id)) throw new Error('Invalid build draft id.');
   return withHistory(async client => {
     const result = await client.query(`
-      SELECT id, conversation_id, payload, status, github_issue_number
+      SELECT id, conversation_id, payload, status, github_issue_number, attempted_at
       FROM studio_private.build_drafts WHERE id = $1 FOR UPDATE
     `, [id]);
     if (!result.rowCount) throw new Error('Build draft not found.');
