@@ -442,7 +442,11 @@ setInterval(async () => {
 }, 15000);
 $('tab').onclick = () => {
   const toBoard = $('board').hidden;
-  $('board').hidden = !toBoard; $('log').hidden = $('foot').hidden = toBoard; $('tab').textContent = toBoard ? 'Chat' : 'Build';
+  $('buildHistoryView').hidden = true;
+  $('board').hidden = !toBoard;
+  $('log').hidden = $('foot').hidden = toBoard;
+  $('buildHistoryBtn').classList.remove('active');
+  $('tab').textContent = toBoard ? 'Chat' : 'Build board';
   if (toBoard) busy($('tab'), load);
 };
 </script>
