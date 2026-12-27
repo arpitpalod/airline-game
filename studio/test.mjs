@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
+import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib/project-documents.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent } from './lib/cards.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
 
@@ -52,6 +53,16 @@ const dictionarySearch = await searchDataDictionary('airline revenue', { max_cha
 assert.ok(Array.isArray(dictionarySearch.matches));
 const dictionaryInspection = await inspectDataDictionary('not_a_real_table');
 assert.equal(dictionaryInspection.found, false);
+// Project Knowledge: documentation catalogue, heading hierarchy and stable section anchors.
+assert.equal(DOCUMENTS.length, 6);
+assert.ok(listProjectDocuments().some(d => d.id === 'spec' && d.path === 'docs/SPEC.md'));
+assert.ok(listProjectDocuments().some(d => d.id === 'build-notes' && d.path === 'CLAUDE.md'));
+const docHeadings = parseHeadings(['# Root', '', '## Rules', '### Pricing', '## Open items'].join('\n'));
+assert.deepEqual(docHeadings.map(h => [h.title, h.level, h.parent]), [
+  ['Root', 1, null], ['Rules', 2, docHeadings[0].id],
+  ['Pricing', 3, docHeadings[1].id], ['Open items', 2, docHeadings[0].id]
+]);
+assert.equal(sectionId('Rules', 3), docHeadings[1].id);
 console.log('studio rules: all passed');
 
 assert.equal(makeTitle('  A  long\nchat  '), 'A long chat');
