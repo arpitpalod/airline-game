@@ -176,7 +176,7 @@ export async function claimBuildDraft(id) {
     const draft = result.rows[0];
     if (draft.status === 'added') return { ...draft, alreadyAdded: true };
     if (draft.status === 'adding') return { ...draft, inProgress: true };
-    await client.query(`UPDATE studio_private.build_drafts SET status = 'adding' WHERE id = $1`, [id]);
+    await client.query(`UPDATE studio_private.build_drafts SET status = 'adding', attempted_at = now() WHERE id = $1`, [id]);
     return draft;
   });
 }
