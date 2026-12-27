@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS studio_private.build_drafts (
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'adding', 'added')),
   github_issue_number integer,
   created_at timestamptz NOT NULL DEFAULT now(),
-  added_at timestamptz,
+  added_at timestamptz,\n  attempted_at timestamptz,
   UNIQUE (id, conversation_id)
 );
 CREATE INDEX IF NOT EXISTS studio_build_drafts_conversation_idx
