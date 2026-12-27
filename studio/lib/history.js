@@ -1,5 +1,7 @@
 import pg from 'pg';
+import { randomUUID } from 'node:crypto';
 import { makeTitle, normaliseMessages, validConversationId } from './history-validation.js';
+import { tidy } from './cards.js';
 
 const { Pool } = pg;
 const OWNER = 'studio-owner';
@@ -91,13 +93,19 @@ export async function getConversation(id) {
       ORDER BY seq DESC
       LIMIT 1000
     `, [id]);
-    return { ...found.rows[0], messages: messages.rows.reverse() };
+    const drafts = await client.query(`
+      SELECT id, source_message_id, payload, status, github_issue_number, created_at
+      FROM studio_private.build_drafts
+      WHERE conversation_id = $1 AND status <> 'added'
+      ORDER BY created_at
+    `, [id]);
+    return { ...found.rows[0], messages: messages.rows.reverse(), drafts: drafts.rows.map(d => ({ ...d.payload, draftId: d.id, sourceMessageId: d.source_message_id, status: d.status })) };
   });
 }
 
-export async function appendMessages(id, input) {
+export async function appendMessages(id, input, draftInput = []) {
   if (!validConversationId(id)) throw new Error('Invalid conversation id.');
-  const messages = normaliseMessages(input);
+  const messages = normaliseMessages(input);\n  if (!Array.isArray(draftInput) || draftInput.length > 8) throw new Error('Invalid build draft list.');\n  const drafts = draftInput.map(d => ({ id: validConversationId(d?.draftId) ? d.draftId : randomUUID(), payload: tidy(d) }));\n  const sourceMessage = [...messages].reverse().find(m => m.role === 'assistant');\n  if (drafts.length && !sourceMessage) throw new Error('Build drafts must be attached to an assistant message.');
   return withHistory(async client => {
     const exists = await client.query(`
       SELECT id FROM studio_private.conversations
@@ -113,6 +121,13 @@ export async function appendMessages(id, input) {
         ON CONFLICT (id) DO NOTHING
       `, [m.id, id, m.role, m.content, m.model, m.cost]);
       inserted += result.rowCount;
+    }
+    for (const draft of drafts) {
+      await client.query(`
+        INSERT INTO studio_private.build_drafts (id, conversation_id, source_message_id, payload)
+        VALUES ($1, $2, $3, $4::jsonb)
+        ON CONFLICT (id) DO NOTHING
+      `, [draft.id, id, sourceMessage.id, JSON.stringify(draft.payload)]);
     }
     const lastModel = [...messages].reverse().find(m => m.model)?.model;
     await client.query(`
@@ -147,5 +162,39 @@ export async function archiveConversation(id) {
       RETURNING id
     `, [id, OWNER]);
     return !!result.rowCount;
+  });
+}
+
+export async function claimBuildDraft(id) {
+  if (!validConversationId(id)) throw new Error('Invalid build draft id.');
+  return withHistory(async client => {
+    const result = await client.query(`
+      SELECT id, conversation_id, payload, status, github_issue_number
+      FROM studio_private.build_drafts WHERE id = $1 FOR UPDATE
+    `, [id]);
+    if (!result.rowCount) throw new Error('Build draft not found.');
+    const draft = result.rows[0];
+    if (draft.status === 'added') return { ...draft, alreadyAdded: true };
+    if (draft.status === 'adding') return { ...draft, inProgress: true };
+    await client.query(`UPDATE studio_private.build_drafts SET status = 'adding' WHERE id = $1`, [id]);
+    return draft;
+  });
+}
+export async function finishBuildDraft(id, issueNumber) {
+  if (!validConversationId(id) || !Number.isSafeInteger(issueNumber) || issueNumber < 1) throw new Error('Invalid build draft completion.');
+  return withHistory(async client => {
+    const result = await client.query(`
+      UPDATE studio_private.build_drafts
+      SET status = 'added', github_issue_number = $2, added_at = now()
+      WHERE id = $1 AND status <> 'added'
+      RETURNING id
+    `, [id, issueNumber]);
+    return !!result.rowCount;
+  });
+}
+export async function releaseBuildDraft(id) {
+  if (!validConversationId(id)) return;
+  return withHistory(async client => {
+    await client.query(`UPDATE studio_private.build_drafts SET status = 'draft' WHERE id = $1 AND status = 'adding'`, [id]);
   });
 }
