@@ -9,9 +9,10 @@ export async function checks58(t) {
   // ---------- the list itself ----------
   const rows = await q(`select name, kind, slow, outside_only, call from public.consultant_lookups where active order by sort`);
   const kinds = (k) => rows.filter((x) => x.kind === k).map((x) => x.name);
-  // 0078 adds a tenth answer, brief, first on the list; 0081 an eleventh, casebook, for the game's own consultant only
-  ok('the list holds the ten answers (nine, and brief since 0078; and casebook since 0081), the five quotes, the context and the prompts',
-    kinds('data').length === 11 && kinds('data')[0] === 'brief' && kinds('data').includes('casebook') && kinds('quote').join() === 'connection_quote,lever_quote,rm_preview,price_quote,cut_quote'
+  // 0078 adds a tenth answer, brief, first on the list; 0081 an eleventh, casebook, for the game's own consultant only;
+  // 0088 a twelfth, aircraft_offers (card #132)
+  ok('the list holds the eleven answers (nine, and brief since 0078; casebook since 0081; aircraft_offers since 0088), the five quotes, the context and the prompts',
+    kinds('data').length === 12 && kinds('data')[0] === 'brief' && kinds('data').includes('casebook') && kinds('quote').join() === 'connection_quote,lever_quote,rm_preview,price_quote,cut_quote'
     && kinds('context').length === 1 && kinds('prompts').length === 1 && rows.filter((x) => x.slow).length === 3, rows.map((x) => x.name).join(', '));
   ok('and it has no gap', (await q(`select name from game.lookup_gaps()`)).length === 0);
   await db.exec('begin');
@@ -55,7 +56,7 @@ export async function checks58(t) {
   await as(null);
   const lk = st.lookups ?? [];
   ok('a report starts with what the consultant may ask: the answers and the quotes, each with a plain line and its fields',
-    lk.length === 15 && lk.every((l) => l.name && l.does && Array.isArray(l.fields)) && !lk.some((l) => ['context', 'prompts'].includes(l.name))
+    lk.length === 16 && lk.every((l) => l.name && l.does && Array.isArray(l.fields)) && !lk.some((l) => ['context', 'prompts'].includes(l.name))
     && !/\{(inr|n|pct):/.test(JSON.stringify(lk)) && lk.find((l) => l.name === 'connection_quote').does.includes('may run 2 quotes'),
     lk.map((l) => l.name).join(', '));
   ok('and with how the report opens and how many quotes may sell forward', st.opening?.ask === 'Write this week\'s report for the airline.'
