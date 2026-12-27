@@ -21,6 +21,10 @@ export default async function handler(req, res) {
         await finishBuildDraft(id, found.number);
         return res.json({ ok: true, alreadyAdded: true, issue_number: found.number });
       }
+      const attempted = Date.parse(draft.attempted_at || 0);
+      if (attempted && Date.now() - attempted < 120_000) {
+        return res.status(409).json({ error: 'This draft is already being added. Wait a moment, then refresh.' });
+      }
       await releaseBuildDraft(id);
       draft = await claimBuildDraft(id);
       if (draft.inProgress || draft.alreadyAdded) return res.json({ ok: true, alreadyAdded: !!draft.alreadyAdded, issue_number: draft.github_issue_number });
@@ -31,7 +35,9 @@ export default async function handler(req, res) {
       if (!issue) {
         issue = await gh('/issues', 'POST', {
           title: draft.payload.title,
-          body: marker + '\n\n' + body(draft.payload)
+          body: marker + '
+
+' + body(draft.payload)
         });
       }
       await finishBuildDraft(id, issue.number);
