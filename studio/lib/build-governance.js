@@ -1,0 +1,85 @@
+/**
+ * Shared build-governance contract.
+ * Dependency-free so Studio, GitHub Actions and OpenCode share one policy.
+ * Policy/validation only: it does not itself meter or block API traffic.
+ */
+export const BUILD_GOVERNANCE_VERSION = 1;
+export const BUILD_BUDGETS = Object.freeze({
+  currency: 'USD', child_hard_cap: 0.25, master_hard_cap: 0.50,
+  warning_at: 0.70, approval_required_at: 0.85, hard_stop_at: 1
+});
+export const BUILD_PHASES = Object.freeze(['analysis', 'decomposition', 'implementation', 'validation', 'delivery']);
+export const BUILD_CHECKPOINTS = Object.freeze(['plan_approved', 'scope_verified', 'implementation_complete', 'tests_complete', 'pull_request_ready']);
+const finiteNonNegative = value => Number.isFinite(Number(value)) && Number(value) >= 0;
+const roundMoney = value => Math.round((Number(value) + Number.EPSILON) * 10000) / 10000;
+
+export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
+  const errors = [];
+  if (!plan || typeof plan !== 'object') return { valid: false, errors: ['A build plan is required.'] };
+  if (!Array.isArray(plan.children) || plan.children.length < 1 || plan.children.length > 12) errors.push('A plan must contain between 1 and 12 child tasks.');
+  const masterEstimate = Number(plan.estimated_cost);
+  if (!finiteNonNegative(masterEstimate)) errors.push('Master estimated_cost must be a non-negative USD amount.');
+  else if (masterEstimate > budgets.master_hard_cap) errors.push('Master estimate exceeds the $' + budgets.master_hard_cap.toFixed(2) + ' hard cap.');
+  const ids = new Set();
+  for (const child of plan.children || []) {
+    if (!child || typeof child !== 'object') { errors.push('Every child task must be an object.'); continue; }
+    if (!/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(String(child.id || ''))) errors.push('Each child needs a stable alphanumeric id.');
+    if (ids.has(child.id)) errors.push('Child task ids must be unique: ' + child.id);
+    ids.add(child.id);
+    for (const field of ['objective', 'deliverable', 'acceptance_criteria']) {
+      if (!(typeof child[field] === 'string' && child[field].trim())) errors.push('Child ' + (child.id || '?') + ' needs ' + field + '.');
+    }
+    if (!Array.isArray(child.dependencies || [])) errors.push('Child ' + child.id + ' dependencies must be an array.');
+    if (!Array.isArray(child.allowed_files) || child.allowed_files.length === 0) errors.push('Child ' + child.id + ' needs an explicit non-empty allowed_files scope.');
+    if (!finiteNonNegative(child.estimated_cost)) errors.push('Child ' + child.id + ' needs a non-negative estimated_cost.');
+    else if (Number(child.estimated_cost) > budgets.child_hard_cap) errors.push('Child ' + child.id + ' estimate exceeds the $' + budgets.child_hard_cap.toFixed(2) + ' hard cap.');
+  }
+  for (const child of plan.children || []) for (const dependency of child.dependencies || []) {
+    if (!ids.has(dependency)) errors.push('Child ' + child.id + ' depends on unknown child ' + dependency + '.');
+    if (dependency === child.id) errors.push('A child task cannot depend on itself: ' + child.id + '.');
+  }
+  const total = (plan.children || []).reduce((sum, child) => sum + (finiteNonNegative(child?.estimated_cost) ? Number(child.estimated_cost) : 0), 0);
+  if (total > budgets.master_hard_cap) errors.push('Combined child estimates exceed the $' + budgets.master_hard_cap.toFixed(2) + ' master hard cap.');
+  if (finiteNonNegative(masterEstimate) && total > masterEstimate + 0.0001) errors.push('Combined child estimates exceed the master estimate.');
+  const byId = new Map((plan.children || []).map(child => [child?.id, child]));
+  const visiting = new Set(), visited = new Set();
+  const visit = id => {
+    if (visiting.has(id)) return false;
+    if (visited.has(id)) return true;
+    visiting.add(id);
+    for (const dependency of byId.get(id)?.dependencies || []) if (byId.has(dependency) && !visit(dependency)) return false;
+    visiting.delete(id); visited.add(id); return true;
+  };
+  for (const id of ids) if (!visit(id)) { errors.push('Child dependencies must be acyclic.'); break; }
+  return { valid: errors.length === 0, errors, child_estimate_total: roundMoney(total), master_estimate: finiteNonNegative(masterEstimate) ? roundMoney(masterEstimate) : null };
+}
+export function budgetStatus({ spent = 0, reserved = 0, cap = BUILD_BUDGETS.child_hard_cap } = {}) {
+  const used = Math.max(0, Number(spent) || 0) + Math.max(0, Number(reserved) || 0);
+  const ratio = cap > 0 ? used / cap : 1;
+  return { spent: roundMoney(spent), reserved: roundMoney(reserved), cap: roundMoney(cap), remaining: roundMoney(Math.max(0, cap - used)), ratio,
+    status: ratio >= 1 ? 'hard_stop' : ratio >= 0.85 ? 'approval_required' : ratio >= 0.70 ? 'warning' : 'within_budget' };
+}
+export function extractOpenRouterCost(response) {
+  const cost = Number(response?.usage?.cost ?? response?.response?.usage?.cost);
+  return Number.isFinite(cost) && cost >= 0 ? roundMoney(cost) : null;
+}
+export function buildGovernanceContext() {
+  return {
+    version: BUILD_GOVERNANCE_VERSION, budgets: { ...BUILD_BUDGETS }, phases: [...BUILD_PHASES],
+    required_checkpoints: [...BUILD_CHECKPOINTS], enforcement_status: 'policy_only',
+    enforcement_note: 'Runtime request metering and hard-stop enforcement must be enabled before these limits can be represented as technically enforced.',
+    rules: [
+      'The master hard cap includes planning, decomposition, every child task, implementation, validation and recovery.',
+      'No child may exceed its own hard cap; no child may borrow another child budget.',
+      'Do not start a child unless its estimate fits both its child cap and the remaining master budget.',
+      'At 70% emit a warning; at 85% stop before the next model request and require explicit owner approval; at 100% hard stop.',
+      'Never silently increase a cap, top up credits or retry a billable request.',
+      'Failed, blocked and cancelled builds still report settled actual spend. Missing usage is pending or unknown, never zero.',
+      'Plan once, persist and reuse it. Do not re-decompose a resumed child unless requirements or dependencies changed.',
+      'Reuse the same versioned policy and project context in Studio, Actions and OpenCode; retrieve only task-relevant knowledge.',
+      'Each child needs an objective, explicit file scope, dependencies, deliverable, acceptance criteria, estimate and hard cap.',
+      'Stop and post a blocker when scope, source requirements or dependencies conflict; do not guess missing requirements.',
+      'The legacy workflow is not yet runtime-metered. Do not claim these limits are enforced until the budget gateway is active.'
+    ]
+  };
+}

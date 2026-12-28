@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
+import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, extractOpenRouterCost, validateBuildPlan } from './lib/build-governance.js';
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
 import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib/project-documents.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent } from './lib/cards.js';
@@ -63,6 +64,28 @@ assert.deepEqual(docHeadings.map(h => [h.title, h.level, h.parent]), [
   ['Pricing', 3, docHeadings[1].id], ['Open items', 2, docHeadings[0].id]
 ]);
 assert.equal(sectionId('Rules', 3), docHeadings[1].id);
+// Shared build governance is the single policy contract consumed by Studio and OpenCode.
+assert.equal(BUILD_GOVERNANCE_VERSION, 1);
+assert.equal(BUILD_BUDGETS.child_hard_cap, 0.25);
+assert.equal(BUILD_BUDGETS.master_hard_cap, 0.50);
+assert.equal(buildGovernanceContext().enforcement_status, 'policy_only');
+const validPlan = { estimated_cost: 0.40, children: [
+  { id: 'schema', objective: 'Inspect schema', deliverable: 'Schema report', acceptance_criteria: 'Report reviewed', allowed_files: ['docs/'], dependencies: [], estimated_cost: 0.20 },
+  { id: 'ui', objective: 'Build UI', deliverable: 'UI PR', acceptance_criteria: 'Tests pass', allowed_files: ['studio/'], dependencies: ['schema'], estimated_cost: 0.20 }
+] };
+assert.equal(validateBuildPlan(validPlan).valid, true);
+assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: 0.60 }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: 0.30 })) }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: [] })) }).valid, false);
+assert.ok(validateBuildPlan({ ...validPlan, children: [
+  { ...validPlan.children[0], dependencies: ['ui'] }, { ...validPlan.children[1], dependencies: ['schema'] }
+] }).errors.some(e => e.includes('acyclic')));
+assert.equal(budgetStatus({ spent: 0.18, cap: 0.25 }).status, 'warning');
+assert.equal(budgetStatus({ spent: 0.22, cap: 0.25 }).status, 'approval_required');
+assert.equal(budgetStatus({ spent: 0.25, cap: 0.25 }).status, 'hard_stop');
+assert.equal(extractOpenRouterCost({ usage: { cost: 0.123456 } }), 0.1235);
+assert.equal(extractOpenRouterCost({ usage: {} }), null);
+
 console.log('studio rules: all passed');
 
 assert.equal(makeTitle('  A  long\nchat  '), 'A long chat');

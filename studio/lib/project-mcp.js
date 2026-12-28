@@ -5,6 +5,7 @@ import { projectMap, searchProject } from './knowledge.js';
 import { getDatabaseCatalogue, inspectDatabase, queryDatabase, searchDatabaseCatalogue } from './database.js';
 import { searchDataDictionary, inspectDataDictionary } from './data-dictionary.js';
 import { cancelWorkflowRun } from './workflows.js';
+import { buildGovernanceContext, validateBuildPlan } from './build-governance.js';
 
 const textResult = value => ({
   content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
@@ -154,6 +155,20 @@ export function createProjectMcpServer() {
     })
   }, async args => {
     try { return textResult(await cancelWorkflowRun(args)); } catch (error) { return errorResult(error); }
+  });
+
+  server.registerTool('get_build_governance', {
+    description: 'Return the shared versioned build budget policy, task phases, checkpoints and enforcement status. Use before planning or implementing any Studio build. This is policy metadata; do not claim runtime hard-stop enforcement unless enforcement_status says enforced.',
+    inputSchema: z.object({})
+  }, async () => {
+    try { return textResult(buildGovernanceContext()); } catch (error) { return errorResult(error); }
+  });
+
+  server.registerTool('validate_build_plan', {
+    description: 'Validate a proposed master/child build plan against the shared $0.25 child and $0.50 master budgets, file scopes, deliverables, acceptance criteria and dependency graph. Validation does not approve or persist a plan.',
+    inputSchema: z.object({ plan: z.object({ estimated_cost: z.number().nonnegative(), children: z.array(z.object({ id: z.string(), objective: z.string(), deliverable: z.string(), acceptance_criteria: z.string(), allowed_files: z.array(z.string()), dependencies: z.array(z.string()).optional(), estimated_cost: z.number().nonnegative() })) }) })
+  }, async ({ plan }) => {
+    try { return textResult(validateBuildPlan(plan)); } catch (error) { return errorResult(error); }
   });
 
   return server;

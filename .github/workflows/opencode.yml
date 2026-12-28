@@ -202,7 +202,10 @@ jobs:
           PROMPT="$(cat <<EOF
           You are the implementation agent for the airline-game repository.
 
-          Read CLAUDE.md and docs/SPEC.md before changing anything. Follow the repository instructions and the task below exactly.
+          Read CLAUDE.md, docs/SPEC.md and docs/BUILD-GOVERNANCE.md before changing anything. Follow the repository instructions and the task below exactly.
+          The generated project context includes the shared build_governance contract from studio/lib/build-governance.js. This is the same versioned policy exposed by the Airline Project MCP tools get_build_governance and validate_build_plan. Read it before planning or coding; do not create a separate interpretation of budgets or task lifecycle.
+          The approved defaults are USD $0.25 per child task and USD $0.50 per master build, including planning, implementation, validation and retries. Do not silently raise these values, trigger automatic retries, or continue after a blocker. Reuse the prepared project context and existing knowledge modules; do not regenerate the data dictionary or repeat broad repository discovery.
+          IMPORTANT CURRENT LIMITATION: the shared contract currently reports enforcement_status=policy_only. The legacy OpenCode workflow is not yet routed through a runtime metering gateway, so these values are not technically enforced on this run. Never tell the owner that a hard stop protected this build. Keep work narrowly scoped and stop before unnecessary model calls; the separate metering-gateway stage must be completed and verified before the Studio may advertise hard-cap enforcement.
 
           Build card #$CARD_NUMBER — $CARD_TITLE
 
