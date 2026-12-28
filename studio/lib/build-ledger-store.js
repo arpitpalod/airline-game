@@ -44,13 +44,13 @@ function encryptionKey() {
   if (!secret) throw new Error('STUDIO_BUILD_SIGNING_KEY is required to encrypt build provider credentials.');
   return createHash('sha256').update('airline-studio-build-provider-key-v1:').update(secret).digest();
 }
-function encryptProviderKey(value) {
+export function encryptProviderKey(value) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', encryptionKey(), iv);
   const ciphertext = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
   return { ciphertext: ciphertext.toString('base64'), iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64') };
 }
-function decryptProviderKey(value) {
+export function decryptProviderKey(value) {
   if (!value.provider_key_ciphertext || !value.provider_key_iv || !value.provider_key_tag) return null;
   const decipher = createDecipheriv('aes-256-gcm', encryptionKey(), Buffer.from(value.provider_key_iv, 'base64'));
   decipher.setAuthTag(Buffer.from(value.provider_key_tag, 'base64'));
