@@ -176,10 +176,11 @@ jobs:
           GATEWAY_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$GATEWAY_TOKEN"
           PAYLOAD="$(jq -n --arg token "$GATEWAY_TOKEN" --arg model "$MODEL_ID" --argjson issue "$CARD_NUMBER" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" '{action:"start",issue_number:$issue,child_key:"execution",gateway_token:$token,model:$model,workflow_run_id:$run,run_attempt:$attempt}')"
-          RESPONSE="$(curl -fsS https://airline-dev-studio.vercel.app/api/build-ledger -H "Authorization: Bearer $STUDIO_GITHUB_TOKEN" -H 'Content-Type: application/json' -d "$PAYLOAD")"
+          RESPONSE="$(curl -sS https://airline-dev-studio.vercel.app/api/build-ledger -H "Authorization: Bearer $STUDIO_GITHUB_TOKEN" -H 'Content-Type: application/json' -d "$PAYLOAD")"
           SESSION_ID="$(printf '%s' "$RESPONSE" | jq -r '.session_id // empty')"
           if [ -z "$SESSION_ID" ]; then
-            echo "Studio did not create a private budget session. Refusing to start OpenCode." >&2
+            ERROR="$(printf '%s' "$RESPONSE" | jq -r '.error // "unknown error"')"
+            echo "Studio refused to create the budget session: $ERROR" >&2
             exit 1
           fi
           echo "OPENROUTER_API_KEY=$GATEWAY_TOKEN" >> "$GITHUB_ENV"
