@@ -41,6 +41,7 @@ function commentBody() {
 }
 async function persistLedger() {
   const body = commentBody();
+  try {
   if (commentId) {
     await github('/issues/comments/' + commentId, { method: 'PATCH', body: JSON.stringify({ body }) });
   } else {
@@ -53,7 +54,7 @@ async function persistLedger() {
       const created = await github('/issues/' + ISSUE + '/comments', { method: 'POST', body: JSON.stringify({ body }) });
       commentId = created.id;
     }
-  }
+  } catch (error) { fatal = new Error('Persistent cost ledger unavailable; fail-closed: ' + String(error?.message || error)); throw fatal; }
 }
 async function pricingFor(model) {
   const cached = pricingCache.get(model);
@@ -128,11 +129,21 @@ async function handleCompletion(req, res, rawBody) {
   await persistLedger(); // Reservation must be durable before forwarding any billable request.
   if (reservation.warning) console.warn('Build budget warning: request reservation has crossed 70%.');
 
-  const upstream = await fetch(API + '/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', Accept: body.stream ? 'text/event-stream' : 'application/json' },
-    body: JSON.stringify(reservation.forwardedBody)
-  });
+  let upstream;
+  try {
+    upstream = await fetch(API + '/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', Accept: body.stream ? 'text/event-stream' : 'application/json' },
+      body: JSON.stringify(reservation.forwardedBody)
+    });
+  } catch (error) {
+    fatal = new Error('Upstream outcome is unknown; reservation retained and further requests blocked: ' + String(error?.message || error));
+    const record = ledger.requests.find(item => item.request_id === requestId);
+    if (record) record.status = 'upstream_outcome_unknown';
+    ledger.status = 'blocked_usage_unknown';
+    await persistLedger();
+    throw fatal;
+  }
   if (!upstream.ok) {
     const text = await upstream.text();
     let parsed; try { parsed = JSON.parse(text); } catch {}
@@ -200,6 +211,14 @@ async function handleCompletion(req, res, rawBody) {
 
 const server = createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/health') return json(res, fatal ? 503 : 200, { ok: !fatal, status: ledger.status });
+  if (req.method === 'GET' && req.url.startsWith('/api/v1/models')) {
+    try {
+      const upstream = await fetch(API + req.url, { headers: { Authorization: 'Bearer ' + KEY } });
+      const payload = await upstream.text();
+      res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' });
+      return res.end(payload);
+    } catch { return json(res, 502, { error: { message: 'OpenRouter model catalogue unavailable.' } }); }
+  }
   if (req.method !== 'POST' || req.url !== '/api/v1/chat/completions') return json(res, 404, { error: { message: 'Not found.' } });
   if (fatal) return json(res, 402, { error: { message: 'Build budget gateway is fail-closed: ' + fatal.message } });
   try {
