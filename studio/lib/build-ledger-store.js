@@ -349,7 +349,7 @@ export async function clearBuildProviderKey(sessionId) {
   return transaction(async client => {
     await client.query(`
       UPDATE studio_private.build_gateway_sessions
-      SET provider_key_ciphertext=NULL, provider_key_iv=NULL, provider_key_tag=NULL
+      SET provider_key_hash=NULL, provider_key_ciphertext=NULL, provider_key_iv=NULL, provider_key_tag=NULL
       WHERE id=$1
     `, [sessionId]);
     return true;
