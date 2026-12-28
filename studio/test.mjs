@@ -23,6 +23,12 @@ const progress = readProgress([{ body: '**Build progress**\n<!-- studio-build-pr
 assert.equal(progress.phase, 'Implementing');
 assert.equal(progress.detail, 'Reading source');
 assert.equal(readProgress([{ body: 'ordinary issue comment' }]), null);
+const blockedProgress = readProgress([
+  { body: '<!-- studio-build-progress:{"phase":"Decision required","state":"blocked","color":"red"} -->' },
+  { body: '<!-- studio-build-blocker:{"title":"Missing decision","description":"Two valid approaches","question":"Which option?","options":["A","B"]} -->' }
+]);
+assert.equal(blockedProgress.state, 'blocked');
+assert.equal(blockedProgress.blocker.title, 'Missing decision');
 const backlogProgress = buildProgress({ number: 12, stage: 'backlog', pr: null });
 assert.equal(backlogProgress.percent, 50);
 assert.equal(backlogProgress.issue_created, true);
@@ -34,6 +40,37 @@ assert.deepEqual(aggregateBuildProgress([
   { number: 12, stage: 'backlog', pr: null },
   { number: 13, stage: 'testing', pr: { number: 21 } }
 ]), { total: 2, issue_created: 2, pull_requests_created: 1, percent: 75 });
+
+// Master Issues retain the complete child plan; child Issues carry stable parent/order keys.
+const masterCard = {
+  ...tidy({ kind: 'master', title: 'Master feature', task: 'Complete all child tasks', files: ['studio/'] }),
+  children: [
+    tidy({ kind: 'child', title: 'First child', task: 'Build first part', child_key: 'child-1', order: 0, files: ['studio/api/'] }),
+    tidy({ kind: 'child', title: 'Second child', task: 'Build second part', child_key: 'child-2', order: 1, files: ['studio/ui/'] })
+  ]
+};
+const masterIssueBody = body(masterCard, 'z-ai/glm-5.3-flash');
+const restoredMaster = read({ body: masterIssueBody, number: 180, title: 'Master feature', state: 'open' });
+assert.equal(restoredMaster.kind, 'master');
+assert.equal(restoredMaster.children.length, 2);
+assert.equal(tidy({ kind: 'master', estimated_cost: 0.40 }).estimated_cost, 0.40);
+assert.equal(tidy({ kind: 'child', estimated_cost: 0.30 }).estimated_cost, 0.25);
+assert.equal(restoredMaster.children[1].child_key, 'child-2');
+const childIssueBody = body(tidy({ kind: 'child', title: 'First child', task: 'Build first part', parent_issue: 180, child_key: 'child-1', order: 0, files: ['studio/api/'] }), 'z-ai/glm-5.3-flash');
+const restoredChild = read({ body: childIssueBody, number: 181, title: 'First child', state: 'open' });
+assert.equal(restoredChild.kind, 'child');
+assert.equal(restoredChild.parent_issue, 180);
+assert.equal(restoredChild.child_key, 'child-1');
+assert.equal(restoredChild.order, 0);
+const estimatedCard = tidy({ title: 'Estimate', task: 'Implement', acceptance_criteria: 'Checks pass', estimated_cost: 0.12, files: ['studio/'] });
+assert.equal(estimatedCard.estimated_cost, 0.12);
+assert.match(body(estimatedCard), /Estimated model cost.*\$0\.120/);
+assert.equal(stage({ kind: 'child' }, null, Date.parse('2027-01-01T12:00:00Z'), { state: 'completed' }), 'done');
+assert.equal(stage({ kind: 'child' }, null, Date.parse('2027-01-01T12:00:00Z'), { state: 'failed' }), 'failed');
+assert.equal(stage({ kind: 'child' }, null, Date.parse('2027-01-01T12:00:00Z'), { state: 'building' }), 'building');
+assert.equal(stage({ kind: 'master', started: '2027-01-01T11:50:00Z' }, null, Date.parse('2027-01-01T12:00:00Z'), { state: 'failed' }), 'failed');
+assert.ok(prFor(180, [{ head: { ref: 'opencode/master180-master-feature' } }], 'master'));
+assert.ok(clash(c({ files: ['**'] }), c({ files: ['studio/api/'] })), 'Unknown scope is a wildcard for overlap prevention');
 
 // a stranger's change never counts
 assert.ok(!ours({ head: { repo: { full_name: 'x/airline-game' } } }, 'arpitpalod/airline-game'));
@@ -61,6 +98,12 @@ assert.equal(merge([c({ bundle: 'b', step: 1, database: true }), c({ bundle: 'b'
 assert.equal(isExplicitBuildIntent([{ role: 'user', content: 'Here is the build card. Please add it.' }]), true);
 assert.equal(isExplicitBuildIntent([{ role: 'user', content: 'Create a build card for this change.' }]), true);
 assert.equal(isExplicitBuildIntent([{ role: 'user', content: 'How does the Build board work?' }]), false);
+assert.equal(isExplicitBuildIntent([{ role: 'user', content: 'STUDIO_CHILD_RECOVERY. Only after I explicitly say to apply the agreed resolution, return a card.' }]), false);
+assert.equal(isExplicitBuildIntent([
+  { role: 'user', content: 'STUDIO_CHILD_RECOVERY resolve existing child blocker' },
+  { role: 'assistant', content: 'We discussed options.' },
+  { role: 'user', content: 'Apply that resolution and resume.' }
+]), true);
 assert.equal(isExplicitBuildIntent([{ role: 'assistant', content: 'Here is the build card.' }]), false);
 const dictionary = await loadDataDictionary();
 assert.equal(dictionary.version, 1);
@@ -169,6 +212,12 @@ const buildLedgerStore = readFileSync(new URL('./lib/build-ledger-store.js', imp
 assert.ok(buildLedgerStore.includes('getBuildSessionByToken'));
 assert.ok(buildLedgerStore.includes('FOR UPDATE'));
 assert.ok(buildLedgerStore.includes('blocked_usage_unknown'));
+assert.ok(buildLedgerStore.includes('claimBuildScope'));
+assert.ok(buildLedgerStore.includes('pg_advisory_xact_lock'));
+assert.ok(buildLedgerStore.includes('scope claims'));
+const scopeClaimMigration = readFileSync(new URL('../supabase/migrations/0090_studio_build_scope_claims.sql', import.meta.url), 'utf8');
+assert.ok(scopeClaimMigration.includes('studio_private.build_scope_claims'));
+assert.ok(scopeClaimMigration.includes('studio_history_access'));
 const buildLedgerApi = readFileSync(new URL('./api/build-ledger.js', import.meta.url), 'utf8');
 const openRouterKeys = readFileSync(new URL('./lib/openrouter-keys.js', import.meta.url), 'utf8');
 assert.ok(openRouterKeys.includes('limit: 0.25'));
@@ -205,6 +254,18 @@ const buildWorkflow = readFileSync(new URL('../.github/workflows/opencode.yml', 
 assert.ok(buildWorkflow.includes('api/openrouter-gateway'));
 assert.ok(buildWorkflow.includes('gateway_token'));
 assert.ok(buildWorkflow.includes('STUDIO_BUILD_SIGNING_KEY'));
+assert.ok(buildWorkflow.includes('master-build-orchestrator.js resolve'));
+assert.ok(buildWorkflow.includes('master-build-orchestrator.js advance'));
+assert.ok(buildWorkflow.includes('concurrency:'));
+assert.ok(buildWorkflow.includes('child_key'));
+assert.ok(buildWorkflow.includes('studio-build-blocker:'));
+const buildApiSource = readFileSync(new URL('./api/build.js', import.meta.url), 'utf8');
+assert.ok(buildApiSource.includes("action === 'resume_child'"));
+assert.ok(buildApiSource.includes('updateBuildScope'));
+const chatApiSource = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
+assert.ok(chatApiSource.includes('STUDIO_CHILD_RECOVERY'));
+assert.ok(chatApiSource.includes('resume_child'));
+
 const openCodeStep = buildWorkflow.split('Run OpenCode v2')[1].split('Finalize private build gateway session')[0];
 assert.ok(!openCodeStep.includes('STUDIO_BUILD_SIGNING_KEY'), 'The signing secret must not reach OpenCode.');
 assert.ok(!openCodeStep.includes('OPENROUTER_MANAGEMENT_KEY'), 'The provider management key must not reach OpenCode.');
@@ -215,13 +276,16 @@ assert.ok(!buildWorkflow.includes('8766'), 'No runner-local gateway may share th
 const syntaxFiles = [
   './lib/build-governance.js', './lib/build-meter.js', './lib/build-ledger-store.js',
   './lib/openrouter-gateway.js', './lib/openrouter-keys.js', './api/build-ledger.js',
-  './api/openrouter-gateway.js'
+  './api/openrouter-gateway.js', './api/build.js', './api/chat.js', './api/build-history.js', './api/drafts/[id]/add.js',
+  './lib/cards.js', './scripts/master-build-orchestrator.js', './scripts/verify-child-commit.js'
 ];
 for (const path of syntaxFiles) {
   const file = new URL(path, import.meta.url).pathname;
   const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
   assert.equal(result.status, 0, 'Syntax check failed for ' + path + ': ' + (result.stderr || result.stdout));
 }
+const progressShell = spawnSync('bash', ['-n', new URL('./scripts/update-build-progress.sh', import.meta.url).pathname], { encoding: 'utf8' });
+assert.equal(progressShell.status, 0, 'Build progress shell syntax failed: ' + (progressShell.stderr || progressShell.stdout));
 
 console.log('studio rules: all passed');
 
@@ -250,6 +314,12 @@ assert.ok(buildHistoryApi.includes('/compare/'));
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 assert.ok(html.includes('id="buildHistoryView"'), 'Build History is a first-class workspace view');
 assert.ok(html.includes('bh-layout'), 'Build History has a responsive list and detail layout');
+assert.ok(html.includes('master-panel'), 'Build board renders nested master cards');
+assert.ok(html.includes('build-card::before'), 'Child cards have independent perimeter progress borders');
+assert.ok(html.includes('conic-gradient'), 'Perimeter progress uses a 360-degree conic ring');
+assert.ok(html.includes('Add master + '), 'Multi-card proposals are added as one master build');
+assert.ok(html.includes('Discuss blocker'), 'Blocked children can open a recovery discussion');
+assert.ok(html.includes('Apply decision & resume child'), 'Approved recovery updates and resumes the existing child');
 assert.ok(html.includes('Analyse undo impact'), 'Build History exposes impact analysis in the detail view');
 
 assert.ok(!html.includes('<dialog id="buildHistory">'), 'Build History is not presented as a modal');
@@ -260,6 +330,8 @@ const draftApi = readFileSync(new URL('./api/drafts/[id]/add.js', import.meta.ur
 assert.ok(draftApi.includes('studio-draft-id:'));
 assert.ok(draftApi.includes('claimBuildDraft'));
 assert.ok(draftApi.includes('finishBuildDraft'));
+assert.ok(draftApi.includes('draftIds'));
+assert.ok(draftApi.includes('masterPayload'));
 const historyLib = readFileSync(new URL('./lib/history.js', import.meta.url), 'utf8');
 assert.ok(historyLib.includes('studio_private.build_drafts'));
 assert.ok(historyLib.includes('claimBuildDraft'));

@@ -10,16 +10,18 @@ async function history() {
     gh('/pulls?state=closed&per_page=100')
   ]);
   const merged = pulls.filter(p => p.merged_at && p.base?.ref === 'main');
-  const cards = issues.filter(i => !i.pull_request).map(read).filter(Boolean);
+  const cards = issues.filter(i => !i.pull_request).map(read).filter(card => card && card.kind !== 'child');
   const rows = [];
   for (const card of cards) {
-    const pr = merged.find(p => p.head?.ref?.startsWith('opencode/issue' + card.number + '-'));
+    const branchPrefix = card.kind === 'master' ? 'opencode/master' + card.number + '-' : 'opencode/issue' + card.number + '-';
+    const pr = merged.find(p => p.head?.ref?.startsWith(branchPrefix));
     if (!pr) continue;
     rows.push({
       issue_number: card.number, title: card.title, what: card.what, risk: card.risk,
       issue_url: card.url, pr_number: pr.number, pr_url: pr.html_url,
       merged_at: pr.merged_at, merge_commit_sha: pr.merge_commit_sha,
-      head_sha: pr.head?.sha, status: 'merged'
+      head_sha: pr.head?.sha, status: 'merged',
+      kind: card.kind, child_count: card.kind === 'master' ? (card.children || []).length : 0
     });
   }
   rows.sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at));
@@ -31,7 +33,8 @@ async function findBuild(issueNumber) {
   const card = read(issue);
   if (!card) throw new Error('This is not a Studio build card.');
   const pulls = await gh('/pulls?state=closed&base=main&per_page=100');
-  const pr = pulls.find(p => p.merged_at && p.head?.ref?.startsWith('opencode/issue' + issueNumber + '-'));
+  const branchPrefix = card.kind === 'master' ? 'opencode/master' + issueNumber + '-' : 'opencode/issue' + issueNumber + '-';
+  const pr = pulls.find(p => p.merged_at && p.head?.ref?.startsWith(branchPrefix));
   if (!pr) throw new Error('No merged pull request was found for this build.');
   return { issue, card, pr };
 }

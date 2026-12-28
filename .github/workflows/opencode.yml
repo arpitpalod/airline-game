@@ -5,6 +5,12 @@ on:
   issue_comment:
     types: [created]
 
+# All master-child steps are triggered on the parent Issue, so this serializes
+# every child of one master while allowing independent masters to run in parallel.
+concurrency:
+  group: studio-build-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
 jobs:
   build:
     # Builds cost money and can change code: only the repository owner may start one.
@@ -40,6 +46,23 @@ jobs:
           EVENT_PATH: ${{ github.event_path }}
         run: |
           set -euo pipefail
+
+          # Master/child Issues use the sequential coordinator; legacy cards keep the original path.
+          ISSUE_BODY="$(jq -r '.issue.body // ""' "$EVENT_PATH")"
+          if printf '%s' "$ISSUE_BODY" | grep -qE '"kind":"(master|child)"'; then
+            node studio/scripts/master-build-orchestrator.js resolve
+            BRANCH="$(grep '^branch=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)"
+            if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+              git fetch origin "$BRANCH"
+              git switch -C "$BRANCH" FETCH_HEAD
+            else
+              git switch -c "$BRANCH"
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            echo "base_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           COMMENT_ISSUE="$(jq -r '.issue.number' "$EVENT_PATH")"
           IS_PR="$(jq -r 'if .issue.pull_request then "true" else "false" end' "$EVENT_PATH")"
@@ -82,6 +105,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          echo "is_master_child=false" >> "$GITHUB_OUTPUT"
+          echo "master_number=$CARD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "child_key=execution" >> "$GITHUB_OUTPUT"
+          echo "master_start=false" >> "$GITHUB_OUTPUT"
+          echo "master_estimate_seconds=99" >> "$GITHUB_OUTPUT"
           echo "card_number=$CARD_NUMBER" >> "$GITHUB_OUTPUT"
           echo "card_title_b64=$(printf '%s' "$CARD_TITLE" | base64 -w0)" >> "$GITHUB_OUTPUT"
           echo "card_body_b64=$(printf '%s' "$CARD_BODY" | base64 -w0)" >> "$GITHUB_OUTPUT"
@@ -90,13 +118,27 @@ jobs:
           echo "model=openrouter/$MODEL_ID" >> "$GITHUB_OUTPUT"
           echo "is_pr=$IS_PR" >> "$GITHUB_OUTPUT"
           echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Report build started
         env:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
-        run: bash studio/scripts/update-build-progress.sh "Starting build" "GitHub Actions accepted the request and is preparing the build environment." || echo "::warning::Could not publish Studio progress; build will continue."
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          MASTER_START: ${{ steps.task.outputs.master_start }}
+        run: |
+          if [ "$IS_MASTER_CHILD" = "true" ]; then
+            if [ "$MASTER_START" = "true" ]; then
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master Issue created" "The master Issue and child plan are recorded in GitHub." building 10 orange false || true
+            else
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master build resumed" "The failed child is being repaired; master progress resumes from its previous position." building 99 green false 1 true || true
+            fi
+            bash studio/scripts/update-build-progress.sh "Child Issue created" "This child has started its turn in the sequential master build." building 10 orange false || true
+          else
+            bash studio/scripts/update-build-progress.sh "Starting build" "GitHub Actions accepted the request and is preparing the build environment." || echo "::warning::Could not publish Studio progress; build will continue."
+          fi
 
       - name: Install OpenCode CLI
         run: |
@@ -142,7 +184,16 @@ jobs:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
-        run: bash studio/scripts/update-build-progress.sh "Analysing and implementing" "OpenCode is reading the specification and source files, then making the requested change." || echo "::warning::Could not publish Studio progress; build will continue."
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          MASTER_START: ${{ steps.task.outputs.master_start }}
+          MASTER_ESTIMATE: ${{ steps.task.outputs.master_estimate_seconds }}
+          CHILD_COUNT: ${{ steps.task.outputs.child_count }}
+        run: |
+          bash studio/scripts/update-build-progress.sh "Analysing and implementing" "OpenCode is implementing this child on the shared master branch." building 99 green true || true
+          if [ "$IS_MASTER_CHILD" = "true" ] && [ "$MASTER_START" = "true" ]; then
+            CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master build in progress" "The master perimeter tracks the complete sequential workflow." building "$MASTER_ESTIMATE" green true "$CHILD_COUNT" || true
+          fi
 
       - name: Start isolated read-only project MCP server
         env:
@@ -169,13 +220,19 @@ jobs:
         env:
           STUDIO_BUILD_SIGNING_KEY: ${{ secrets.STUDIO_BUILD_SIGNING_KEY }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          CHILD_KEY: ${{ steps.task.outputs.child_key }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
           MODEL: ${{ steps.task.outputs.model }}
         run: |
           set -euo pipefail
           MODEL_ID="${MODEL#openrouter/}"
           GATEWAY_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$GATEWAY_TOKEN"
-          PAYLOAD="$(jq -n --arg token "$GATEWAY_TOKEN" --arg model "$MODEL_ID" --argjson issue "$CARD_NUMBER" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" '{action:"start",issue_number:$issue,child_key:"execution",gateway_token:$token,model:$model,workflow_run_id:$run,run_attempt:$attempt}')"
+          LEDGER_ISSUE="$CARD_NUMBER"
+          LEDGER_CHILD="execution"
+          if [ "$IS_MASTER_CHILD" = "true" ]; then LEDGER_ISSUE="$MASTER_NUMBER"; LEDGER_CHILD="$CHILD_KEY"; fi
+          PAYLOAD="$(jq -n --arg token "$GATEWAY_TOKEN" --arg model "$MODEL_ID" --arg child "$LEDGER_CHILD" --argjson issue "$LEDGER_ISSUE" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" '{action:"start",issue_number:$issue,child_key:$child,gateway_token:$token,model:$model,workflow_run_id:$run,run_attempt:$attempt}')"
           RESPONSE="$(curl -sS https://airline-dev-studio.vercel.app/api/build-ledger -H "X-Studio-Build-Key: $STUDIO_BUILD_SIGNING_KEY" -H 'Content-Type: application/json' -d "$PAYLOAD")"
           SESSION_ID="$(printf '%s' "$RESPONSE" | jq -r '.session_id // empty')"
           if [ -z "$SESSION_ID" ]; then
@@ -200,6 +257,11 @@ jobs:
           IS_PR: ${{ steps.task.outputs.is_pr }}
           PR_NUMBER: ${{ steps.task.outputs.pr_number }}
           PROJECT_CONTEXT_FILE: ${{ steps.context.outputs.path }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          CHILD_KEY: ${{ steps.task.outputs.child_key }}
+          CHILD_INDEX: ${{ steps.task.outputs.child_index }}
+          CHILD_COUNT: ${{ steps.task.outputs.child_count }}
         run: |
           set -euo pipefail
           if [ -z "${OPENROUTER_API_KEY:-}" ]; then
@@ -211,7 +273,9 @@ jobs:
           CARD_BODY="$(printf '%s' "$CARD_BODY_B64" | base64 -d)"
           TRIGGER_COMMENT="$(printf '%s' "$COMMENT_B64" | base64 -d)"
 
-          if [ "$IS_PR" = "true" ]; then
+          if [ "$IS_MASTER_CHILD" = "true" ]; then
+            TASK_MODE="This is child $((CHILD_INDEX + 1)) of $CHILD_COUNT in Master Issue #$MASTER_NUMBER. Work only on this child. Commit the completed child as one identifiable commit (include child key $CHILD_KEY in the commit message) and push to the existing shared master integration branch. Do NOT create a pull request; the coordinator creates exactly one final master PR after all children pass. If this is a Fix It run, first inspect the latest failed GitHub Actions run logs and the existing branch diff, identify the root cause, then repair this same child on the same branch and preserve prior commits."
+          elif [ "$IS_PR" = "true" ]; then
             TASK_MODE="This is a fix request on existing pull request #$PR_NUMBER. Stay on the checked-out branch, fix the requested issue, commit and push to this same branch. Do not create a second pull request."
           else
             TASK_MODE="This is a new build card. After the change and checks are complete, commit and push the checked-out branch, then open a pull request against main, using the card title and linking it with Closes #$CARD_NUMBER. Do not merge it."
@@ -258,17 +322,28 @@ jobs:
           - Do not touch Supabase, database rows, migrations, secrets, Vercel settings, or unrelated files unless the card explicitly declares database=true and specifically asks for that work.
           - Never weaken, remove, skip, or rewrite an existing test just to make a build pass.
           - Run the smallest relevant checks. For documentation-only work, at minimum run git diff --check and verify only the permitted file changed.
-          - For a new card, use gh pr create with --base main, --head "$BRANCH", --title "$CARD_TITLE", and a body containing Closes #$CARD_NUMBER. For a fix request, do not create a second PR.
+          - For a master child task, commit and push exactly one identifiable child commit to the shared master branch; never create a child PR.
+          - For a legacy new card, use gh pr create with --base main, --head "$BRANCH", --title "$CARD_TITLE", and a body containing Closes #$CARD_NUMBER. For a fix request, do not create a second PR.
           - Do not merge the pull request. The owner approves Go live in the Studio.
           - Do not claim success unless the changes are committed and pushed and, for a new card, the pull request exists.
-          - If you cannot finish safely, leave the branch unmerged and post the exact blocker with gh issue comment $CARD_NUMBER.
+          - If a business decision, ambiguous requirement, missing approval, or external blocker prevents safe implementation, do not guess and do not commit. Post a comment on the current child Issue containing exactly one structured marker: <!-- studio-build-blocker:{"title":"Short blocker title","description":"What is blocked and why","question":"The precise decision needed","options":["Option A","Option B"]} -->. Then stop; Studio will open a separate recovery chat.
+          - For a normal technical failure that does not need an owner decision, report the exact error and stop without weakening checks.
 
           The branch already checked out is the required Studio branch: $BRANCH.
-          For a new card, create exactly one pull request. For a fix request, update the existing pull request only.
+          For a master child task, never create a pull request; the coordinator creates one master PR after all child commits are complete. For legacy cards, create exactly one PR. For a fix request, update the existing branch/PR only.
           EOF
           )"
 
           opencode run --standalone --model "$MODEL" --agent build --auto "$PROMPT"
+
+      - name: Verify master child commit
+        if: success() && steps.task.outputs.is_master_child == 'true'
+        env:
+          BASE_SHA: ${{ steps.task.outputs.base_sha }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+          CHILD_KEY: ${{ steps.task.outputs.child_key }}
+          CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
+        run: node studio/scripts/verify-child-commit.js
 
       - name: Finalize private build gateway session
         if: always()
@@ -292,10 +367,37 @@ jobs:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
-        run: bash studio/scripts/update-build-progress.sh "Implementation complete" "OpenCode finished its implementation. The workflow is verifying the branch and preparing the pull request." || echo "::warning::Could not publish Studio progress; build will continue."
+        run: bash studio/scripts/update-build-progress.sh "Implementation complete" "OpenCode finished the child implementation. The workflow is verifying its scoped commit before advancing." building 99 green true 1 true || echo "::warning::Could not publish Studio progress; build will continue."
+
+      - name: Advance sequential master build
+        id: advance
+        if: success() && steps.task.outputs.is_master_child == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          CHILD_INDEX: ${{ steps.task.outputs.child_index }}
+          CHILD_COUNT: ${{ steps.task.outputs.child_count }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+        run: |
+          bash studio/scripts/update-build-progress.sh "Child completed" "The child changes are committed and its scoped checks passed." completed 53 green true || true
+          node studio/scripts/master-build-orchestrator.js advance
+
+      - name: Report completed master pull request
+        if: success() && steps.task.outputs.is_master_child == 'true' && steps.advance.outputs.master_complete == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.master_number }}
+          PR_URL: ${{ steps.advance.outputs.pr_url }}
+        run: |
+          bash studio/scripts/update-build-progress.sh "Master pull request created" "All child commits are accumulated in the single master pull request: $PR_URL" completed 99 green false || true
+          gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "Master build ready for review: $PR_URL. All child commits are preserved individually. Nothing has been merged."
 
       - name: Verify pull request
         id: verify
+        if: success() && steps.task.outputs.is_master_child != 'true'
         env:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
@@ -316,7 +418,7 @@ jobs:
           echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
 
       - name: Report pull request to the build card
-        if: success()
+        if: success() && steps.task.outputs.is_master_child != 'true'
         env:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
@@ -329,12 +431,38 @@ jobs:
           bash studio/scripts/update-build-progress.sh "Pull request created" "The pull request is open and GitHub validation checks are running." || echo "::warning::Could not publish Studio progress; build will continue."
 
       - name: Report build failure
-        if: failure() && steps.task.outputs.card_number != ''
+        if: failure()
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           GH_REPOSITORY: ${{ github.repository }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
-          bash studio/scripts/update-build-progress.sh "Build failed" "The workflow stopped before producing a reviewable pull request. Open the run log for the failing step." || true
-          gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "The Studio build did not finish successfully. See the [GitHub Actions run]($GITHUB_SERVER_URL/$GH_REPOSITORY/actions/runs/$GITHUB_RUN_ID) for the exact error. The pull request was not merged."
+          if [ -z "$CARD_NUMBER" ]; then
+            EVENT_BODY="$(gh api "repos/$GH_REPOSITORY/issues/$EVENT_ISSUE_NUMBER" --jq '.body // ""' 2>/dev/null || true)"
+            if printf '%s' "$EVENT_BODY" | grep -q '"kind":"master"'; then
+              CARD_NUMBER="$EVENT_ISSUE_NUMBER"
+              MASTER_NUMBER="$EVENT_ISSUE_NUMBER"
+              IS_MASTER_CHILD="true"
+            else
+              CARD_NUMBER="$EVENT_ISSUE_NUMBER"
+            fi
+          fi
+          BLOCKER_COMMENT="$(gh api "repos/$GH_REPOSITORY/issues/$CARD_NUMBER/comments?per_page=100" --jq '[.[] | select(.body | contains("<!-- studio-build-blocker:"))] | last | .body // empty' 2>/dev/null || true)"
+          if [ -n "$BLOCKER_COMMENT" ]; then
+            bash studio/scripts/update-build-progress.sh "Decision required" "The agent stopped safely and needs an owner decision. Open the blocker discussion from this child card." blocked 53 red false 1 true || true
+            gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "This child is blocked pending an owner decision. Use Discuss blocker in Studio to resolve it."
+          else
+            bash studio/scripts/update-build-progress.sh "Build failed" "The workflow stopped before producing a reviewable deliverable. Open the run log for the failing step." failed 53 red false 1 true || true
+            gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "The child build did not finish successfully. See the [GitHub Actions run]($GITHUB_SERVER_URL/$GH_REPOSITORY/actions/runs/$GITHUB_RUN_ID) for the exact error. Later children remain paused."
+          fi
+          if [ "$IS_MASTER_CHILD" = "true" ]; then
+            if [ -n "$BLOCKER_COMMENT" ]; then
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Owner decision required" "A child is blocked. Later children remain paused until the owner resolves the blocker." blocked 99 red false 1 true || true
+            else
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master build blocked" "A child failed. Later children are paused until Fix It succeeds." failed 99 red false 1 true || true
+            fi
+          fi

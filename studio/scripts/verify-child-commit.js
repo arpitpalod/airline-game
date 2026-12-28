@@ -1,0 +1,28 @@
+import { execFileSync } from 'node:child_process';
+
+const run = args => execFileSync('git', args, { encoding: 'utf8' }).trim();
+const fail = message => { process.stderr.write(message + '\n'); process.exit(1); };
+const base = process.env.BASE_SHA;
+const branch = process.env.BRANCH;
+const key = process.env.CHILD_KEY;
+const encoded = process.env.CARD_BODY_B64;
+if (!base || !branch || !key || !encoded) fail('Missing child commit verification inputs.');
+const cardBody = Buffer.from(encoded, 'base64').toString('utf8');
+const match = cardBody.match(/<!-- card:(\{[\s\S]*?\}) -->/);
+if (!match) fail('Child Issue has no valid Studio card metadata.');
+const card = JSON.parse(match[1]);
+if (card.kind !== 'child' || card.child_key !== key) fail('Child Issue metadata does not match the active child key.');
+const allowed = Array.isArray(card.files) ? card.files.filter(Boolean).map(String) : [];
+if (!allowed.length) fail('The child has no explicit allowed file scope.');
+const count = Number(run(['rev-list', '--count', base + '..HEAD']));
+if (count !== 1) fail('Each child must contribute exactly one commit. Found ' + count + ' commits.');
+const subject = run(['log', '-1', '--format=%s']);
+if (!subject.toLowerCase().includes(key.toLowerCase())) fail('The child commit subject must include child key ' + key + '.');
+const changed = run(['diff', '--name-only', base + '..HEAD']).split('\n').filter(Boolean);
+if (!changed.length) fail('The child commit contains no file changes.');
+const outside = changed.filter(file => !allowed.some(scope => file === scope || file.startsWith(scope.endsWith('/') ? scope : scope + '/')));
+if (outside.length) fail('Child changed files outside its approved scope: ' + outside.join(', '));
+run(['diff', '--check', base + '..HEAD']);
+if (run(['status', '--porcelain'])) fail('The child left uncommitted working-tree changes.');
+run(['push', 'origin', branch]);
+process.stdout.write('Verified one scoped child commit (' + subject + ') and pushed ' + branch + '.\n');
