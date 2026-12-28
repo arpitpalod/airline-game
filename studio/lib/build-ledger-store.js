@@ -201,7 +201,7 @@ export async function reserveBuildSpend(input) {
   const amount = Number(input?.reserved_usd);
   const model = String(input?.model || '').slice(0, 200);
   if (!validIssue(issueNumber) || !validChild(childKey) || !validUuid(requestId) || !validUuid(sessionId)
-    || !Number.isFinite(amount) || amount <= 0 || amount > 0.50 || !model) throw new Error('Invalid model-cost reservation.');
+    || !Number.isFinite(amount) || amount < 0 || amount > 0.50 || !model) throw new Error('Invalid model-cost reservation.');
   return transaction(async client => {
     const run = await ensureRun(client, issueNumber);
     const task = await ensureTask(client, run.id, childKey);
