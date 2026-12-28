@@ -24,6 +24,8 @@ export function calculateRequestReservation({
 } = {}) {
   if (!body || typeof body !== 'object' || typeof body.model !== 'string' || !body.model) throw new Error('A model is required.');
   if (!Array.isArray(body.messages) || body.messages.length === 0) throw new Error('Only chat-completion requests with messages are supported.');
+  const contentParts = body.messages.flatMap(message => Array.isArray(message.content) ? message.content : []);
+  if (contentParts.some(part => !part || typeof part !== 'object' || part.type !== 'text')) throw new Error('Only text model requests are supported by this budget gateway.');
   if (!pricing || number(pricing.prompt) === null || number(pricing.completion) === null) throw new Error('No verified prompt/completion pricing is available for this model. Request blocked.');
   if (body.models || body.route || body.plugins?.length) throw new Error('Fallback model lists, routing overrides and billable plugins are not allowed through the budget gateway.');
   if (body.provider?.allow_fallbacks === true) throw new Error('Provider fallbacks are disabled by the build budget gateway.');
