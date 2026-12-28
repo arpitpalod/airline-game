@@ -225,7 +225,7 @@ jobs:
           # through the server-side Studio gateway. The API key is session-scoped,
           # not an OpenRouter credential, and cannot be used against OpenRouter.
           TMP_CONFIG="$(mktemp)"
-          jq '.providers = (.providers // {}) | .providers.openrouter = ((.providers.openrouter // {}) + {settings: ((.providers.openrouter.settings // {}) + {baseURL: "https://airline-dev-studio.vercel.app/api/openrouter-gateway"})})' opencode.json > "$TMP_CONFIG"
+          jq '.providers = (.providers // {}) | .providers.openrouter = ((.providers.openrouter // {}) + {settings: ((.providers.openrouter.settings // {}) + {baseURL: "https://airline-dev-studio.vercel.app/api/openrouter-gateway/v1"})})' opencode.json > "$TMP_CONFIG"
           mv "$TMP_CONFIG" opencode.json
           grep -q 'https://airline-dev-studio.vercel.app/api/openrouter-gateway' opencode.json
 
