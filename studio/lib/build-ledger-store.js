@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { createHash, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 
 const { Pool } = pg;
 const OWNER = 'studio-owner';
@@ -39,6 +39,26 @@ const validChild = value => /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(String(value || '
 const validUuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ''));
 const round = n => Number(Number(n).toFixed(8));
 const tokenHash = token => createHash('sha256').update(String(token || '')).digest('hex');
+function encryptionKey() {
+  const secret = process.env.STUDIO_BUILD_SIGNING_KEY;
+  if (!secret) throw new Error('STUDIO_BUILD_SIGNING_KEY is required to encrypt build provider credentials.');
+  return createHash('sha256').update('airline-studio-build-provider-key-v1:').update(secret).digest();
+}
+function encryptProviderKey(value) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', encryptionKey(), iv);
+  const ciphertext = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return { ciphertext: ciphertext.toString('base64'), iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64') };
+}
+function decryptProviderKey(value) {
+  if (!value.provider_key_ciphertext || !value.provider_key_iv || !value.provider_key_tag) return null;
+  const decipher = createDecipheriv('aes-256-gcm', encryptionKey(), Buffer.from(value.provider_key_iv, 'base64'));
+  decipher.setAuthTag(Buffer.from(value.provider_key_tag, 'base64'));
+  return Buffer.concat([
+    decipher.update(Buffer.from(value.provider_key_ciphertext, 'base64')),
+    decipher.final()
+  ]).toString('utf8');
+}
 
 async function ensureRun(client, issueNumber) {
   await client.query(`
@@ -133,12 +153,28 @@ export async function startBuildSession(input) {
   });
 }
 
+export async function attachBuildProviderKey(sessionId, providerKey, providerKeyHash) {
+  if (!validUuid(sessionId) || typeof providerKey !== 'string' || !providerKey
+    || typeof providerKeyHash !== 'string' || !providerKeyHash) throw new Error('Invalid temporary provider credential.');
+  const encrypted = encryptProviderKey(providerKey);
+  return transaction(async client => {
+    const result = await client.query(`
+      UPDATE studio_private.build_gateway_sessions
+      SET provider_key_hash=$2, provider_key_ciphertext=$3, provider_key_iv=$4, provider_key_tag=$5
+      WHERE id=$1 AND status='active' AND expires_at>now()
+      RETURNING id
+    `, [sessionId, providerKeyHash, encrypted.ciphertext, encrypted.iv, encrypted.tag]);
+    if (!result.rowCount) throw new Error('Build session expired before provider key could be attached.');
+    return true;
+  });
+}
+
 export async function getBuildSessionByToken(token) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) return null;
   const hash = tokenHash(token);
   return transaction(async client => {
     const found = await client.query(`
-      SELECT s.id AS session_id, s.model, s.workflow_run_id, s.run_attempt, s.expires_at,
+      SELECT s.id AS session_id, s.model, s.provider_key_hash, s.provider_key_ciphertext, s.provider_key_iv, s.provider_key_tag, s.workflow_run_id, s.run_attempt, s.expires_at,
         r.issue_number, r.id AS build_run_id, r.master_cap_usd::float8,
         r.master_spent_usd::float8, r.master_reserved_usd::float8, r.status AS run_status,
         t.id AS task_id, t.child_key, t.child_cap_usd::float8,
@@ -149,7 +185,11 @@ export async function getBuildSessionByToken(token) {
       WHERE s.token_hash=$1 AND s.status='active' AND s.expires_at > now()
       LIMIT 1
     `, [hash]);
-    return found.rows[0] || null;
+    if (!found.rowCount) return null;
+    const row = found.rows[0];
+    const providerApiKey = decryptProviderKey(row);
+    if (!providerApiKey) return null;
+    return { ...row, provider_api_key: providerApiKey };
   });
 }
 
@@ -275,7 +315,7 @@ export async function finalizeBuildSession(input) {
   const outcome = input.outcome === 'success' ? 'completed' : 'failed';
   return transaction(async client => {
     const found = await client.query(`
-      SELECT s.id, r.id AS run_id, r.issue_number, t.id AS task_id, t.child_key
+      SELECT s.id, s.provider_key_hash, r.id AS run_id, r.issue_number, t.id AS task_id, t.child_key
       FROM studio_private.build_gateway_sessions s
       JOIN studio_private.build_runs r ON r.id=s.build_run_id
       JOIN studio_private.build_tasks t ON t.id=s.task_id
@@ -300,6 +340,18 @@ export async function finalizeBuildSession(input) {
         await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [session.task_id, outcome]);
       }
     }
-    return snapshotRows(client, session.issue_number, session.child_key);
+    return { ...(await snapshotRows(client, session.issue_number, session.child_key)), provider_key_hash: session.provider_key_hash };
+  });
+}
+
+export async function clearBuildProviderKey(sessionId) {
+  if (!validUuid(sessionId)) throw new Error('Invalid build gateway session id.');
+  return transaction(async client => {
+    await client.query(`
+      UPDATE studio_private.build_gateway_sessions
+      SET provider_key_ciphertext=NULL, provider_key_iv=NULL, provider_key_tag=NULL
+      WHERE id=$1
+    `, [sessionId]);
+    return true;
   });
 }
