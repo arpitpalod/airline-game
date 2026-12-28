@@ -136,12 +136,17 @@ const buildLedgerMigration = readFileSync(new URL('../supabase/migrations/0089_s
 assert.ok(buildLedgerMigration.includes('studio_private.build_runs'));
 assert.ok(buildLedgerMigration.includes('studio_private.build_gateway_sessions'));
 assert.ok(buildLedgerMigration.includes('token_hash'));
+assert.ok(buildLedgerMigration.includes('provider_key_ciphertext'));
+assert.ok(buildLedgerMigration.includes('provider_key_tag'));
 assert.ok(buildLedgerMigration.includes('studio_history_access'));
 const buildLedgerStore = readFileSync(new URL('./lib/build-ledger-store.js', import.meta.url), 'utf8');
 assert.ok(buildLedgerStore.includes('getBuildSessionByToken'));
 assert.ok(buildLedgerStore.includes('FOR UPDATE'));
 assert.ok(buildLedgerStore.includes('blocked_usage_unknown'));
 const buildLedgerApi = readFileSync(new URL('./api/build-ledger.js', import.meta.url), 'utf8');
+const openRouterKeys = readFileSync(new URL('./lib/openrouter-keys.js', import.meta.url), 'utf8');
+assert.ok(openRouterKeys.includes('limit: 0.25'));
+assert.ok(openRouterKeys.includes('expires_at'));
 assert.ok(buildLedgerApi.includes('STUDIO_BUILD_SIGNING_KEY'));
 assert.ok(buildLedgerApi.includes('same(String(req.headers'));
 assert.ok(!buildLedgerApi.includes('api.github.com'));
@@ -152,7 +157,8 @@ const openRouterModelsRoute = readFileSync(new URL('./api/openrouter-gateway/mod
 assert.ok(openRouterGateway.includes('getBuildSessionByToken'));
 assert.ok(openRouterGateway.includes('reserveBuildSpend'));
 assert.ok(openRouterGateway.includes('settleBuildSpend'));
-assert.ok(openRouterGateway.includes('process.env.OPENROUTER_API_KEY'));
+assert.ok(openRouterGateway.includes('session.provider_api_key'));
+assert.ok(openRouterGateway.includes('getBuildSessionByToken'));
 assert.ok(openRouterGateway.includes('calculateRequestReservation'));
 assert.ok(openRouterChatRoute.includes("'chat/completions'"));
 assert.ok(openRouterModelsRoute.includes("'models'"));
@@ -162,13 +168,14 @@ assert.ok(buildWorkflow.includes('gateway_token'));
 assert.ok(buildWorkflow.includes('STUDIO_BUILD_SIGNING_KEY'));
 const openCodeStep = buildWorkflow.split('Run OpenCode v2')[1].split('Finalize private build gateway session')[0];
 assert.ok(!openCodeStep.includes('STUDIO_BUILD_SIGNING_KEY'), 'The signing secret must not reach OpenCode.');
+assert.ok(!openCodeStep.includes('OPENROUTER_MANAGEMENT_KEY'), 'The provider management key must not reach OpenCode.');
 assert.ok(!buildWorkflow.includes('secrets.OPENROUTER_API_KEY'), 'The real OpenRouter key must never be passed to GitHub Actions/OpenCode.');
 assert.ok(!buildWorkflow.includes('OPENROUTER_MANAGEMENT_KEY'));
 assert.ok(!buildWorkflow.includes('8766'), 'No runner-local gateway may share the OpenCode runner account.');
 
 const syntaxFiles = [
   './lib/build-governance.js', './lib/build-meter.js', './lib/build-ledger-store.js',
-  './lib/openrouter-gateway.js', './api/build-ledger.js',
+  './lib/openrouter-gateway.js', './lib/openrouter-keys.js', './api/build-ledger.js',
   './api/openrouter-gateway/chat/completions.js', './api/openrouter-gateway/models.js'
 ];
 for (const path of syntaxFiles) {
