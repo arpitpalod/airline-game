@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
-import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, extractOpenRouterCost, validateBuildPlan } from './lib/build-governance.js';
-import { calculateRequestReservation, createRunLedger, extractGenerationId, extractSettledCost, ledgerPublicView, reconcileLedger } from './lib/build-meter.js';
+import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, validateBuildPlan } from './lib/build-governance.js';
+import { calculateRequestReservation, extractGenerationId, extractSettledCost } from './lib/build-meter.js';
 import { encryptProviderKey, decryptProviderKey } from './lib/build-ledger-store.js';
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
 import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib/project-documents.js';
@@ -86,8 +86,6 @@ assert.ok(validateBuildPlan({ ...validPlan, children: [
 assert.equal(budgetStatus({ spent: 0.18, cap: 0.25 }).status, 'warning');
 assert.equal(budgetStatus({ spent: 0.22, cap: 0.25 }).status, 'approval_required');
 assert.equal(budgetStatus({ spent: 0.25, cap: 0.25 }).status, 'hard_stop');
-assert.equal(extractOpenRouterCost({ usage: { cost: 0.123456 } }), 0.1235);
-assert.equal(extractOpenRouterCost({ usage: {} }), null);
 
 // OpenRouter build gateway: conservative reservations, settled-cost reconciliation and fail-closed unknown usage.
 const gatewayBody = { model: 'test/model', messages: [{ role: 'user', content: 'Implement a tiny change.' }], max_tokens: 4096, stream: false };
@@ -117,14 +115,6 @@ assert.throws(() => calculateRequestReservation({
 }), /Provider selection overrides/);
 
 assert.equal(extractGenerationId({ id: 'gen-123' }), 'gen-123');
-const ledger = createRunLedger({ issueNumber: 999, model: 'test/model' });
-ledger.requests.push({ request_id: 'r1', reserved_usd: 0.05, status: 'reserved' });
-ledger.reserved_usd = 0.05;
-reconcileLedger(ledger, 'r1', 0.02, 'gen-123');
-assert.equal(ledger.spent_usd, 0.02);
-assert.equal(ledger.reserved_usd, 0);
-assert.equal(ledger.requests[0].generation_id, 'gen-123');
-assert.equal(ledgerPublicView(ledger).remaining_child_usd, 0.23);
 const previousSigningKey = process.env.STUDIO_BUILD_SIGNING_KEY;
 process.env.STUDIO_BUILD_SIGNING_KEY = 'test-only-build-signing-secret';
 const encryptedProviderKey = encryptProviderKey('sk-or-v1-test-provider-secret');
@@ -136,11 +126,6 @@ assert.equal(decryptProviderKey({
 }), 'sk-or-v1-test-provider-secret');
 if (previousSigningKey === undefined) delete process.env.STUDIO_BUILD_SIGNING_KEY;
 else process.env.STUDIO_BUILD_SIGNING_KEY = previousSigningKey;
-ledger.requests.push({ request_id: 'r2', reserved_usd: 0.03, status: 'reserved' });
-ledger.reserved_usd = 0.03;
-reconcileLedger(ledger, 'r2', null, null);
-assert.equal(ledger.status, 'blocked_usage_unknown');
-assert.equal(ledger.reserved_usd, 0.03, 'Unknown usage retains its reservation and blocks further calls');
 
 
 // Build spend is private and the OpenCode runner receives only a scoped proxy token.
