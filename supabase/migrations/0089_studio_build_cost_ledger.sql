@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS studio_private.build_generations (
   task_id uuid NOT NULL REFERENCES studio_private.build_tasks(id) ON DELETE CASCADE,
   session_id uuid NOT NULL REFERENCES studio_private.build_gateway_sessions(id) ON DELETE CASCADE,
   request_id uuid NOT NULL UNIQUE,
+  request_hash text NOT NULL,
   generation_id text,
   model text NOT NULL,
   workflow_run_id bigint,
