@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
+import { spawnSync } from 'node:child_process';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, extractOpenRouterCost, validateBuildPlan } from './lib/build-governance.js';
 import { calculateRequestReservation, createRunLedger, extractGenerationId, extractSettledCost, ledgerPublicView, reconcileLedger } from './lib/build-meter.js';
@@ -159,6 +160,17 @@ assert.ok(buildWorkflow.includes('gateway_token'));
 assert.ok(!buildWorkflow.includes('secrets.OPENROUTER_API_KEY'), 'The real OpenRouter key must never be passed to GitHub Actions/OpenCode.');
 assert.ok(!buildWorkflow.includes('OPENROUTER_MANAGEMENT_KEY'));
 assert.ok(!buildWorkflow.includes('8766'), 'No runner-local gateway may share the OpenCode runner account.');
+
+const syntaxFiles = [
+  './lib/build-governance.js', './lib/build-meter.js', './lib/build-ledger-store.js',
+  './lib/openrouter-gateway.js', './api/build-ledger.js',
+  './api/openrouter-gateway/chat/completions.js', './api/openrouter-gateway/models.js'
+];
+for (const path of syntaxFiles) {
+  const file = new URL(path, import.meta.url).pathname;
+  const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+  assert.equal(result.status, 0, 'Syntax check failed for ' + path + ': ' + (result.stderr || result.stdout));
+}
 
 console.log('studio rules: all passed');
 
