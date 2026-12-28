@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS studio_private.build_tasks (
   spent_usd numeric(14,8) NOT NULL DEFAULT 0 CHECK (spent_usd >= 0),
   reserved_usd numeric(14,8) NOT NULL DEFAULT 0 CHECK (reserved_usd >= 0),
   status text NOT NULL DEFAULT 'active'
-    CHECK (status IN ('active','completed','failed','approval_required','blocked_usage_unknown','over_budget')),
+    CHECK (status IN ('active','warning','completed','failed','approval_required','blocked_usage_unknown','over_budget')),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (build_run_id, child_key)
