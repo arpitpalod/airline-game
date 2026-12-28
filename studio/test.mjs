@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, extractOpenRouterCost, validateBuildPlan } from './lib/build-governance.js';
 import { calculateRequestReservation, createRunLedger, extractGenerationId, extractSettledCost, ledgerPublicView, reconcileLedger } from './lib/build-meter.js';
+import { encryptProviderKey, decryptProviderKey } from './lib/build-ledger-store.js';
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
 import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib/project-documents.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent } from './lib/cards.js';
@@ -124,6 +125,17 @@ assert.equal(ledger.spent_usd, 0.02);
 assert.equal(ledger.reserved_usd, 0);
 assert.equal(ledger.requests[0].generation_id, 'gen-123');
 assert.equal(ledgerPublicView(ledger).remaining_child_usd, 0.23);
+const previousSigningKey = process.env.STUDIO_BUILD_SIGNING_KEY;
+process.env.STUDIO_BUILD_SIGNING_KEY = 'test-only-build-signing-secret';
+const encryptedProviderKey = encryptProviderKey('sk-or-v1-test-provider-secret');
+assert.notEqual(encryptedProviderKey.ciphertext, 'sk-or-v1-test-provider-secret');
+assert.equal(decryptProviderKey({
+  provider_key_ciphertext: encryptedProviderKey.ciphertext,
+  provider_key_iv: encryptedProviderKey.iv,
+  provider_key_tag: encryptedProviderKey.tag
+}), 'sk-or-v1-test-provider-secret');
+if (previousSigningKey === undefined) delete process.env.STUDIO_BUILD_SIGNING_KEY;
+else process.env.STUDIO_BUILD_SIGNING_KEY = previousSigningKey;
 ledger.requests.push({ request_id: 'r2', reserved_usd: 0.03, status: 'reserved' });
 ledger.reserved_usd = 0.03;
 reconcileLedger(ledger, 'r2', null, null);
