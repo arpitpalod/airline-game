@@ -199,7 +199,7 @@ async function handleCompletion(req, res, rawBody) {
     }
     const tail = decoder.decode();
     if (tail) { consume(tail); if (!res.destroyed) res.write(tail); }
-    if (buffer) consume(buffer);
+    if (buffer.trim()) { const finalEvent = buffer; buffer = ''; consume(finalEvent + '\\n\\n'); }
   } finally {
     if (!res.destroyed) res.end();
   }
@@ -211,6 +211,15 @@ async function handleCompletion(req, res, rawBody) {
 
 const server = createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/health') return json(res, fatal ? 503 : 200, { ok: !fatal, status: ledger.status });
+  if (req.method === 'POST' && req.url === '/admin/finalize') {
+    try {
+      let raw = ''; for await (const chunk of req) raw += chunk;
+      const outcome = JSON.parse(raw || '{}').outcome;
+      if (ledger.status === 'running') ledger.status = outcome === 'success' ? 'completed' : 'failed';
+      await persistLedger();
+      return json(res, 200, ledgerPublicView(ledger));
+    } catch (error) { return json(res, 500, { error: { message: String(error?.message || error) } }); }
+  }
   if (req.method === 'GET' && req.url.startsWith('/api/v1/models')) {
     try {
       const upstream = await fetch(API + req.url, { headers: { Authorization: 'Bearer ' + KEY } });
