@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BUILD_BUDGETS } from './build-governance.js';
 
 const money = value => Math.round((Number(value) + Number.EPSILON) * 1e6) / 1e6;
@@ -5,6 +6,10 @@ const number = value => {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
+
+export function requestFingerprint(body) {
+  return createHash('sha256').update(JSON.stringify(body)).digest('hex');
+}
 
 export function extractSettledCost(payload) {
   const value = payload?.usage?.cost ?? payload?.response?.usage?.cost
