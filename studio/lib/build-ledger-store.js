@@ -147,8 +147,8 @@ export async function startBuildSession(input) {
     `, [sessionId, run.id, task.id, hash, input.model, runId, attempt, expires]);
     const runUsed = Number(run.master_spent_usd) + Number(run.master_reserved_usd);
     const taskUsed = Number(task.spent_usd) + Number(task.reserved_usd);
-    await client.query('UPDATE studio_private.build_runs SET status=$2, updated_at=now() WHERE id=$1', [run.id, runUsed >= Number(run.master_cap_usd) * 0.70 ? 'warning' : 'active']);
-    await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [task.id, taskUsed >= Number(task.child_cap_usd) * 0.70 ? 'warning' : 'active']);
+    await client.query('UPDATE studio_private.build_runs SET status=$2, updated_at=now() WHERE id=$1', [run.id, runUsed >= Number(run.master_cap_usd) * 0.85 ? 'approval_required' : runUsed >= Number(run.master_cap_usd) * 0.70 ? 'warning' : 'active']);
+    await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [task.id, taskUsed >= Number(task.child_cap_usd) * 0.85 ? 'approval_required' : taskUsed >= Number(task.child_cap_usd) * 0.70 ? 'warning' : 'active']);
     return { session_id: sessionId, expires_at: expires.toISOString(), ...(await snapshotRows(client, issueNumber, childKey)) };
   });
 }
@@ -225,7 +225,9 @@ export async function reserveBuildSpend(input) {
     }
     const masterUsed = Number(run.master_spent_usd) + Number(run.master_reserved_usd);
     const childUsed = Number(task.spent_usd) + Number(task.reserved_usd);
-    if (masterUsed + amount > Number(run.master_cap_usd) * 0.85 + 1e-8
+    if (masterUsed >= Number(run.master_cap_usd) * 0.85 - 1e-8
+      || childUsed >= Number(task.child_cap_usd) * 0.85 - 1e-8
+      || masterUsed + amount > Number(run.master_cap_usd) * 0.85 + 1e-8
       || childUsed + amount > Number(task.child_cap_usd) * 0.85 + 1e-8) {
       throw new Error('The 85% budget approval threshold has been reached. No model request was authorised.');
     }
