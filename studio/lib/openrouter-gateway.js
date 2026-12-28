@@ -1,0 +1,218 @@
+import { randomUUID } from 'node:crypto';
+import { calculateRequestReservation, extractGenerationId, extractSettledCost } from './build-meter.js';
+import { getBuildSessionByToken, reserveBuildSpend, settleBuildSpend } from './build-ledger-store.js';
+
+const API = 'https://openrouter.ai/api/v1';
+const KEY = process.env.OPENROUTER_API_KEY;
+const pricingCache = new Map();
+
+async function readBody(req, limit = 20 * 1024 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new Error('Request body exceeds 20 MB.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+function sendJson(res, status, payload) {
+  if (res.headersSent || res.destroyed) return;
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.end(JSON.stringify(payload));
+}
+function bearer(req) {
+  return /^Bearer ([a-f0-9]{64})$/i.exec(String(req.headers.authorization || ''))?.[1] || '';
+}
+function rejectUnsupported(body, session) {
+  const content = body.messages?.flatMap(message => Array.isArray(message.content) ? message.content : []) || [];
+  if (content.some(part => part?.type !== 'text')) throw new Error('Image/audio/video content is not supported by the metered text gateway.');
+  if (!Array.isArray(body.messages) || !body.messages.length) throw new Error('Only chat-completion requests with messages are supported.');
+  if (body.model !== session.model) throw new Error('This build session is authorised for model ' + session.model + ' only.');
+  if (body.models || body.route || body.plugins?.length) throw new Error('Fallback model lists, routing overrides and billable plugins are disabled.');
+  if (body.provider && Object.keys(body.provider).some(key => key !== 'allow_fallbacks')) throw new Error('Provider selection overrides are not allowed.');
+  if (body.modalities?.some?.(m => m !== 'text')) throw new Error('Only text model requests are supported.');
+}
+async function pricingFor(model) {
+  const cached = pricingCache.get(model);
+  if (cached && cached.expires_at > Date.now()) return cached.pricing;
+  if (!KEY) throw new Error('Studio OpenRouter server credential is not configured.');
+  const response = await fetch(API + '/models', { headers: { Authorization: 'Bearer ' + KEY }, signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error('Could not retrieve current OpenRouter model pricing (' + response.status + ').');
+  const payload = await response.json();
+  const found = payload.data?.find(item => item.id === model);
+  if (!found?.pricing) throw new Error('No published OpenRouter pricing was found for ' + model + '. Request blocked.');
+  const pricing = {
+    prompt: found.pricing.prompt, completion: found.pricing.completion,
+    input_cache_write: found.pricing.input_cache_write,
+    internal_reasoning: found.pricing.internal_reasoning,
+    request: found.pricing.request
+  };
+  pricingCache.set(model, { pricing, expires_at: Date.now() + 5 * 60_000 });
+  return pricing;
+}
+async function generationCost(id) {
+  if (!id || !KEY) return null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 1000));
+    try {
+      const response = await fetch(API + '/generation?id=' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + KEY }, signal: AbortSignal.timeout(10_000) });
+      if (!response.ok) continue;
+      const payload = await response.json();
+      const cost = extractSettledCost(payload);
+      if (cost !== null) return cost;
+    } catch {}
+  }
+  return null;
+}
+async function settle(requestId, actual, generationId, promptTokens, completionTokens) {
+  await settleBuildSpend({
+    request_id: requestId, actual_usd: actual, generation_id: generationId,
+    prompt_tokens: promptTokens, completion_tokens: completionTokens
+  });
+}
+async function proxyModels(req, res) {
+  const query = req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+  const response = await fetch(API + '/models' + query, {
+    headers: { Authorization: 'Bearer ' + KEY }, signal: AbortSignal.timeout(20_000)
+  });
+  const body = await response.arrayBuffer();
+  res.statusCode = response.status;
+  res.setHeader('Content-Type', response.headers.get('content-type') || 'application/json');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.end(Buffer.from(body));
+}
+async function proxyCompletion(req, res, session, body) {
+  rejectUnsupported(body, session);
+  const pricing = await pricingFor(body.model);
+  const reservation = calculateRequestReservation({
+    body, pricing,
+    childSpent: Number(session.spent_usd || 0),
+    childReserved: Number(session.reserved_usd || 0),
+    masterSpent: Number(session.master_spent_usd || 0),
+    masterReserved: Number(session.master_reserved_usd || 0),
+    childCap: Number(session.child_cap_usd),
+    masterCap: Number(session.master_cap_usd)
+  });
+  const requestId = randomUUID();
+  await reserveBuildSpend({
+    issue_number: Number(session.issue_number), child_key: session.child_key,
+    session_id: session.session_id, request_id: requestId,
+    reserved_usd: reservation.reservation, model: body.model,
+    workflow_run_id: session.workflow_run_id, run_attempt: session.run_attempt
+  });
+
+  let upstream;
+  try {
+    upstream = await fetch(API + '/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json',
+        Accept: body.stream ? 'text/event-stream' : 'application/json'
+      },
+      body: JSON.stringify(reservation.forwardedBody),
+      signal: AbortSignal.timeout(250_000)
+    });
+  } catch (error) {
+    await settle(requestId, null, null, null, null);
+    throw new Error('OpenRouter request outcome is unknown. Its reservation remains locked and this build is blocked: ' + String(error?.message || error));
+  }
+
+  if (!upstream.ok) {
+    const text = await upstream.text();
+    let payload; try { payload = JSON.parse(text); } catch {}
+    const generationId = extractGenerationId(payload);
+    const actual = extractSettledCost(payload) ?? await generationCost(generationId);
+    await settle(requestId, actual, generationId, payload?.usage?.prompt_tokens, payload?.usage?.completion_tokens);
+    res.statusCode = upstream.status;
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
+    res.end(text);
+    return;
+  }
+
+  if (!body.stream) {
+    const text = await upstream.text();
+    let payload; try { payload = JSON.parse(text); } catch { payload = null; }
+    const generationId = extractGenerationId(payload);
+    const actual = extractSettledCost(payload) ?? await generationCost(generationId);
+    await settle(requestId, actual, generationId, payload?.usage?.prompt_tokens, payload?.usage?.completion_tokens);
+    res.statusCode = upstream.status;
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.end(text);
+    return;
+  }
+
+  res.statusCode = upstream.status;
+  res.setHeader('Content-Type', upstream.headers.get('content-type') || 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+  const reader = upstream.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '', generationId = null, actual = null, promptTokens = null, completionTokens = null;
+  const consume = chunk => {
+    buffer += chunk.replace(/\r\n/g, '\n');
+    const events = buffer.split('\n\n');
+    buffer = events.pop() || '';
+    for (const event of events) for (const line of event.split('\n')) {
+      if (!line.startsWith('data:')) continue;
+      const value = line.slice(5).trim();
+      if (!value || value === '[DONE]') continue;
+      try {
+        const payload = JSON.parse(value);
+        generationId = extractGenerationId(payload) || generationId;
+        actual = extractSettledCost(payload) ?? actual;
+        promptTokens = payload.usage?.prompt_tokens ?? promptTokens;
+        completionTokens = payload.usage?.completion_tokens ?? completionTokens;
+      } catch {}
+    }
+  };
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const chunk = decoder.decode(value, { stream: true });
+      consume(chunk);
+      if (!res.destroyed) res.write(Buffer.from(chunk));
+    }
+    const tail = decoder.decode();
+    if (tail) { consume(tail); if (!res.destroyed) res.write(tail); }
+    if (buffer.trim()) {
+      const last = buffer;
+      buffer = '';
+      consume(last + '\n\n');
+    }
+  } catch (error) {
+    await settle(requestId, null, generationId, promptTokens, completionTokens);
+    throw error;
+  } finally {
+    if (!res.destroyed) res.end();
+  }
+  actual = actual ?? await generationCost(generationId);
+  await settle(requestId, actual, generationId, promptTokens, completionTokens);
+}
+
+export async function handleOpenRouterGateway(req, res, route) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    if (!KEY) return sendJson(res, 503, { error: { message: 'OpenRouter is not configured on the Studio server.' } });
+    const token = bearer(req);
+    if (!token) return sendJson(res, 401, { error: { message: 'A valid build-scoped gateway token is required.' } });
+    const session = await getBuildSessionByToken(token);
+    if (!session) return sendJson(res, 401, { error: { message: 'Build gateway session is expired or revoked.' } });
+    if (route === 'models' && req.method === 'GET') return await proxyModels(req, res);
+    if (route !== 'chat/completions' || req.method !== 'POST') return sendJson(res, 404, { error: { message: 'Unsupported gateway route.' } });
+    const raw = await readBody(req);
+    let body;
+    try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: { message: 'Invalid JSON request body.' } }); }
+    await proxyCompletion(req, res, session, body);
+  } catch (error) {
+    const message = String(error?.message || 'OpenRouter gateway failed.');
+    const status = /budget|threshold|blocked|approval|over.?budget|in flight|unknown|reservation/i.test(message) ? 402 : 502;
+    if (!res.headersSent) sendJson(res, status, { error: { message } });
+    else if (!res.destroyed) res.end();
+  }
+}
