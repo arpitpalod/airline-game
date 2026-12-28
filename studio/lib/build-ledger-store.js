@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const { Pool } = pg;
 const OWNER = 'studio-owner';
@@ -9,7 +9,7 @@ function dbPool() {
   if (!url) throw new Error('Private build ledger is unavailable: STUDIO_WRITER_URL is not configured.');
   if (!pool) {
     pool = new Pool({
-      connectionString: url, ssl: { rejectUnauthorized: false }, max: 2,
+      connectionString: url, ssl: { rejectUnauthorized: false }, max: 3,
       idleTimeoutMillis: 10_000, connectionTimeoutMillis: 8_000,
       statement_timeout: 8_000, query_timeout: 10_000,
       application_name: 'airline-studio-build-ledger'
@@ -38,6 +38,7 @@ const validIssue = n => Number.isSafeInteger(n) && n > 0;
 const validChild = value => /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(String(value || ''));
 const validUuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ''));
 const round = n => Number(Number(n).toFixed(8));
+const tokenHash = token => createHash('sha256').update(String(token || '')).digest('hex');
 
 async function ensureRun(client, issueNumber) {
   await client.query(`
@@ -89,9 +90,63 @@ export async function getBuildLedger({ issue_number, child_key = 'execution' }) 
   if (!validIssue(issue_number) || !validChild(child_key)) throw new Error('Invalid build ledger identity.');
   return transaction(async client => {
     const run = await ensureRun(client, issue_number);
-    const task = await ensureTask(client, run.id, child_key);
-    const data = await snapshotRows(client, issue_number, child_key);
-    return data;
+    await ensureTask(client, run.id, child_key);
+    return snapshotRows(client, issue_number, child_key);
+  });
+}
+
+export async function startBuildSession(input) {
+  const issueNumber = Number(input?.issue_number);
+  const childKey = input?.child_key || 'execution';
+  const token = String(input?.gateway_token || '');
+  const runId = Number(input?.workflow_run_id);
+  const attempt = Number(input?.run_attempt) || 1;
+  if (!validIssue(issueNumber) || !validChild(childKey) || !/^[a-f0-9]{64}$/i.test(token)
+    || !Number.isSafeInteger(runId) || runId < 1 || !Number.isSafeInteger(attempt) || attempt < 1) {
+    throw new Error('Invalid build gateway session request.');
+  }
+  return transaction(async client => {
+    const run = await ensureRun(client, issueNumber);
+    const task = await ensureTask(client, run.id, childKey);
+    await client.query(`
+      UPDATE studio_private.build_gateway_sessions SET status='expired', finished_at=now()
+      WHERE build_run_id=$1 AND status='active' AND expires_at <= now()
+    `, [run.id]);
+    if (['blocked_usage_unknown','over_budget','approval_required'].includes(run.status)
+      || ['blocked_usage_unknown','over_budget','approval_required'].includes(task.status)) {
+      throw new Error('Build budget is blocked (' + run.status + '/' + task.status + '). Owner approval or usage reconciliation is required.');
+    }
+    const hash = tokenHash(token);
+    const sessionId = randomUUID();
+    const expires = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    await client.query(`
+      INSERT INTO studio_private.build_gateway_sessions
+        (id, build_run_id, task_id, token_hash, workflow_run_id, run_attempt, expires_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7)
+    `, [sessionId, run.id, task.id, hash, runId, attempt, expires]);
+    await client.query(`UPDATE studio_private.build_runs SET status='active', updated_at=now() WHERE id=$1`, [run.id]);
+    await client.query(`UPDATE studio_private.build_tasks SET status='active', updated_at=now() WHERE id=$1`, [task.id]);
+    return { session_id: sessionId, expires_at: expires.toISOString(), ...(await snapshotRows(client, issueNumber, childKey)) };
+  });
+}
+
+export async function getBuildSessionByToken(token) {
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) return null;
+  const hash = tokenHash(token);
+  return transaction(async client => {
+    const found = await client.query(`
+      SELECT s.id AS session_id, s.workflow_run_id, s.run_attempt, s.expires_at,
+        r.issue_number, r.id AS build_run_id, r.master_cap_usd::float8,
+        r.master_spent_usd::float8, r.master_reserved_usd::float8, r.status AS run_status,
+        t.id AS task_id, t.child_key, t.child_cap_usd::float8,
+        t.spent_usd::float8, t.reserved_usd::float8, t.status AS task_status
+      FROM studio_private.build_gateway_sessions s
+      JOIN studio_private.build_runs r ON r.id=s.build_run_id
+      JOIN studio_private.build_tasks t ON t.id=s.task_id
+      WHERE s.token_hash=$1 AND s.status='active' AND s.expires_at > now()
+      LIMIT 1
+    `, [hash]);
+    return found.rows[0] || null;
   });
 }
 
@@ -99,15 +154,27 @@ export async function reserveBuildSpend(input) {
   const issueNumber = Number(input?.issue_number);
   const childKey = input?.child_key || 'execution';
   const requestId = input?.request_id;
+  const sessionId = input?.session_id;
   const amount = Number(input?.reserved_usd);
   const model = String(input?.model || '').slice(0, 200);
-  if (!validIssue(issueNumber) || !validChild(childKey) || !validUuid(requestId)
+  if (!validIssue(issueNumber) || !validChild(childKey) || !validUuid(requestId) || !validUuid(sessionId)
     || !Number.isFinite(amount) || amount <= 0 || amount > 0.50 || !model) throw new Error('Invalid model-cost reservation.');
   return transaction(async client => {
     const run = await ensureRun(client, issueNumber);
     const task = await ensureTask(client, run.id, childKey);
-    const duplicate = await client.query('SELECT status, reserved_usd::float8 FROM studio_private.build_generations WHERE request_id=$1', [requestId]);
+    const session = await client.query(`
+      SELECT id FROM studio_private.build_gateway_sessions
+      WHERE id=$1 AND build_run_id=$2 AND task_id=$3 AND status='active' AND expires_at>now()
+      FOR UPDATE
+    `, [sessionId, run.id, task.id]);
+    if (!session.rowCount) throw new Error('Build gateway session has expired or been revoked.');
+    const duplicate = await client.query('SELECT status FROM studio_private.build_generations WHERE request_id=$1', [requestId]);
     if (duplicate.rowCount) return snapshotRows(client, issueNumber, childKey);
+    const inFlight = await client.query(`
+      SELECT request_id FROM studio_private.build_generations
+      WHERE build_run_id=$1 AND status='reserved' LIMIT 1 FOR UPDATE
+    `, [run.id]);
+    if (inFlight.rowCount) throw new Error('Another model request is still in flight for this build. Wait for it to settle before continuing.');
     if (['blocked_usage_unknown','over_budget','approval_required'].includes(run.status)
       || ['blocked_usage_unknown','over_budget','approval_required'].includes(task.status)) {
       throw new Error('Build budget is blocked (' + run.status + '/' + task.status + '). Owner approval or usage reconciliation is required.');
@@ -118,10 +185,10 @@ export async function reserveBuildSpend(input) {
       || childUsed + amount > Number(task.child_cap_usd) * 0.85 + 1e-8) {
       throw new Error('The 85% budget approval threshold has been reached. No model request was authorised.');
     }
-    const taskUpdate = await client.query(`
+    await client.query(`
       UPDATE studio_private.build_tasks
       SET reserved_usd=reserved_usd+$2, status='active', updated_at=now()
-      WHERE id=$1 RETURNING id
+      WHERE id=$1
     `, [task.id, amount]);
     await client.query(`
       UPDATE studio_private.build_runs
@@ -130,10 +197,10 @@ export async function reserveBuildSpend(input) {
     `, [run.id, amount]);
     await client.query(`
       INSERT INTO studio_private.build_generations
-        (build_run_id, task_id, request_id, model, workflow_run_id, run_attempt, reserved_usd, metadata)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
-    `, [run.id, task.id, requestId, model, Number(input.workflow_run_id) || null, Number(input.run_attempt) || null, amount,
-      JSON.stringify({ source: 'opencode-budget-gateway' })]);
+        (build_run_id, task_id, session_id, request_id, model, workflow_run_id, run_attempt, reserved_usd, metadata)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
+    `, [run.id, task.id, sessionId, requestId, model, Number(input.workflow_run_id) || null,
+      Number(input.run_attempt) || null, amount, JSON.stringify({ source: 'vercel-openrouter-budget-gateway' })]);
     return snapshotRows(client, issueNumber, childKey);
   });
 }
@@ -202,20 +269,37 @@ export async function settleBuildSpend(input) {
   });
 }
 
-export async function finalizeBuildLedger(input) {
-  const issueNumber = Number(input?.issue_number);
-  const childKey = input?.child_key || 'execution';
-  if (!validIssue(issueNumber) || !validChild(childKey)) throw new Error('Invalid build ledger identity.');
+export async function finalizeBuildSession(input) {
+  const sessionId = input?.session_id;
+  if (!validUuid(sessionId)) throw new Error('Invalid build gateway session id.');
   const outcome = input.outcome === 'success' ? 'completed' : 'failed';
   return transaction(async client => {
-    const run = await ensureRun(client, issueNumber);
-    const task = await ensureTask(client, run.id, childKey);
-    if (!['blocked_usage_unknown','over_budget','approval_required'].includes(run.status)) {
-      await client.query('UPDATE studio_private.build_runs SET status=$2, updated_at=now() WHERE id=$1', [run.id, outcome]);
+    const found = await client.query(`
+      SELECT s.id, r.id AS run_id, r.issue_number, t.id AS task_id, t.child_key
+      FROM studio_private.build_gateway_sessions s
+      JOIN studio_private.build_runs r ON r.id=s.build_run_id
+      JOIN studio_private.build_tasks t ON t.id=s.task_id
+      WHERE s.id=$1 FOR UPDATE OF s, r, t
+    `, [sessionId]);
+    if (!found.rowCount) throw new Error('Build gateway session not found.');
+    const session = found.rows[0];
+    await client.query(`
+      UPDATE studio_private.build_gateway_sessions SET status=$2, finished_at=now()
+      WHERE id=$1 AND status='active'
+    `, [sessionId, outcome]);
+    const active = await client.query(`
+      SELECT count(*)::int AS n FROM studio_private.build_gateway_sessions
+      WHERE build_run_id=$1 AND status='active' AND expires_at>now()
+    `, [session.run_id]);
+    if (!active.rows[0].n) {
+      const state = await snapshotRows(client, session.issue_number, session.child_key);
+      if (!['blocked_usage_unknown','over_budget','approval_required'].includes(state.run.status)) {
+        await client.query('UPDATE studio_private.build_runs SET status=$2, updated_at=now() WHERE id=$1', [session.run_id, outcome]);
+      }
+      if (!['blocked_usage_unknown','over_budget','approval_required'].includes(state.task.status)) {
+        await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [session.task_id, outcome]);
+      }
     }
-    if (!['blocked_usage_unknown','over_budget','approval_required'].includes(task.status)) {
-      await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [task.id, outcome]);
-    }
-    return snapshotRows(client, issueNumber, childKey);
+    return snapshotRows(client, session.issue_number, session.child_key);
   });
 }
