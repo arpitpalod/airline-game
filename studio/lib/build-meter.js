@@ -14,7 +14,8 @@ export function extractSettledCost(payload) {
 
 export function extractGenerationId(payload) {
   return typeof payload?.id === 'string' && payload.id.trim() ? payload.id.trim()
-    : typeof payload?.data?.id === 'string' && payload.data.id.trim() ? payload.data.id.trim() : null;
+    : typeof payload?.data?.id === 'string' && payload.data.id.trim() ? payload.data.id.trim()
+    : typeof payload?.response?.id === 'string' && payload.response.id.trim() ? payload.response.id.trim() : null;
 }
 
 export function calculateRequestReservation({
@@ -70,59 +71,3 @@ export function calculateRequestReservation({
   };
 }
 
-export function createRunLedger({ issueNumber, model, childId = 'execution' } = {}) {
-  return {
-    version: 1,
-    issue_number: issueNumber,
-    model,
-    child_id: childId,
-    child_cap_usd: BUILD_BUDGETS.child_hard_cap,
-    master_cap_usd: BUILD_BUDGETS.master_hard_cap,
-    warning_threshold: BUILD_BUDGETS.warning_at,
-    approval_threshold: BUILD_BUDGETS.approval_required_at,
-    status: 'running',
-    spent_usd: 0,
-    reserved_usd: 0,
-    requests: [],
-    updated_at: new Date().toISOString()
-  };
-}
-
-export function reconcileLedger(ledger, requestId, actualCost, generationId = null) {
-  const request = ledger.requests.find(item => item.request_id === requestId);
-  if (!request) throw new Error('Unknown budget reservation.');
-  if (actualCost === null || actualCost === undefined) {
-    request.status = 'usage_unknown';
-    request.actual_usd = null;
-    request.generation_id = generationId || request.generation_id || null;
-    ledger.status = 'blocked_usage_unknown';
-    ledger.updated_at = new Date().toISOString();
-    return ledger;
-  }
-  const actual = number(actualCost);
-  if (actual === null) throw new Error('Invalid settled OpenRouter cost.');
-  ledger.reserved_usd = money(Math.max(0, ledger.reserved_usd - request.reserved_usd));
-  ledger.spent_usd = money(ledger.spent_usd + actual);
-  request.actual_usd = money(actual);
-  request.generation_id = generationId || request.generation_id || null;
-  request.status = 'settled';
-  request.settled_at = new Date().toISOString();
-  if (actual > request.reserved_usd + 1e-6) request.reservation_overrun = true;
-  if (ledger.spent_usd > ledger.child_cap_usd || ledger.spent_usd > ledger.master_cap_usd) ledger.status = 'over_budget';
-  ledger.updated_at = new Date().toISOString();
-  return ledger;
-}
-
-export function ledgerPublicView(ledger) {
-  return {
-    version: ledger.version, issue_number: ledger.issue_number, model: ledger.model,
-    child_id: ledger.child_id, child_cap_usd: ledger.child_cap_usd, master_cap_usd: ledger.master_cap_usd,
-    status: ledger.status, spent_usd: ledger.spent_usd, reserved_usd: ledger.reserved_usd,
-    remaining_child_usd: money(Math.max(0, ledger.child_cap_usd - ledger.spent_usd - ledger.reserved_usd)),
-    remaining_master_usd: money(Math.max(0, ledger.master_cap_usd - ledger.spent_usd - ledger.reserved_usd)),
-    requests: ledger.requests.map(({ request_id, model, generation_id, reserved_usd, actual_usd, status, prompt_tokens, completion_tokens, started_at, settled_at, reservation_overrun }) => ({
-      request_id, model, generation_id, reserved_usd, actual_usd, status, prompt_tokens, completion_tokens, started_at, settled_at, reservation_overrun: !!reservation_overrun
-    })),
-    updated_at: ledger.updated_at
-  };
-}
