@@ -83,6 +83,8 @@ const manyChildrenPlan = { estimated_cost: 0.13, children: Array.from({ length: 
 })) };
 assert.equal(validateBuildPlan(manyChildrenPlan).valid, true, 'Decomposition is constrained by the budget and dependencies, not an arbitrary child-count ceiling.');
 assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: 0.60 }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: null }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: '0.20' })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: 0.30 })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: [] })) }).valid, false);
 assert.ok(validateBuildPlan({ ...validPlan, children: [
