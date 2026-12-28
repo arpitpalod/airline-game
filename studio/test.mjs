@@ -143,7 +143,7 @@ assert.ok(buildLedgerStore.includes('FOR UPDATE'));
 assert.ok(buildLedgerStore.includes('blocked_usage_unknown'));
 const buildLedgerApi = readFileSync(new URL('./api/build-ledger.js', import.meta.url), 'utf8');
 assert.ok(buildLedgerApi.includes('STUDIO_BUILD_SIGNING_KEY'));
-assert.ok(buildLedgerApi.includes('same(req.headers'));
+assert.ok(buildLedgerApi.includes('same(String(req.headers'));
 assert.ok(!buildLedgerApi.includes('api.github.com'));
 assert.ok(buildLedgerApi.includes('startBuildSession'));
 const openRouterGateway = readFileSync(new URL('./lib/openrouter-gateway.js', import.meta.url), 'utf8');
