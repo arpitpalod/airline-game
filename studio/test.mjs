@@ -77,6 +77,11 @@ const validPlan = { estimated_cost: 0.40, children: [
   { id: 'ui', objective: 'Build UI', deliverable: 'UI PR', acceptance_criteria: 'Tests pass', allowed_files: ['studio/'], dependencies: ['schema'], estimated_cost: 0.20 }
 ] };
 assert.equal(validateBuildPlan(validPlan).valid, true);
+const manyChildrenPlan = { estimated_cost: 0.13, children: Array.from({ length: 13 }, (_, i) => ({
+  id: 'child-' + i, objective: 'Complete scoped part ' + i, deliverable: 'Part ' + i + ' result',
+  acceptance_criteria: 'Part ' + i + ' validated', allowed_files: ['studio/'], dependencies: [], estimated_cost: 0.01
+})) };
+assert.equal(validateBuildPlan(manyChildrenPlan).valid, true, 'Decomposition is constrained by the budget and dependencies, not an arbitrary child-count ceiling.');
 assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: 0.60 }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: 0.30 })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: [] })) }).valid, false);
