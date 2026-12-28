@@ -1,6 +1,6 @@
 # Build Orchestration and Cost Governance
 
-**Status:** implementation contract, version 1.  
+**Status:** version 1; shared contract and server-side OpenRouter metering gateway implemented for GitHub Actions OpenCode builds.  
 **Currency:** USD.  
 **Defaults:** $0.25 hard cap per child task; $0.50 hard cap per master build.
 
@@ -40,9 +40,9 @@ A token-only estimate is not actual spend. Estimated cost must be labelled as an
 
 ## Runtime enforcement requirement
 
-Prompt instructions alone are not a hard cap. The production implementation must put every OpenCode model request through a budget gateway that reserves cost before forwarding, accounts for concurrent in-flight requests, reconciles provider usage, releases unused reservation and rejects requests that would exceed the child or master cap. Missing/unknown pricing or usage must fail closed or be explicitly marked unresolved; it must never silently bypass the cap.
+Prompt instructions alone are not a hard cap. The GitHub Actions OpenCode workflow now routes requests through a server-side Vercel OpenRouter-compatible gateway. OpenCode receives only a short-lived, build-scoped token; the real OpenRouter credential remains in Vercel. The gateway reserves against the private, issue-level Supabase ledger before forwarding, serializes model requests per build, limits the selected model, clamps output tokens using published model pricing, and reconciles actual cost using OpenRouter usage/generation metadata. The ledger persists across workflow retries for the same build issue. Unknown pricing or usage fails closed; an unsettled reservation is retained and blocks further requests.
 
-The shared module in this PR exports policy and validates plans, but its enforcement status is deliberately policy_only. The existing OpenCode workflow must not be described as hard-capped until the gateway and persistent ledger are connected and tested.
+The gateway applies to OpenCode Build tasks only. Normal Studio chat inference is billed separately and is not included in the $0.25/$0.50 build budgets. The 85% threshold stops new requests and requires owner approval; an already in-flight provider request may finish before its actual charge is reconciled. Therefore the ledger reports actual settled spend separately from reservations and never presents pending usage as zero.
 
 ## Reuse and context efficiency
 
