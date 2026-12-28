@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS studio_private.build_gateway_sessions (
   build_run_id uuid NOT NULL REFERENCES studio_private.build_runs(id) ON DELETE CASCADE,
   task_id uuid NOT NULL REFERENCES studio_private.build_tasks(id) ON DELETE CASCADE,
   token_hash text NOT NULL UNIQUE,
+  model text NOT NULL,
   workflow_run_id bigint NOT NULL,
   run_attempt integer NOT NULL DEFAULT 1,
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','completed','failed','expired')),
