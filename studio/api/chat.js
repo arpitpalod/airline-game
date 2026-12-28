@@ -250,7 +250,7 @@ export default async function handler(req, res) {
       cost += d.usage?.cost || 0;
       const message = d.choices[0].message;
       if (!message.tool_calls?.length) {
-        if (!cards.length && !questions && isExplicitBuildIntent(messages)) {
+        if (!cards.length && !questions && (messages.some(m => m?.role === 'user' && typeof m.content === 'string' && m.content.includes('STUDIO_CHILD_RECOVERY')) && isExplicitBuildIntent(messages) || /(?:create|make|draft|propose) (?:a )?build card|add (?:this|it|the card) (?:to|into) (?:the )?backlog|build card\\s*:/i.test(String([...messages].reverse().find(m => m?.role === 'user')?.content || ''))) {
           const recovered = await recoverExplicitCardProposal(model, chat, message);
           cards = recovered.cards;
           cost += recovered.cost;
