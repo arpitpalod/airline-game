@@ -54,6 +54,7 @@ async function persistLedger() {
       const created = await github('/issues/' + ISSUE + '/comments', { method: 'POST', body: JSON.stringify({ body }) });
       commentId = created.id;
     }
+  }
   } catch (error) { fatal = new Error('Persistent cost ledger unavailable; fail-closed: ' + String(error?.message || error)); throw fatal; }
 }
 async function pricingFor(model) {
