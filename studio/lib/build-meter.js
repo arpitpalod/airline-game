@@ -26,6 +26,7 @@ export function calculateRequestReservation({
   if (!Array.isArray(body.messages) || body.messages.length === 0) throw new Error('Only chat-completion requests with messages are supported.');
   if (!pricing || number(pricing.prompt) === null || number(pricing.completion) === null) throw new Error('No verified prompt/completion pricing is available for this model. Request blocked.');
   if (body.models || body.route || body.plugins?.length) throw new Error('Fallback model lists, routing overrides and billable plugins are not allowed through the budget gateway.');
+  if (body.provider && Object.keys(body.provider).some(key => key !== 'allow_fallbacks')) throw new Error('Provider selection overrides are not allowed through the budget gateway.');
   if (body.modalities?.some?.(m => m !== 'text')) throw new Error('Only text model requests are supported by this budget gateway.');
   const serialised = JSON.stringify(body);
   // UTF-8 bytes are a conservative upper bound for tokenizer byte pieces;
@@ -33,7 +34,8 @@ export function calculateRequestReservation({
   const inputUpperBound = Buffer.byteLength(serialised, 'utf8') + safetyOverheadTokens;
   const promptRate = Math.max(number(pricing.prompt), number(pricing.input_cache_write) ?? 0);
   const completionRate = Math.max(number(pricing.completion), number(pricing.internal_reasoning) ?? 0);
-  const promptUpperCost = inputUpperBound * promptRate;
+  const requestFee = number(pricing.request) ?? 0;
+  const promptUpperCost = inputUpperBound * promptRate + requestFee;
   const childUsed = Number(childSpent) + Number(childReserved);
   const masterUsed = Number(masterSpent) + Number(masterReserved);
   const available = Math.max(0, Math.min(
@@ -55,6 +57,7 @@ export function calculateRequestReservation({
     || masterProjected > masterCap * BUILD_BUDGETS.approval_required_at + 1e-9) throw new Error('Request would cross the 85% approval threshold. No model request was sent.');
   const forwardedBody = { ...body, max_tokens: outputLimit };
   delete forwardedBody.max_completion_tokens;
+  forwardedBody.provider = { ...(forwardedBody.provider || {}), allow_fallbacks: false };
   if (forwardedBody.stream) forwardedBody.stream_options = { ...(forwardedBody.stream_options || {}), include_usage: true };
   return {
     forwardedBody, reservation: reserve, input_upper_bound_tokens: inputUpperBound,
