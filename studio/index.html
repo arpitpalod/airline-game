@@ -17,6 +17,7 @@ main,#board{flex:1;min-height:0;overflow:auto;width:100%;max-width:900px;margin:
 #log{display:flex;flex-direction:column;gap:25px;align-items:stretch}
 .m{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;align-self:stretch;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:#e5e5e5;line-height:1.75;box-shadow:none;font-size:15px}
 .m.u{align-self:flex-end;max-width:min(82%,650px);margin:0 0 0 auto;padding:12px 17px;border:1px solid #ffffff0b;border-radius:22px;background:#303030;color:#f0f0f0;line-height:1.6}
+.feature-questionnaire{margin-top:14px;padding:15px;border:1px solid #444;border-radius:14px;background:#202020;color:#eee}.feature-questionnaire h3{margin:0 0 6px;font-size:14px}.feature-questionnaire .fq-intro{color:#aaa;font-size:12px;line-height:1.5;margin-bottom:14px}.fq-item{padding:12px 0;border-top:1px solid #383838}.fq-item label,.fq-label{display:block;font-size:12px;font-weight:600;margin-bottom:8px;line-height:1.5}.fq-help{display:block;color:#999;font-size:11px;font-weight:400;margin-top:3px}.fq-item textarea{display:block;width:100%;min-height:66px;padding:10px;border:1px solid #484848;border-radius:9px;background:#292929;color:#eee;resize:vertical}.fq-options{display:grid;gap:7px}.fq-option{display:flex;align-items:flex-start;gap:9px;padding:8px 10px;border:1px solid #3c3c3c;border-radius:9px;background:#292929;font-size:12px;line-height:1.45}.fq-option input{margin:2px 0 0;accent-color:#ddd}.fq-submit{margin-top:12px!important;background:#eee!important;color:#171717!important;border-color:#eee!important;font-weight:700!important}.fq-required{color:#e4b56c;font-size:10px;margin-left:5px}
 .m.activity{padding:12px 15px;border:1px solid #414141;border-radius:12px;background:#262626;color:#bdbdbd;font-size:12px;line-height:1.5}.m.activity .activityline{padding:3px 0}.m.activity .activityline:before{content:'· ';color:#aaa;font-weight:700}
 .m button{display:inline-flex;margin:12px 8px 0 0;background:#373737;border:1px solid #505050;color:#eee}
 footer{width:min(100% - 36px,850px);margin:0 auto;padding:10px 0 max(22px,env(safe-area-inset-bottom));display:flex;gap:10px;align-items:flex-end}
@@ -538,9 +539,11 @@ $('send').onclick = () => busy($('send'), async () => {
     await api('/api/conversations/' + activeConversationId + '/messages', { messages: [userMessage] });
     msgs.push({ role: 'user', content: text }); add(text, 'u'); wait = add('Thinking…');
     const d = await streamChat({ model: $('model').value, messages: msgs }, wait);
-    msgs.push({ role: 'assistant', content: d.reply }); spent += d.cost; store('spent', spent);
+    const assistantContent = d.reply + questionnaireTranscript(d.questions);
+    msgs.push({ role: 'assistant', content: assistantContent }); spent += d.cost; store('spent', spent);
     wait.textContent = d.reply;
-    const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', content: d.reply, model: $('model').value, cost: d.cost };
+    renderQuestionnaire(wait, d.questions);
+    const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', content: assistantContent, model: $('model').value, cost: d.cost };
     const draftCards = (d.cards || []).map(card => ({ ...card, draftId: crypto.randomUUID() }));
     try {
       await api('/api/conversations/' + activeConversationId + '/messages', { messages: [assistantMessage], drafts: draftCards });
@@ -556,10 +559,12 @@ $('send').onclick = () => busy($('send'), async () => {
       const retry = button('Retry request', async () => {
         if (!navigator.onLine) { notice('Still offline. Reconnect, then retry.', true); return; }
         const again = await streamChat({ model: $('model').value, messages: msgs }, wait);
-        msgs.push({ role: 'assistant', content: again.reply });
+        const assistantContent = again.reply + questionnaireTranscript(again.questions);
+        msgs.push({ role: 'assistant', content: assistantContent });
         spent += again.cost || 0; store('spent', spent);
         wait.textContent = again.reply;
-        const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', content: again.reply, model: $('model').value, cost: again.cost || 0 };
+        renderQuestionnaire(wait, again.questions);
+        const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', content: assistantContent, model: $('model').value, cost: again.cost || 0 };
         const draftCards = (again.cards || []).map(card => ({ ...card, draftId: crypto.randomUUID() }));
         await api('/api/conversations/' + activeConversationId + '/messages', { messages: [assistantMessage], drafts: draftCards });
         offer(draftCards);
@@ -568,6 +573,56 @@ $('send').onclick = () => busy($('send'), async () => {
     } else { $('box').value = text; notice(e.message, true); }
   }
 });
+function questionnaireTranscript(questionnaire) {
+  if (!questionnaire?.questions?.length) return '';
+  return '\n\nFeature clarification questions:\n' + questionnaire.questions.map((q, i) =>
+    (i + 1) + '. ' + q.question + (q.help ? ' (' + q.help + ')' : '') +
+    (q.options?.length ? ' Options: ' + q.options.join(' / ') : '') +
+    (q.required ? ' [Required]' : ' [Optional]')
+  ).join('\n');
+}
+function renderQuestionnaire(container, questionnaire) {
+  if (!questionnaire?.questions?.length) return;
+  const form = el('form', '', 'feature-questionnaire');
+  form.append(el('h3', 'A few questions before we build'));
+  form.append(el('div', questionnaire.introduction || 'Answer what you can. You can leave optional questions blank.', 'fq-intro'));
+  questionnaire.questions.forEach((q, index) => {
+    const item = el('div', '', 'fq-item');
+    const label = el('label', (index + 1) + '. ' + q.question + (q.required ? ' *' : ''));
+    label.className = 'fq-label';
+    if (q.help) label.append(el('span', q.help, 'fq-help'));
+    item.append(label);
+    if (q.type === 'text') {
+      const input = el('textarea'); input.name = q.id; input.dataset.required = q.required ? 'true' : 'false'; input.placeholder = 'Your answer…'; item.append(input);
+    } else {
+      const options = el('div', '', 'fq-options');
+      q.options.forEach(option => {
+        const row = el('label', '', 'fq-option');
+        const input = el('input'); input.type = q.type === 'multiple' ? 'checkbox' : 'radio'; input.name = q.id; input.value = option; input.dataset.required = q.required ? 'true' : 'false';
+        row.append(input, document.createTextNode(option)); options.append(row);
+      });
+      item.append(options);
+    }
+    form.append(item);
+  });
+  const submit = el('button', 'Submit answers'); submit.type = 'submit'; submit.className = 'fq-submit'; form.append(submit);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const answers = [];
+    for (const q of questionnaire.questions) {
+      let value = '';
+      if (q.type === 'text') value = form.querySelector('textarea[name="' + q.id + '"]').value.trim();
+      else value = [...form.querySelectorAll('input[name="' + q.id + '"]:checked')].map(input => input.value).join(', ');
+      if (q.required && !value) { notice('Please answer the required question: ' + q.question, true); return; }
+      if (value) answers.push(q.question + ': ' + value);
+    }
+    if (!answers.length) { notice('Please answer at least one question so Studio can continue.', true); return; }
+    $('box').value = 'My answers to the feature questions:\n' + answers.join('\n');
+    submit.disabled = true; submit.textContent = 'Sending answers…';
+    $('send').click();
+  });
+  container.append(form);
+}
 function activityLine(container, label, detail) {
   const line = el('div', label + (detail ? ' · ' + detail : ''), 'activityline');
   container.append(line);
