@@ -125,8 +125,10 @@ export async function startBuildSession(input) {
         (id, build_run_id, task_id, token_hash, model, workflow_run_id, run_attempt, expires_at)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
     `, [sessionId, run.id, task.id, hash, input.model, runId, attempt, expires]);
-    await client.query(`UPDATE studio_private.build_runs SET status='active', updated_at=now() WHERE id=$1`, [run.id]);
-    await client.query(`UPDATE studio_private.build_tasks SET status='active', updated_at=now() WHERE id=$1`, [task.id]);
+    const runUsed = Number(run.master_spent_usd) + Number(run.master_reserved_usd);
+    const taskUsed = Number(task.spent_usd) + Number(task.reserved_usd);
+    await client.query('UPDATE studio_private.build_runs SET status=$2, updated_at=now() WHERE id=$1', [run.id, runUsed >= Number(run.master_cap_usd) * 0.70 ? 'warning' : 'active']);
+    await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [task.id, taskUsed >= Number(task.child_cap_usd) * 0.70 ? 'warning' : 'active']);
     return { session_id: sessionId, expires_at: expires.toISOString(), ...(await snapshotRows(client, issueNumber, childKey)) };
   });
 }
@@ -187,16 +189,10 @@ export async function reserveBuildSpend(input) {
       || childUsed + amount > Number(task.child_cap_usd) * 0.85 + 1e-8) {
       throw new Error('The 85% budget approval threshold has been reached. No model request was authorised.');
     }
-    await client.query(`
-      UPDATE studio_private.build_tasks
-      SET reserved_usd=reserved_usd+$2, status='active', updated_at=now()
-      WHERE id=$1
-    `, [task.id, amount]);
-    await client.query(`
-      UPDATE studio_private.build_runs
-      SET master_reserved_usd=master_reserved_usd+$2, status='active', updated_at=now()
-      WHERE id=$1
-    `, [run.id, amount]);
+    const childProjected = childUsed + amount;
+    const masterProjected = masterUsed + amount;
+    await client.query('UPDATE studio_private.build_tasks SET reserved_usd=reserved_usd+$2, status=$3, updated_at=now() WHERE id=$1', [task.id, amount, childProjected >= Number(task.child_cap_usd) * 0.70 ? 'warning' : 'active']);
+    await client.query('UPDATE studio_private.build_runs SET master_reserved_usd=master_reserved_usd+$2, status=$3, updated_at=now() WHERE id=$1', [run.id, amount, masterProjected >= Number(run.master_cap_usd) * 0.70 ? 'warning' : 'active']);
     await client.query(`
       INSERT INTO studio_private.build_generations
         (build_run_id, task_id, session_id, request_id, model, workflow_run_id, run_attempt, reserved_usd, metadata)
@@ -262,9 +258,11 @@ export async function settleBuildSpend(input) {
     const runUsed = Number(state.run.master_spent_usd) + Number(state.run.master_reserved_usd);
     const taskUsed = Number(state.task.spent_usd) + Number(state.task.reserved_usd);
     const runStatus = runUsed > Number(state.run.master_cap_usd) ? 'over_budget'
-      : runUsed >= Number(state.run.master_cap_usd) * 0.85 ? 'approval_required' : 'active';
+      : runUsed >= Number(state.run.master_cap_usd) * 0.85 ? 'approval_required'
+      : runUsed >= Number(state.run.master_cap_usd) * 0.70 ? 'warning' : 'active';
     const taskStatus = taskUsed > Number(state.task.child_cap_usd) ? 'over_budget'
-      : taskUsed >= Number(state.task.child_cap_usd) * 0.85 ? 'approval_required' : 'active';
+      : taskUsed >= Number(state.task.child_cap_usd) * 0.85 ? 'approval_required'
+      : taskUsed >= Number(state.task.child_cap_usd) * 0.70 ? 'warning' : 'active';
     await client.query('UPDATE studio_private.build_runs SET status=$2, updated_at=now() WHERE id=$1', [generation.build_run_id, runStatus]);
     await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [generation.task_id, taskStatus]);
     return snapshotRows(client, generation.issue_number, generation.child_key);
