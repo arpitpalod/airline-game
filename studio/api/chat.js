@@ -292,6 +292,10 @@ export default async function handler(req, res) {
         }
         chat.push({ role: 'tool', tool_call_id: call.id, content: String(output) });
       }
+      if (questions) {
+        sendEvent(res, 'complete', { reply: questions.introduction, cost, cards: [], questions });
+        return res.end();
+      }
     }
     sendEvent(res, 'complete', { reply: cards.length ? 'Here are the cards.' : 'I read too much without finishing. Ask a narrower question.', cost, cards, questions });
     return res.end();
