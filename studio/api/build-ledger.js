@@ -1,25 +1,8 @@
-import { createHash } from 'node:crypto';
-import { REPO } from '../lib/core.js';
+import { same } from '../lib/core.js';
 import { getBuildLedger, startBuildSession, finalizeBuildSession } from '../lib/build-ledger-store.js';
 
-const OWNER = REPO.split('/')[0];
-const authCache = new Map();
-async function authenticate(req) {
-  const token = /^Bearer (.+)$/i.exec(String(req.headers.authorization || ''))?.[1] || '';
-  if (!token) return false;
-  const fingerprint = createHash('sha256').update(token).digest('hex');
-  const cached = authCache.get(fingerprint);
-  if (cached && cached.expires_at > Date.now()) return cached.valid;
-  const headers = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
-  const [userResponse, repoResponse] = await Promise.all([
-    fetch('https://api.github.com/user', { headers }),
-    fetch('https://api.github.com/repos/' + REPO, { headers })
-  ]);
-  if (!userResponse.ok || !repoResponse.ok) return false;
-  const [user, repository] = await Promise.all([userResponse.json(), repoResponse.json()]);
-  const valid = user.login === OWNER && repository.full_name?.toLowerCase() === REPO.toLowerCase();
-  authCache.set(fingerprint, { valid, expires_at: Date.now() + 5 * 60_000 });
-  return valid;
+function authenticate(req) {
+  return same(String(req.headers['x-studio-build-key'] || ''), process.env.STUDIO_BUILD_SIGNING_KEY);
 }
 
 export default async function handler(req, res) {
@@ -28,8 +11,8 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed.' });
   }
+  if (!authenticate(req)) return res.status(401).json({ error: 'Build signing authentication failed.' });
   try {
-    if (!await authenticate(req)) return res.status(401).json({ error: 'A valid repository-owner GitHub token is required.' });
     const input = req.body || {};
     let data;
     if (input.action === 'snapshot') data = await getBuildLedger(input);
@@ -39,7 +22,8 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, ...data });
   } catch (error) {
     const message = String(error?.message || 'Build ledger request failed.');
-    const status = /budget|threshold|blocked|approval|over.?budget|session/i.test(message) ? 402 : 400;
+    const status = /budget|threshold|blocked|approval|over.?budget|session/i.test(message) ? 402
+      : /invalid|unknown action/i.test(message) ? 400 : 500;
     return res.status(status).json({ error: message });
   }
 }
