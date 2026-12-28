@@ -27,10 +27,27 @@ CREATE TABLE IF NOT EXISTS studio_private.build_tasks (
   UNIQUE (build_run_id, child_key)
 );
 
+CREATE TABLE IF NOT EXISTS studio_private.build_gateway_sessions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  build_run_id uuid NOT NULL REFERENCES studio_private.build_runs(id) ON DELETE CASCADE,
+  task_id uuid NOT NULL REFERENCES studio_private.build_tasks(id) ON DELETE CASCADE,
+  token_hash text NOT NULL UNIQUE,
+  workflow_run_id bigint NOT NULL,
+  run_attempt integer NOT NULL DEFAULT 1,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','completed','failed','expired')),
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz,
+  UNIQUE (workflow_run_id, run_attempt)
+);
+CREATE INDEX IF NOT EXISTS studio_build_gateway_sessions_expiry_idx
+  ON studio_private.build_gateway_sessions (expires_at) WHERE status='active';
+
 CREATE TABLE IF NOT EXISTS studio_private.build_generations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   build_run_id uuid NOT NULL REFERENCES studio_private.build_runs(id) ON DELETE CASCADE,
   task_id uuid NOT NULL REFERENCES studio_private.build_tasks(id) ON DELETE CASCADE,
+  session_id uuid NOT NULL REFERENCES studio_private.build_gateway_sessions(id) ON DELETE CASCADE,
   request_id uuid NOT NULL UNIQUE,
   generation_id text,
   model text NOT NULL,
@@ -54,5 +71,5 @@ CREATE INDEX IF NOT EXISTS studio_build_generations_run_started_idx
 CREATE INDEX IF NOT EXISTS studio_build_generations_task_started_idx
   ON studio_private.build_generations (task_id, started_at DESC);
 
-REVOKE ALL ON studio_private.build_runs, studio_private.build_tasks, studio_private.build_generations FROM PUBLIC;
-GRANT SELECT, INSERT, UPDATE ON studio_private.build_runs, studio_private.build_tasks, studio_private.build_generations TO studio_history_access;
+REVOKE ALL ON studio_private.build_runs, studio_private.build_tasks, studio_private.build_gateway_sessions, studio_private.build_generations FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE ON studio_private.build_runs, studio_private.build_tasks, studio_private.build_gateway_sessions, studio_private.build_generations TO studio_history_access;
