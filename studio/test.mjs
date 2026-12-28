@@ -251,7 +251,7 @@ assert.ok(openRouterRoute.includes("path === 'v1/chat/completions'"));
 assert.ok(openRouterRoute.includes("bodyParser: false"));
 assert.ok(openRouterRoute.includes('maxDuration: 300'));
 const engineeringStandards = readFileSync(new URL('../docs/ENGINEERING-STANDARDS.md', import.meta.url), 'utf8');
-assert.ok(engineeringStandards.includes('Do not invent product behaviour'));
+assert.ok(engineeringStandards.includes('do not invent product behaviour'));
 assert.ok(engineeringStandards.includes('Treat the approved build-card file list as the permitted change boundary'));
 assert.ok(engineeringStandards.includes('If the root cause of a reported defect cannot be verified'));
 const agentContextExporter = readFileSync(new URL('./scripts/export-agent-context.js', import.meta.url), 'utf8');
