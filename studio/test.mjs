@@ -99,6 +99,7 @@ const reservation = calculateRequestReservation({ body: gatewayBody, pricing: ga
 assert.ok(reservation.reservation > 0);
 const freeReservation = calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0', completion: '0' } });
 assert.equal(freeReservation.reservation, 0, 'Verified free models can be metered without a fictitious charge');
+assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0', completion: '0' }, childSpent: 0.2125 }), /Budget approval threshold/, 'The 85% approval stop applies even to zero-priced model calls.');
 assert.ok(reservation.output_token_limit <= gatewayBody.max_tokens);
 assert.ok(reservation.reservation <= BUILD_BUDGETS.child_hard_cap * BUILD_BUDGETS.approval_required_at);
 assert.equal(reservation.forwardedBody.max_tokens, reservation.output_token_limit);
