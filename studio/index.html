@@ -575,11 +575,11 @@ $('send').onclick = () => busy($('send'), async () => {
 });
 function questionnaireTranscript(questionnaire) {
   if (!questionnaire?.questions?.length) return '';
-  return '\\n\\nFeature clarification questions:\\n' + questionnaire.questions.map((q, i) =>
+  return '\n\nFeature clarification questions:\n' + questionnaire.questions.map((q, i) =>
     (i + 1) + '. ' + q.question + (q.help ? ' (' + q.help + ')' : '') +
     (q.options?.length ? ' Options: ' + q.options.join(' / ') : '') +
     (q.required ? ' [Required]' : ' [Optional]')
-  ).join('\\n');
+  ).join('\n');
 }
 function renderQuestionnaire(container, questionnaire) {
   if (!questionnaire?.questions?.length) return;
@@ -617,7 +617,7 @@ function renderQuestionnaire(container, questionnaire) {
       if (value) answers.push(q.question + ': ' + value);
     }
     if (!answers.length) { notice('Please answer at least one question so Studio can continue.', true); return; }
-    $('box').value = 'My answers to the feature questions:\\n' + answers.join('\\n');
+    $('box').value = 'My answers to the feature questions:\n' + answers.join('\n');
     submit.disabled = true; submit.textContent = 'Sending answers…';
     $('send').click();
   });
