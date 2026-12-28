@@ -65,7 +65,7 @@ export function buildGovernanceContext() {
     required_checkpoints: [...BUILD_CHECKPOINTS], enforcement_status: 'build_workflow_enforced',
     enforcement_note: 'GitHub Actions OpenCode builds use a server-side Vercel gateway, short-lived provider keys capped at $0.25 per child, encrypted at rest, a private issue-level Supabase ledger capped at $0.50, pre-request reservations and actual OpenRouter generation reconciliation. The 70% warning and 85% owner-approval threshold are enforced before the next request. Normal Studio chat inference is outside these build budgets; a provider request already in flight may finish before its actual charge is reconciled.',
     rules: [
-      'The master hard cap includes planning, decomposition, every child task, implementation, validation and recovery.',
+      'The target master cap includes planning, decomposition, every child task, implementation, validation and recovery. Ordinary Studio chat before Build It is not metered against a build; the dedicated OpenCode planning/decomposition stage must use this same gateway when Stage3 orchestration is active.',
       'No child may exceed its own hard cap; no child may borrow another child budget.',
       'Do not start a child unless its estimate fits both its child cap and the remaining master budget.',
       'At 70% emit a warning; at 85% stop before the next model request and require explicit owner approval; at 100% hard stop.',
