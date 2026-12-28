@@ -16,12 +16,13 @@ const roundMoney = value => Math.round((Number(value) + Number.EPSILON) * 10000)
 export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
   const errors = [];
   if (!plan || typeof plan !== 'object') return { valid: false, errors: ['A build plan is required.'] };
-  if (!Array.isArray(plan.children) || plan.children.length < 1) errors.push('A plan must contain at least one child task. The budget, dependencies and acceptance criteria—not an arbitrary task-count ceiling—constrain decomposition.');
+  const children = Array.isArray(plan.children) ? plan.children : [];
+  if (!Array.isArray(plan.children) || children.length < 1) errors.push('A plan must contain at least one child task. The budget, dependencies and acceptance criteria—not an arbitrary task-count ceiling—constrain decomposition.');
   const masterEstimate = plan.estimated_cost;
   if (!finiteNonNegative(masterEstimate)) errors.push('Master estimated_cost must be a non-negative USD amount.');
   else if (masterEstimate > budgets.master_hard_cap) errors.push('Master estimate exceeds the $' + budgets.master_hard_cap.toFixed(2) + ' hard cap.');
   const ids = new Set();
-  for (const child of plan.children || []) {
+  for (const child of children) {
     if (!child || typeof child !== 'object') { errors.push('Every child task must be an object.'); continue; }
     if (!/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(String(child.id || ''))) errors.push('Each child needs a stable alphanumeric id.');
     if (ids.has(child.id)) errors.push('Child task ids must be unique: ' + child.id);
@@ -29,25 +30,25 @@ export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
     for (const field of ['objective', 'deliverable', 'acceptance_criteria']) {
       if (!(typeof child[field] === 'string' && child[field].trim())) errors.push('Child ' + (child.id || '?') + ' needs ' + field + '.');
     }
-    if (!Array.isArray(child.dependencies || [])) errors.push('Child ' + child.id + ' dependencies must be an array.');
-    if (!Array.isArray(child.allowed_files) || child.allowed_files.length === 0) errors.push('Child ' + child.id + ' needs an explicit non-empty allowed_files scope.');
+    if (child.dependencies !== undefined && !Array.isArray(child.dependencies)) errors.push('Child ' + child.id + ' dependencies must be an array.');
+    if (!Array.isArray(child.allowed_files) || child.allowed_files.length === 0 || child.allowed_files.some(path => typeof path !== 'string' || !path.trim())) errors.push('Child ' + child.id + ' needs an explicit non-empty allowed_files scope of path strings.');
     if (!finiteNonNegative(child.estimated_cost)) errors.push('Child ' + child.id + ' needs a non-negative estimated_cost.');
     else if (Number(child.estimated_cost) > budgets.child_hard_cap) errors.push('Child ' + child.id + ' estimate exceeds the $' + budgets.child_hard_cap.toFixed(2) + ' hard cap.');
   }
-  for (const child of plan.children || []) for (const dependency of child.dependencies || []) {
+  for (const child of children) for (const dependency of (Array.isArray(child?.dependencies) ? child.dependencies : [])) {
     if (!ids.has(dependency)) errors.push('Child ' + child.id + ' depends on unknown child ' + dependency + '.');
     if (dependency === child.id) errors.push('A child task cannot depend on itself: ' + child.id + '.');
   }
-  const total = (plan.children || []).reduce((sum, child) => sum + (finiteNonNegative(child?.estimated_cost) ? Number(child.estimated_cost) : 0), 0);
+  const total = children.reduce((sum, child) => sum + (finiteNonNegative(child?.estimated_cost) ? Number(child.estimated_cost) : 0), 0);
   if (total > budgets.master_hard_cap) errors.push('Combined child estimates exceed the $' + budgets.master_hard_cap.toFixed(2) + ' master hard cap.');
   if (finiteNonNegative(masterEstimate) && total > masterEstimate + 0.0001) errors.push('Combined child estimates exceed the master estimate.');
-  const byId = new Map((plan.children || []).map(child => [child?.id, child]));
+  const byId = new Map(children.filter(child => child && typeof child === 'object').map(child => [child.id, Array.isArray(child.dependencies) ? child.dependencies : []]));
   const visiting = new Set(), visited = new Set();
   const visit = id => {
     if (visiting.has(id)) return false;
     if (visited.has(id)) return true;
     visiting.add(id);
-    for (const dependency of byId.get(id)?.dependencies || []) if (byId.has(dependency) && !visit(dependency)) return false;
+    for (const dependency of byId.get(id) || []) if (byId.has(dependency) && !visit(dependency)) return false;
     visiting.delete(id); visited.add(id); return true;
   };
   for (const id of ids) if (!visit(id)) { errors.push('Child dependencies must be acyclic.'); break; }
