@@ -152,7 +152,7 @@ assert.ok(buildLedgerMigration.includes('token_hash'));
 assert.ok(buildLedgerMigration.includes('provider_key_ciphertext'));
 assert.ok(buildLedgerMigration.includes('provider_key_tag'));
 assert.ok(buildLedgerMigration.includes('request_hash text NOT NULL'));
-assert.ok(buildLedgerMigration.includes('studio_build_generations_fingerprint_idx'));
+assert.ok(buildLedgerMigration.includes('studio_build_generation_provider_id_idx'));
 assert.ok(buildLedgerMigration.includes('studio_history_access'));
 const buildLedgerStore = readFileSync(new URL('./lib/build-ledger-store.js', import.meta.url), 'utf8');
 assert.ok(buildLedgerStore.includes('getBuildSessionByToken'));
