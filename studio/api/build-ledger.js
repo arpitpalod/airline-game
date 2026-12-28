@@ -3,7 +3,7 @@ import {
   getBuildLedger, startBuildSession, attachBuildProviderKey,
   finalizeBuildSession, clearBuildProviderKey
 } from '../lib/build-ledger-store.js';
-import { createOpenRouterBuildKey, revokeOpenRouterBuildKey } from '../lib/openrouter-keys.js';
+import { createOpenRouterBuildKey } from '../lib/openrouter-keys.js';
 
 function authenticate(req) {
   return same(String(req.headers['x-studio-build-key'] || ''), process.env.STUDIO_BUILD_SIGNING_KEY);
@@ -30,7 +30,7 @@ export default async function handler(req, res) {
         });
         await attachBuildProviderKey(data.session_id, providerKey.key, providerKey.hash);
       } catch (error) {
-        if (providerKey?.hash) try { await revokeOpenRouterBuildKey(providerKey.hash); } catch {}
+        // The temporary provider key expires automatically; it is never returned to the runner.
         try { await finalizeBuildSession({ session_id: data.session_id, outcome: 'failed' }); } catch {}
         try { await clearBuildProviderKey(data.session_id); } catch {}
         throw error;
@@ -39,8 +39,7 @@ export default async function handler(req, res) {
     } else if (input.action === 'finalize') {
       data = await finalizeBuildSession(input);
       if (data.provider_key_hash) {
-        try { await revokeOpenRouterBuildKey(data.provider_key_hash); }
-        finally { await clearBuildProviderKey(input.session_id); }
+        await clearBuildProviderKey(input.session_id);
         delete data.provider_key_hash;
       }
     } else {
