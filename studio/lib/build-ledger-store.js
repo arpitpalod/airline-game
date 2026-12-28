@@ -250,15 +250,25 @@ export async function settleBuildSpend(input) {
   const actual = input.actual_usd == null ? null : Number(input.actual_usd);
   if (actual !== null && (!Number.isFinite(actual) || actual < 0 || actual > 1000000)) throw new Error('Invalid settled model cost.');
   return transaction(async client => {
-    const found = await client.query(`
-      SELECT g.*, r.issue_number, t.child_key
-      FROM studio_private.build_generations g
-      JOIN studio_private.build_runs r ON r.id=g.build_run_id
-      JOIN studio_private.build_tasks t ON t.id=g.task_id
-      WHERE g.request_id=$1 FOR UPDATE OF g, r, t
+    const identity = await client.query(`
+      SELECT build_run_id, task_id FROM studio_private.build_generations WHERE request_id=$1
     `, [requestId]);
-    if (!found.rowCount) throw new Error('Model-cost reservation not found.');
-    const generation = found.rows[0];
+    if (!identity.rowCount) throw new Error('Model-cost reservation not found.');
+    const runResult = await client.query(`
+      SELECT issue_number FROM studio_private.build_runs WHERE id=$1 FOR UPDATE
+    `, [identity.rows[0].build_run_id]);
+    const taskResult = await client.query(`
+      SELECT child_key FROM studio_private.build_tasks WHERE id=$1 FOR UPDATE
+    `, [identity.rows[0].task_id]);
+    const found = await client.query(`
+      SELECT * FROM studio_private.build_generations WHERE request_id=$1 FOR UPDATE
+    `, [requestId]);
+    if (!found.rowCount || !runResult.rowCount || !taskResult.rowCount) throw new Error('Model-cost reservation not found.');
+    const generation = {
+      ...found.rows[0],
+      issue_number: runResult.rows[0].issue_number,
+      child_key: taskResult.rows[0].child_key
+    };
     if (generation.status !== 'reserved') return snapshotRows(client, generation.issue_number, generation.child_key);
     if (actual === null) {
       await client.query(`
@@ -314,15 +324,21 @@ export async function finalizeBuildSession(input) {
   if (!validUuid(sessionId)) throw new Error('Invalid build gateway session id.');
   const outcome = input.outcome === 'success' ? 'completed' : 'failed';
   return transaction(async client => {
-    const found = await client.query(`
-      SELECT s.id, s.provider_key_hash, r.id AS run_id, r.issue_number, t.id AS task_id, t.child_key
-      FROM studio_private.build_gateway_sessions s
-      JOIN studio_private.build_runs r ON r.id=s.build_run_id
-      JOIN studio_private.build_tasks t ON t.id=s.task_id
-      WHERE s.id=$1 FOR UPDATE OF s, r, t
+    const identity = await client.query(`
+      SELECT build_run_id, task_id FROM studio_private.build_gateway_sessions WHERE id=$1
     `, [sessionId]);
-    if (!found.rowCount) throw new Error('Build gateway session not found.');
-    const session = found.rows[0];
+    if (!identity.rowCount) throw new Error('Build gateway session not found.');
+    const runResult = await client.query(`
+      SELECT id AS run_id, issue_number FROM studio_private.build_runs WHERE id=$1 FOR UPDATE
+    `, [identity.rows[0].build_run_id]);
+    const taskResult = await client.query(`
+      SELECT id AS task_id, child_key FROM studio_private.build_tasks WHERE id=$1 FOR UPDATE
+    `, [identity.rows[0].task_id]);
+    const found = await client.query(`
+      SELECT id, provider_key_hash FROM studio_private.build_gateway_sessions WHERE id=$1 FOR UPDATE
+    `, [sessionId]);
+    if (!found.rowCount || !runResult.rowCount || !taskResult.rowCount) throw new Error('Build gateway session not found.');
+    const session = { ...found.rows[0], ...runResult.rows[0], ...taskResult.rows[0] };
     await client.query(`
       UPDATE studio_private.build_gateway_sessions SET status=$2, finished_at=now()
       WHERE id=$1 AND status='active'
