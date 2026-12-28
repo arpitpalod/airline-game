@@ -59,10 +59,6 @@ export function budgetStatus({ spent = 0, reserved = 0, cap = BUILD_BUDGETS.chil
   return { spent: roundMoney(spent), reserved: roundMoney(reserved), cap: roundMoney(cap), remaining: roundMoney(Math.max(0, cap - used)), ratio,
     status: ratio >= 1 ? 'hard_stop' : ratio >= 0.85 ? 'approval_required' : ratio >= 0.70 ? 'warning' : 'within_budget' };
 }
-export function extractOpenRouterCost(response) {
-  const cost = Number(response?.usage?.cost ?? response?.response?.usage?.cost);
-  return Number.isFinite(cost) && cost >= 0 ? roundMoney(cost) : null;
-}
 export function buildGovernanceContext() {
   return {
     version: BUILD_GOVERNANCE_VERSION, budgets: { ...BUILD_BUDGETS }, phases: [...BUILD_PHASES],
