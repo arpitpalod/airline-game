@@ -26,13 +26,3 @@ export async function createOpenRouterBuildKey({ issue_number, workflow_run_id, 
   }
   return { key, hash, expires_at: expiresAt };
 }
-export async function revokeOpenRouterBuildKey(hash) {
-  if (typeof hash !== 'string' || !hash) return false;
-  const response = await fetch(API + '/keys/' + encodeURIComponent(hash), {
-    method: 'DELETE',
-    headers: { Authorization: 'Bearer ' + managementKey() },
-    signal: AbortSignal.timeout(15_000)
-  });
-  if (!response.ok && response.status !== 404) throw new Error('OpenRouter could not revoke the temporary build key (' + response.status + ').');
-  return true;
-}
