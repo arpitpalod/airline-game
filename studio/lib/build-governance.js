@@ -17,7 +17,7 @@ export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
   const errors = [];
   if (!plan || typeof plan !== 'object') return { valid: false, errors: ['A build plan is required.'] };
   if (!Array.isArray(plan.children) || plan.children.length < 1) errors.push('A plan must contain at least one child task. The budget, dependencies and acceptance criteria—not an arbitrary task-count ceiling—constrain decomposition.');
-  const masterEstimate = Number(plan.estimated_cost);
+  const masterEstimate = plan.estimated_cost;
   if (!finiteNonNegative(masterEstimate)) errors.push('Master estimated_cost must be a non-negative USD amount.');
   else if (masterEstimate > budgets.master_hard_cap) errors.push('Master estimate exceeds the $' + budgets.master_hard_cap.toFixed(2) + ' hard cap.');
   const ids = new Set();
