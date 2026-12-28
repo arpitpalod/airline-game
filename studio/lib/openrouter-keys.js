@@ -19,8 +19,8 @@ export async function createOpenRouterBuildKey({ issue_number, workflow_run_id, 
     signal: AbortSignal.timeout(15_000)
   });
   const payload = await response.json().catch(() => ({}));
-  const key = payload.data?.key;
-  const hash = payload.data?.hash;
+  const key = payload.key ?? payload.data?.key;
+  const hash = payload.data?.hash ?? payload.hash;
   if (!response.ok || typeof key !== 'string' || typeof hash !== 'string') {
     throw new Error('OpenRouter could not create a temporary $0.25 child-task key (' + response.status + ').');
   }
