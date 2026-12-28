@@ -48,7 +48,8 @@ async function pricingFor(model) {
   const pricing = {
     prompt: found.pricing.prompt, completion: found.pricing.completion,
     input_cache_write: found.pricing.input_cache_write,
-    internal_reasoning: found.pricing.internal_reasoning
+    internal_reasoning: found.pricing.internal_reasoning,
+    request: found.pricing.request
   };
   pricingCache.set(model, { pricing, expires_at: Date.now() + 5 * 60_000 });
   return pricing;
