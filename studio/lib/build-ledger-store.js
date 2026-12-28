@@ -197,10 +197,12 @@ export async function reserveBuildSpend(input) {
   const issueNumber = Number(input?.issue_number);
   const childKey = input?.child_key || 'execution';
   const requestId = input?.request_id;
+  const requestHash = input?.request_hash;
   const sessionId = input?.session_id;
   const amount = Number(input?.reserved_usd);
   const model = String(input?.model || '').slice(0, 200);
   if (!validIssue(issueNumber) || !validChild(childKey) || !validUuid(requestId) || !validUuid(sessionId)
+    || typeof requestHash !== 'string' || !/^[a-f0-9]{64}$/i.test(requestHash)
     || !Number.isFinite(amount) || amount < 0 || amount > 0.50 || !model) throw new Error('Invalid model-cost reservation.');
   return transaction(async client => {
     const run = await ensureRun(client, issueNumber);
@@ -212,8 +214,14 @@ export async function reserveBuildSpend(input) {
     `, [sessionId, run.id, task.id]);
     if (!session.rowCount) throw new Error('Build gateway session has expired or been revoked.');
     if (session.rows[0].model !== model) throw new Error('This session is authorised for model ' + session.rows[0].model + ' only.');
-    const duplicate = await client.query('SELECT status FROM studio_private.build_generations WHERE request_id=$1', [requestId]);
-    if (duplicate.rowCount) return snapshotRows(client, issueNumber, childKey);
+    const duplicate = await client.query(`
+      SELECT status FROM studio_private.build_generations
+      WHERE build_run_id=$1 AND request_hash=$2 AND started_at > now() - interval '15 minutes'
+      ORDER BY started_at DESC LIMIT 1
+    `, [run.id, requestHash]);
+    if (duplicate.rowCount) throw new Error('Duplicate model request suppressed to prevent a repeated billable retry.');
+    const duplicateId = await client.query('SELECT status FROM studio_private.build_generations WHERE request_id=$1', [requestId]);
+    if (duplicateId.rowCount) return snapshotRows(client, issueNumber, childKey);
     const inFlight = await client.query(`
       SELECT request_id FROM studio_private.build_generations
       WHERE build_run_id=$1 AND status='reserved' LIMIT 1 FOR UPDATE
@@ -237,9 +245,9 @@ export async function reserveBuildSpend(input) {
     await client.query('UPDATE studio_private.build_runs SET master_reserved_usd=master_reserved_usd+$2, status=$3, updated_at=now() WHERE id=$1', [run.id, amount, masterProjected >= Number(run.master_cap_usd) * 0.70 ? 'warning' : 'active']);
     await client.query(`
       INSERT INTO studio_private.build_generations
-        (build_run_id, task_id, session_id, request_id, model, workflow_run_id, run_attempt, reserved_usd, metadata)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
-    `, [run.id, task.id, sessionId, requestId, model, session.rows[0].workflow_run_id,
+        (build_run_id, task_id, session_id, request_id, request_hash, model, workflow_run_id, run_attempt, reserved_usd, metadata)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)
+    `, [run.id, task.id, sessionId, requestId, requestHash, model, session.rows[0].workflow_run_id,
       session.rows[0].run_attempt, amount, JSON.stringify({ source: 'vercel-openrouter-budget-gateway' })]);
     return snapshotRows(client, issueNumber, childKey);
   });
