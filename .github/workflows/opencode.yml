@@ -167,7 +167,7 @@ jobs:
       - name: Create private build gateway session
         id: gateway_session
         env:
-          STUDIO_GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          STUDIO_BUILD_SIGNING_KEY: ${{ secrets.STUDIO_BUILD_SIGNING_KEY }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
           MODEL: ${{ steps.task.outputs.model }}
         run: |
@@ -176,7 +176,7 @@ jobs:
           GATEWAY_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$GATEWAY_TOKEN"
           PAYLOAD="$(jq -n --arg token "$GATEWAY_TOKEN" --arg model "$MODEL_ID" --argjson issue "$CARD_NUMBER" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" '{action:"start",issue_number:$issue,child_key:"execution",gateway_token:$token,model:$model,workflow_run_id:$run,run_attempt:$attempt}')"
-          RESPONSE="$(curl -sS https://airline-dev-studio.vercel.app/api/build-ledger -H "Authorization: Bearer $STUDIO_GITHUB_TOKEN" -H 'Content-Type: application/json' -d "$PAYLOAD")"
+          RESPONSE="$(curl -sS https://airline-dev-studio.vercel.app/api/build-ledger -H "X-Studio-Build-Key: $STUDIO_BUILD_SIGNING_KEY" -H 'Content-Type: application/json' -d "$PAYLOAD")"
           SESSION_ID="$(printf '%s' "$RESPONSE" | jq -r '.session_id // empty')"
           if [ -z "$SESSION_ID" ]; then
             ERROR="$(printf '%s' "$RESPONSE" | jq -r '.error // "unknown error"')"
@@ -274,11 +274,11 @@ jobs:
         if: always()
         continue-on-error: true
         env:
-          STUDIO_GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          STUDIO_BUILD_SIGNING_KEY: ${{ secrets.STUDIO_BUILD_SIGNING_KEY }}
         run: |
           if [ -n "${BUILD_GATEWAY_SESSION_ID:-}" ]; then
             PAYLOAD="$(jq -n --arg id "$BUILD_GATEWAY_SESSION_ID" --arg outcome "${{ job.status }}" '{action:"finalize",session_id:$id,outcome:$outcome}')"
-            if curl -fsS https://airline-dev-studio.vercel.app/api/build-ledger -H "Authorization: Bearer $STUDIO_GITHUB_TOKEN" -H 'Content-Type: application/json' -d "$PAYLOAD" >/dev/null; then
+            if curl -fsS https://airline-dev-studio.vercel.app/api/build-ledger -H "X-Studio-Build-Key: $STUDIO_BUILD_SIGNING_KEY" -H 'Content-Type: application/json' -d "$PAYLOAD" >/dev/null; then
               echo "Private build cost ledger finalized."
             else
               echo "::warning::Could not finalize the private build gateway session."
