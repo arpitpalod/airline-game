@@ -47,14 +47,21 @@ const save = (c, extra, model) => {
   const d = { ...tidy(c), started: c.started, fixing: c.fixing, ...extra };
   return gh(`/issues/${c.number}`, 'PATCH', { body: body(d, model || c.model) });
 };
+async function verifyNoFreshOverlap(number) {
+  const fresh = await board();
+  const claimed = fresh.cards.find(c => c.number === number);
+  if (!claimed) throw new Error('The build card disappeared. Refresh and try again.');
+  const conflict = blocker(claimed, fresh.cards);
+  if (conflict) throw new Error(conflict + '. Another build has claimed overlapping files; wait for it to finish.');
+}
 async function start(c, model) {
   await save(c, { started: new Date().toISOString(), fixing: null, model }, model);
   try {
+    await verifyNoFreshOverlap(c.number);
     await comment(c.number, DO);
   } catch (e) {
-    // Do not leave a card falsely marked as building when GitHub rejected the trigger.
     try { await save(c, { started: null, fixing: null, model }, model); } catch {}
-    throw new Error(`GitHub rejected the OpenCode trigger: ${e.message}`);
+    throw new Error(`Build was not started: ${e.message}`);
   }
 }
 
@@ -89,11 +96,12 @@ export default async function handler(req, res) {
       if (!card || !['failed', 'ready'].includes(card.stage)) throw new Error('Nothing to fix. Refresh.');
       await save(card, { started: new Date().toISOString(), fixing: card.pr?.sha, model }, model);
       try {
+        await verifyNoFreshOverlap(card.number);
         if (card.pr) await comment(card.pr.number, `/oc ${card.pr.failed.length ? `These checks failed: ${card.pr.failed.join(', ')}. Run them, find the cause and fix it.` : 'This cannot go live, probably because main moved. Bring the branch up to date and fix any clash.'} Never weaken or delete an existing check.`);
         else await comment(card.number, DO);
       } catch (e) {
         try { await save(card, { started: null, fixing: null, model }, model); } catch {}
-        throw new Error(`GitHub rejected the OpenCode fix trigger: ${e.message}`);
+        throw new Error(`Build fix was not started: ${e.message}`);
       }
     } else if (action === 'approve') {
       const pr = card ? card.pr : others.find(p => p.number === +number);
