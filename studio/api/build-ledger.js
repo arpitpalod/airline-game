@@ -26,7 +26,7 @@ export default async function handler(req, res) {
       let providerKey;
       try {
         providerKey = await createOpenRouterBuildKey({
-          issue_number: input.issue_number, workflow_run_id: input.workflow_run_id, run_attempt: input.run_attempt
+          issue_number: input.issue_number, child_key: input.child_key, workflow_run_id: input.workflow_run_id, run_attempt: input.run_attempt
         });
         await attachBuildProviderKey(data.session_id, providerKey.key, providerKey.hash);
       } catch (error) {
