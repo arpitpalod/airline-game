@@ -185,7 +185,8 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$BUILD_KEY"
-          echo "OPENROUTER_API_KEY=$BUILD_KEY" >> "$GITHUB_ENV"
+          umask 077
+          printf '%s' "$BUILD_KEY" > "$RUNNER_TEMP/openrouter-build-key"
           echo "OPENROUTER_KEY_HASH=$KEY_HASH" >> "$GITHUB_ENV"
           echo "A temporary per-build OpenRouter key was created with a $0.50 all-time credit limit and 24-hour expiry."
 
@@ -199,6 +200,8 @@ jobs:
           STUDIO_BUILD_LEDGER_URL: https://airline-dev-studio.vercel.app/api/build-ledger
         run: |
           set -euo pipefail
+          if [ ! -s "$RUNNER_TEMP/openrouter-build-key" ]; then echo "Capped OpenRouter key file is missing." >&2; exit 1; fi
+          export OPENROUTER_API_KEY="$(cat "$RUNNER_TEMP/openrouter-build-key")"
           nohup node studio/scripts/openrouter-budget-gateway.js > "$RUNNER_TEMP/openrouter-budget-gateway.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/openrouter-budget-gateway.pid"
           for attempt in $(seq 1 30); do
@@ -312,6 +315,7 @@ jobs:
             curl -fsS -X DELETE "https://openrouter.ai/api/v1/keys/$OPENROUTER_KEY_HASH" -H "Authorization: Bearer $OPENROUTER_MANAGEMENT_KEY" >/dev/null
             echo "Temporary per-build OpenRouter key revoked."
           fi
+          rm -f "$RUNNER_TEMP/openrouter-build-key"
           if [ -f "$RUNNER_TEMP/openrouter-budget-gateway.log" ]; then
             cat "$RUNNER_TEMP/openrouter-budget-gateway.log"
           fi
