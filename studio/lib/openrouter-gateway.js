@@ -3,7 +3,6 @@ import { calculateRequestReservation, extractGenerationId, extractSettledCost } 
 import { getBuildSessionByToken, reserveBuildSpend, settleBuildSpend } from './build-ledger-store.js';
 
 const API = 'https://openrouter.ai/api/v1';
-const KEY = process.env.OPENROUTER_API_KEY;
 const pricingCache = new Map();
 
 async function readBody(req, limit = 20 * 1024 * 1024) {
@@ -36,11 +35,11 @@ function rejectUnsupported(body, session) {
   if (body.provider && Object.keys(body.provider).some(key => key !== 'allow_fallbacks')) throw new Error('Provider selection overrides are not allowed.');
   if (body.modalities?.some?.(m => m !== 'text')) throw new Error('Only text model requests are supported.');
 }
-async function pricingFor(model) {
+async function pricingFor(model, key) {
   const cached = pricingCache.get(model);
   if (cached && cached.expires_at > Date.now()) return cached.pricing;
-  if (!KEY) throw new Error('Studio OpenRouter server credential is not configured.');
-  const response = await fetch(API + '/models', { headers: { Authorization: 'Bearer ' + KEY }, signal: AbortSignal.timeout(15_000) });
+  if (!key) throw new Error('This build session has no provider-limited OpenRouter key.');
+  const response = await fetch(API + '/models', { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error('Could not retrieve current OpenRouter model pricing (' + response.status + ').');
   const payload = await response.json();
   const found = payload.data?.find(item => item.id === model);
@@ -54,12 +53,12 @@ async function pricingFor(model) {
   pricingCache.set(model, { pricing, expires_at: Date.now() + 5 * 60_000 });
   return pricing;
 }
-async function generationCost(id) {
-  if (!id || !KEY) return null;
+async function generationCost(id, key) {
+  if (!id || !key) return null;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await new Promise(resolve => setTimeout(resolve, 1000));
     try {
-      const response = await fetch(API + '/generation?id=' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + KEY }, signal: AbortSignal.timeout(10_000) });
+      const response = await fetch(API + '/generation?id=' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(10_000) });
       if (!response.ok) continue;
       const payload = await response.json();
       const cost = extractSettledCost(payload);
@@ -74,10 +73,10 @@ async function settle(requestId, actual, generationId, promptTokens, completionT
     prompt_tokens: promptTokens, completion_tokens: completionTokens
   });
 }
-async function proxyModels(req, res) {
+async function proxyModels(req, res, key) {
   const query = req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
   const response = await fetch(API + '/models' + query, {
-    headers: { Authorization: 'Bearer ' + KEY }, signal: AbortSignal.timeout(20_000)
+    headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(20_000)
   });
   const body = await response.arrayBuffer();
   res.statusCode = response.status;
@@ -87,7 +86,8 @@ async function proxyModels(req, res) {
 }
 async function proxyCompletion(req, res, session, body) {
   rejectUnsupported(body, session);
-  const pricing = await pricingFor(body.model);
+  const key = session.provider_api_key;
+  const pricing = await pricingFor(body.model, key);
   const reservation = calculateRequestReservation({
     body, pricing,
     childSpent: Number(session.spent_usd || 0),
@@ -111,7 +111,7 @@ async function proxyCompletion(req, res, session, body) {
     upstream = await fetch(API + '/chat/completions', {
       method: 'POST',
       headers: {
-        Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + key, 'Content-Type': 'application/json',
         Accept: body.stream ? 'text/event-stream' : 'application/json'
       },
       body: JSON.stringify(reservation.forwardedBody),
@@ -126,7 +126,7 @@ async function proxyCompletion(req, res, session, body) {
     const text = await upstream.text();
     let payload; try { payload = JSON.parse(text); } catch {}
     const generationId = extractGenerationId(payload);
-    const actual = extractSettledCost(payload) ?? await generationCost(generationId);
+    const actual = extractSettledCost(payload) ?? await generationCost(generationId, key);
     await settle(requestId, actual, generationId, payload?.usage?.prompt_tokens, payload?.usage?.completion_tokens);
     res.statusCode = upstream.status;
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
@@ -138,7 +138,7 @@ async function proxyCompletion(req, res, session, body) {
     const text = await upstream.text();
     let payload; try { payload = JSON.parse(text); } catch { payload = null; }
     const generationId = extractGenerationId(payload);
-    const actual = extractSettledCost(payload) ?? await generationCost(generationId);
+    const actual = extractSettledCost(payload) ?? await generationCost(generationId, key);
     await settle(requestId, actual, generationId, payload?.usage?.prompt_tokens, payload?.usage?.completion_tokens);
     res.statusCode = upstream.status;
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
@@ -192,7 +192,7 @@ async function proxyCompletion(req, res, session, body) {
     if (!res.destroyed) res.end();
     throw error;
   }
-  actual = actual ?? await generationCost(generationId);
+  actual = actual ?? await generationCost(generationId, key);
   await settle(requestId, actual, generationId, promptTokens, completionTokens);
   if (!res.destroyed) res.end();
 }
@@ -200,12 +200,11 @@ async function proxyCompletion(req, res, session, body) {
 export async function handleOpenRouterGateway(req, res, route) {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
-    if (!KEY) return sendJson(res, 503, { error: { message: 'OpenRouter is not configured on the Studio server.' } });
-    const token = bearer(req);
+        const token = bearer(req);
     if (!token) return sendJson(res, 401, { error: { message: 'A valid build-scoped gateway token is required.' } });
     const session = await getBuildSessionByToken(token);
     if (!session) return sendJson(res, 401, { error: { message: 'Build gateway session is expired or revoked.' } });
-    if (route === 'models' && req.method === 'GET') return await proxyModels(req, res);
+    if (route === 'models' && req.method === 'GET') return await proxyModels(req, res, session.provider_api_key);
     if (route !== 'chat/completions' || req.method !== 'POST') return sendJson(res, 404, { error: { message: 'Unsupported gateway route.' } });
     const raw = await readBody(req);
     let body;
