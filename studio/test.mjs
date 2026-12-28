@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
+import { spawnSync } from 'node:child_process';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, extractOpenRouterCost, validateBuildPlan } from './lib/build-governance.js';
+import { calculateRequestReservation, createRunLedger, extractGenerationId, extractSettledCost, ledgerPublicView, reconcileLedger } from './lib/build-meter.js';
+import { encryptProviderKey, decryptProviderKey } from './lib/build-ledger-store.js';
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
 import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib/project-documents.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent } from './lib/cards.js';
@@ -68,7 +71,7 @@ assert.equal(sectionId('Rules', 3), docHeadings[1].id);
 assert.equal(BUILD_GOVERNANCE_VERSION, 1);
 assert.equal(BUILD_BUDGETS.child_hard_cap, 0.25);
 assert.equal(BUILD_BUDGETS.master_hard_cap, 0.50);
-assert.equal(buildGovernanceContext().enforcement_status, 'policy_only');
+assert.equal(buildGovernanceContext().enforcement_status, 'build_workflow_enforced');
 const validPlan = { estimated_cost: 0.40, children: [
   { id: 'schema', objective: 'Inspect schema', deliverable: 'Schema report', acceptance_criteria: 'Report reviewed', allowed_files: ['docs/'], dependencies: [], estimated_cost: 0.20 },
   { id: 'ui', objective: 'Build UI', deliverable: 'UI PR', acceptance_criteria: 'Tests pass', allowed_files: ['studio/'], dependencies: ['schema'], estimated_cost: 0.20 }
@@ -85,6 +88,115 @@ assert.equal(budgetStatus({ spent: 0.22, cap: 0.25 }).status, 'approval_required
 assert.equal(budgetStatus({ spent: 0.25, cap: 0.25 }).status, 'hard_stop');
 assert.equal(extractOpenRouterCost({ usage: { cost: 0.123456 } }), 0.1235);
 assert.equal(extractOpenRouterCost({ usage: {} }), null);
+
+// OpenRouter build gateway: conservative reservations, settled-cost reconciliation and fail-closed unknown usage.
+const gatewayBody = { model: 'test/model', messages: [{ role: 'user', content: 'Implement a tiny change.' }], max_tokens: 4096, stream: false };
+const gatewayPricing = { prompt: '0.000001', completion: '0.000002' };
+const reservation = calculateRequestReservation({ body: gatewayBody, pricing: gatewayPricing });
+assert.ok(reservation.reservation > 0);
+assert.ok(reservation.output_token_limit <= gatewayBody.max_tokens);
+assert.ok(reservation.reservation <= BUILD_BUDGETS.child_hard_cap * BUILD_BUDGETS.approval_required_at);
+assert.equal(reservation.forwardedBody.max_tokens, reservation.output_token_limit);
+assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0.0001', completion: '0.0001' } }), /Budget approval threshold|Insufficient remaining budget/);
+assert.throws(() => calculateRequestReservation({ body: { ...gatewayBody, models: ['other/model'] }, pricing: gatewayPricing }), /Fallback model lists/);
+assert.throws(() => calculateRequestReservation({ body: { ...gatewayBody, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'https://example.com/x.png' } }] }] }, pricing: gatewayPricing }), /Only text model requests/);
+assert.equal(extractSettledCost({ usage: { cost: 0.034 } }), 0.034);
+assert.equal(extractSettledCost({ data: { total_cost: 0.045 } }), 0.045);
+assert.equal(extractSettledCost({ usage: {} }), null);
+const masterConstrained = calculateRequestReservation({
+  body: gatewayBody, pricing: gatewayPricing,
+  childSpent: 0.01, childReserved: 0, masterSpent: 0.40, masterReserved: 0
+});
+assert.ok(masterConstrained.reservation <= 0.025 + 1e-9, 'Master balance constrains output independently of child balance');
+assert.throws(() => calculateRequestReservation({
+  body: gatewayBody, pricing: gatewayPricing,
+  childSpent: 0.01, masterSpent: 0.42
+}), /Budget approval threshold|Insufficient remaining budget/);
+assert.throws(() => calculateRequestReservation({
+  body: { ...gatewayBody, provider: { only: ['some-provider'] } }, pricing: gatewayPricing
+}), /Provider selection overrides/);
+
+assert.equal(extractGenerationId({ id: 'gen-123' }), 'gen-123');
+const ledger = createRunLedger({ issueNumber: 999, model: 'test/model' });
+ledger.requests.push({ request_id: 'r1', reserved_usd: 0.05, status: 'reserved' });
+ledger.reserved_usd = 0.05;
+reconcileLedger(ledger, 'r1', 0.02, 'gen-123');
+assert.equal(ledger.spent_usd, 0.02);
+assert.equal(ledger.reserved_usd, 0);
+assert.equal(ledger.requests[0].generation_id, 'gen-123');
+assert.equal(ledgerPublicView(ledger).remaining_child_usd, 0.23);
+const previousSigningKey = process.env.STUDIO_BUILD_SIGNING_KEY;
+process.env.STUDIO_BUILD_SIGNING_KEY = 'test-only-build-signing-secret';
+const encryptedProviderKey = encryptProviderKey('sk-or-v1-test-provider-secret');
+assert.notEqual(encryptedProviderKey.ciphertext, 'sk-or-v1-test-provider-secret');
+assert.equal(decryptProviderKey({
+  provider_key_ciphertext: encryptedProviderKey.ciphertext,
+  provider_key_iv: encryptedProviderKey.iv,
+  provider_key_tag: encryptedProviderKey.tag
+}), 'sk-or-v1-test-provider-secret');
+if (previousSigningKey === undefined) delete process.env.STUDIO_BUILD_SIGNING_KEY;
+else process.env.STUDIO_BUILD_SIGNING_KEY = previousSigningKey;
+ledger.requests.push({ request_id: 'r2', reserved_usd: 0.03, status: 'reserved' });
+ledger.reserved_usd = 0.03;
+reconcileLedger(ledger, 'r2', null, null);
+assert.equal(ledger.status, 'blocked_usage_unknown');
+assert.equal(ledger.reserved_usd, 0.03, 'Unknown usage retains its reservation and blocks further calls');
+
+
+// Build spend is private and the OpenCode runner receives only a scoped proxy token.
+const buildLedgerMigration = readFileSync(new URL('../supabase/migrations/0089_studio_build_cost_ledger.sql', import.meta.url), 'utf8');
+assert.ok(buildLedgerMigration.includes('studio_private.build_runs'));
+assert.ok(buildLedgerMigration.includes('studio_private.build_gateway_sessions'));
+assert.ok(buildLedgerMigration.includes('token_hash'));
+assert.ok(buildLedgerMigration.includes('provider_key_ciphertext'));
+assert.ok(buildLedgerMigration.includes('provider_key_tag'));
+assert.ok(buildLedgerMigration.includes('studio_history_access'));
+const buildLedgerStore = readFileSync(new URL('./lib/build-ledger-store.js', import.meta.url), 'utf8');
+assert.ok(buildLedgerStore.includes('getBuildSessionByToken'));
+assert.ok(buildLedgerStore.includes('FOR UPDATE'));
+assert.ok(buildLedgerStore.includes('blocked_usage_unknown'));
+const buildLedgerApi = readFileSync(new URL('./api/build-ledger.js', import.meta.url), 'utf8');
+const openRouterKeys = readFileSync(new URL('./lib/openrouter-keys.js', import.meta.url), 'utf8');
+assert.ok(openRouterKeys.includes('limit: 0.25'));
+assert.ok(openRouterKeys.includes('payload.key'));
+assert.ok(openRouterKeys.includes('payload.data?.hash'));
+assert.ok(openRouterKeys.includes('expires_at'));
+assert.ok(buildLedgerApi.includes('STUDIO_BUILD_SIGNING_KEY'));
+assert.ok(buildLedgerApi.includes('same(String(req.headers'));
+assert.ok(!buildLedgerApi.includes('api.github.com'));
+assert.ok(buildLedgerApi.includes('startBuildSession'));
+const openRouterGateway = readFileSync(new URL('./lib/openrouter-gateway.js', import.meta.url), 'utf8');
+const openRouterChatRoute = readFileSync(new URL('./api/openrouter-gateway/chat/completions.js', import.meta.url), 'utf8');
+const openRouterModelsRoute = readFileSync(new URL('./api/openrouter-gateway/models.js', import.meta.url), 'utf8');
+assert.ok(openRouterGateway.includes('getBuildSessionByToken'));
+assert.ok(openRouterGateway.includes('reserveBuildSpend'));
+assert.ok(openRouterGateway.includes('settleBuildSpend'));
+assert.ok(openRouterGateway.includes('session.provider_api_key'));
+assert.ok(openRouterGateway.includes('getBuildSessionByToken'));
+assert.ok(openRouterGateway.includes('calculateRequestReservation'));
+assert.ok(openRouterChatRoute.includes("'chat/completions'"));
+assert.ok(openRouterModelsRoute.includes("'models'"));
+const buildWorkflow = readFileSync(new URL('../.github/workflows/opencode.yml', import.meta.url), 'utf8');
+assert.ok(buildWorkflow.includes('api/openrouter-gateway'));
+assert.ok(buildWorkflow.includes('gateway_token'));
+assert.ok(buildWorkflow.includes('STUDIO_BUILD_SIGNING_KEY'));
+const openCodeStep = buildWorkflow.split('Run OpenCode v2')[1].split('Finalize private build gateway session')[0];
+assert.ok(!openCodeStep.includes('STUDIO_BUILD_SIGNING_KEY'), 'The signing secret must not reach OpenCode.');
+assert.ok(!openCodeStep.includes('OPENROUTER_MANAGEMENT_KEY'), 'The provider management key must not reach OpenCode.');
+assert.ok(!buildWorkflow.includes('secrets.OPENROUTER_API_KEY'), 'The real OpenRouter key must never be passed to GitHub Actions/OpenCode.');
+assert.ok(!buildWorkflow.includes('OPENROUTER_MANAGEMENT_KEY'));
+assert.ok(!buildWorkflow.includes('8766'), 'No runner-local gateway may share the OpenCode runner account.');
+
+const syntaxFiles = [
+  './lib/build-governance.js', './lib/build-meter.js', './lib/build-ledger-store.js',
+  './lib/openrouter-gateway.js', './lib/openrouter-keys.js', './api/build-ledger.js',
+  './api/openrouter-gateway/chat/completions.js', './api/openrouter-gateway/models.js'
+];
+for (const path of syntaxFiles) {
+  const file = new URL(path, import.meta.url).pathname;
+  const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+  assert.equal(result.status, 0, 'Syntax check failed for ' + path + ': ' + (result.stderr || result.stdout));
+}
 
 console.log('studio rules: all passed');
 

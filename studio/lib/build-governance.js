@@ -66,8 +66,8 @@ export function extractOpenRouterCost(response) {
 export function buildGovernanceContext() {
   return {
     version: BUILD_GOVERNANCE_VERSION, budgets: { ...BUILD_BUDGETS }, phases: [...BUILD_PHASES],
-    required_checkpoints: [...BUILD_CHECKPOINTS], enforcement_status: 'policy_only',
-    enforcement_note: 'Runtime request metering and hard-stop enforcement must be enabled before these limits can be represented as technically enforced.',
+    required_checkpoints: [...BUILD_CHECKPOINTS], enforcement_status: 'build_workflow_enforced',
+    enforcement_note: 'GitHub Actions OpenCode builds use a server-side Vercel gateway, short-lived provider keys capped at $0.25 per child, encrypted at rest, a private issue-level Supabase ledger capped at $0.50, pre-request reservations and actual OpenRouter generation reconciliation. The 70% warning and 85% owner-approval threshold are enforced before the next request. Normal Studio chat inference is outside these build budgets; a provider request already in flight may finish before its actual charge is reconciled.',
     rules: [
       'The master hard cap includes planning, decomposition, every child task, implementation, validation and recovery.',
       'No child may exceed its own hard cap; no child may borrow another child budget.',
@@ -79,7 +79,7 @@ export function buildGovernanceContext() {
       'Reuse the same versioned policy and project context in Studio, Actions and OpenCode; retrieve only task-relevant knowledge.',
       'Each child needs an objective, explicit file scope, dependencies, deliverable, acceptance criteria, estimate and hard cap.',
       'Stop and post a blocker when scope, source requirements or dependencies conflict; do not guess missing requirements.',
-      'The legacy workflow is not yet runtime-metered. Do not claim these limits are enforced until the budget gateway is active.'
+      'The OpenCode Build workflow is metered through the server-side gateway; normal Studio chat calls are separate and not included in the per-build budgets.'
     ]
   };
 }
