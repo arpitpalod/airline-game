@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS studio_private.build_gateway_sessions (
   expires_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   finished_at timestamptz,
-  UNIQUE (workflow_run_id, run_attempt),
+  UNIQUE (workflow_run_id, run_attempt, task_id),
   CHECK ((provider_key_hash IS NULL AND provider_key_ciphertext IS NULL AND provider_key_iv IS NULL AND provider_key_tag IS NULL)
       OR (provider_key_hash IS NOT NULL AND provider_key_ciphertext IS NOT NULL AND provider_key_iv IS NOT NULL AND provider_key_tag IS NOT NULL))
 );
