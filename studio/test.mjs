@@ -69,7 +69,7 @@ assert.equal(sectionId('Rules', 3), docHeadings[1].id);
 assert.equal(BUILD_GOVERNANCE_VERSION, 1);
 assert.equal(BUILD_BUDGETS.child_hard_cap, 0.25);
 assert.equal(BUILD_BUDGETS.master_hard_cap, 0.50);
-assert.equal(buildGovernanceContext().enforcement_status, 'policy_only');
+assert.equal(buildGovernanceContext().enforcement_status, 'build_workflow_enforced');
 const validPlan = { estimated_cost: 0.40, children: [
   { id: 'schema', objective: 'Inspect schema', deliverable: 'Schema report', acceptance_criteria: 'Report reviewed', allowed_files: ['docs/'], dependencies: [], estimated_cost: 0.20 },
   { id: 'ui', objective: 'Build UI', deliverable: 'UI PR', acceptance_criteria: 'Tests pass', allowed_files: ['studio/'], dependencies: ['schema'], estimated_cost: 0.20 }
@@ -101,6 +101,19 @@ assert.throws(() => calculateRequestReservation({ body: { ...gatewayBody, messag
 assert.equal(extractSettledCost({ usage: { cost: 0.034 } }), 0.034);
 assert.equal(extractSettledCost({ data: { total_cost: 0.045 } }), 0.045);
 assert.equal(extractSettledCost({ usage: {} }), null);
+const masterConstrained = calculateRequestReservation({
+  body: gatewayBody, pricing: gatewayPricing,
+  childSpent: 0.01, childReserved: 0, masterSpent: 0.40, masterReserved: 0
+});
+assert.ok(masterConstrained.reservation <= 0.025 + 1e-9, 'Master balance constrains output independently of child balance');
+assert.throws(() => calculateRequestReservation({
+  body: gatewayBody, pricing: gatewayPricing,
+  childSpent: 0.01, masterSpent: 0.42
+}), /Budget approval threshold|Insufficient remaining budget/);
+assert.throws(() => calculateRequestReservation({
+  body: { ...gatewayBody, provider: { only: ['some-provider'] } }, pricing: gatewayPricing
+}), /Provider selection overrides/);
+
 assert.equal(extractGenerationId({ id: 'gen-123' }), 'gen-123');
 const ledger = createRunLedger({ issueNumber: 999, model: 'test/model' });
 ledger.requests.push({ request_id: 'r1', reserved_usd: 0.05, status: 'reserved' });
@@ -115,6 +128,33 @@ ledger.reserved_usd = 0.03;
 reconcileLedger(ledger, 'r2', null, null);
 assert.equal(ledger.status, 'blocked_usage_unknown');
 assert.equal(ledger.reserved_usd, 0.03, 'Unknown usage retains its reservation and blocks further calls');
+
+
+// Build spend is private and the OpenCode runner receives only a scoped proxy token.
+const buildLedgerMigration = readFileSync(new URL('../supabase/migrations/0089_studio_build_cost_ledger.sql', import.meta.url), 'utf8');
+assert.ok(buildLedgerMigration.includes('studio_private.build_runs'));
+assert.ok(buildLedgerMigration.includes('studio_private.build_gateway_sessions'));
+assert.ok(buildLedgerMigration.includes('token_hash'));
+assert.ok(buildLedgerMigration.includes('studio_history_access'));
+const buildLedgerStore = readFileSync(new URL('./lib/build-ledger-store.js', import.meta.url), 'utf8');
+assert.ok(buildLedgerStore.includes('getBuildSessionByToken'));
+assert.ok(buildLedgerStore.includes('FOR UPDATE'));
+assert.ok(buildLedgerStore.includes('blocked_usage_unknown'));
+const buildLedgerApi = readFileSync(new URL('./api/build-ledger.js', import.meta.url), 'utf8');
+assert.ok(buildLedgerApi.includes("fetch('https://api.github.com/user'"));
+assert.ok(buildLedgerApi.includes('startBuildSession'));
+const openRouterGateway = readFileSync(new URL('./api/openrouter-gateway/[...path].js', import.meta.url), 'utf8');
+assert.ok(openRouterGateway.includes('getBuildSessionByToken'));
+assert.ok(openRouterGateway.includes('reserveBuildSpend'));
+assert.ok(openRouterGateway.includes('settleBuildSpend'));
+assert.ok(openRouterGateway.includes('process.env.OPENROUTER_API_KEY'));
+assert.ok(openRouterGateway.includes('calculateRequestReservation'));
+const buildWorkflow = readFileSync(new URL('../.github/workflows/opencode.yml', import.meta.url), 'utf8');
+assert.ok(buildWorkflow.includes('api/openrouter-gateway'));
+assert.ok(buildWorkflow.includes('gateway_token'));
+assert.ok(!buildWorkflow.includes('secrets.OPENROUTER_API_KEY'), 'The real OpenRouter key must never be passed to GitHub Actions/OpenCode.');
+assert.ok(!buildWorkflow.includes('OPENROUTER_MANAGEMENT_KEY'));
+assert.ok(!buildWorkflow.includes('8766'), 'No runner-local gateway may share the OpenCode runner account.');
 
 console.log('studio rules: all passed');
 
