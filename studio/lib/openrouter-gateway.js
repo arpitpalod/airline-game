@@ -98,6 +98,7 @@ async function proxyCompletion(req, res, session, body) {
     masterCap: Number(session.master_cap_usd)
   });
   const requestId = randomUUID();
+  if (reservation.warning) console.warn('Build budget warning: this request takes usage above 70% of the child or master allowance.');
   await reserveBuildSpend({
     issue_number: Number(session.issue_number), child_key: session.child_key,
     session_id: session.session_id, request_id: requestId,
