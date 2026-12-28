@@ -102,7 +102,8 @@ export async function startBuildSession(input) {
   const runId = Number(input?.workflow_run_id);
   const attempt = Number(input?.run_attempt) || 1;
   if (!validIssue(issueNumber) || !validChild(childKey) || !/^[a-f0-9]{64}$/i.test(token)
-    || !Number.isSafeInteger(runId) || runId < 1 || !Number.isSafeInteger(attempt) || attempt < 1) {
+    || !Number.isSafeInteger(runId) || runId < 1 || !Number.isSafeInteger(attempt) || attempt < 1
+    || typeof input.model !== 'string' || !input.model.trim() || input.model.length > 200) {
     throw new Error('Invalid build gateway session request.');
   }
   return transaction(async client => {
@@ -121,9 +122,9 @@ export async function startBuildSession(input) {
     const expires = new Date(Date.now() + 2 * 60 * 60 * 1000);
     await client.query(`
       INSERT INTO studio_private.build_gateway_sessions
-        (id, build_run_id, task_id, token_hash, workflow_run_id, run_attempt, expires_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7)
-    `, [sessionId, run.id, task.id, hash, runId, attempt, expires]);
+        (id, build_run_id, task_id, token_hash, model, workflow_run_id, run_attempt, expires_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+    `, [sessionId, run.id, task.id, hash, input.model, runId, attempt, expires]);
     await client.query(`UPDATE studio_private.build_runs SET status='active', updated_at=now() WHERE id=$1`, [run.id]);
     await client.query(`UPDATE studio_private.build_tasks SET status='active', updated_at=now() WHERE id=$1`, [task.id]);
     return { session_id: sessionId, expires_at: expires.toISOString(), ...(await snapshotRows(client, issueNumber, childKey)) };
@@ -135,7 +136,7 @@ export async function getBuildSessionByToken(token) {
   const hash = tokenHash(token);
   return transaction(async client => {
     const found = await client.query(`
-      SELECT s.id AS session_id, s.workflow_run_id, s.run_attempt, s.expires_at,
+      SELECT s.id AS session_id, s.model, s.workflow_run_id, s.run_attempt, s.expires_at,
         r.issue_number, r.id AS build_run_id, r.master_cap_usd::float8,
         r.master_spent_usd::float8, r.master_reserved_usd::float8, r.status AS run_status,
         t.id AS task_id, t.child_key, t.child_cap_usd::float8,
@@ -163,11 +164,12 @@ export async function reserveBuildSpend(input) {
     const run = await ensureRun(client, issueNumber);
     const task = await ensureTask(client, run.id, childKey);
     const session = await client.query(`
-      SELECT id FROM studio_private.build_gateway_sessions
+      SELECT id, model, workflow_run_id, run_attempt FROM studio_private.build_gateway_sessions
       WHERE id=$1 AND build_run_id=$2 AND task_id=$3 AND status='active' AND expires_at>now()
       FOR UPDATE
     `, [sessionId, run.id, task.id]);
     if (!session.rowCount) throw new Error('Build gateway session has expired or been revoked.');
+    if (session.rows[0].model !== model) throw new Error('This session is authorised for model ' + session.rows[0].model + ' only.');
     const duplicate = await client.query('SELECT status FROM studio_private.build_generations WHERE request_id=$1', [requestId]);
     if (duplicate.rowCount) return snapshotRows(client, issueNumber, childKey);
     const inFlight = await client.query(`
@@ -199,8 +201,8 @@ export async function reserveBuildSpend(input) {
       INSERT INTO studio_private.build_generations
         (build_run_id, task_id, session_id, request_id, model, workflow_run_id, run_attempt, reserved_usd, metadata)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
-    `, [run.id, task.id, sessionId, requestId, model, Number(input.workflow_run_id) || null,
-      Number(input.run_attempt) || null, amount, JSON.stringify({ source: 'vercel-openrouter-budget-gateway' })]);
+    `, [run.id, task.id, sessionId, requestId, model, session.rows[0].workflow_run_id,
+      session.rows[0].run_attempt, amount, JSON.stringify({ source: 'vercel-openrouter-budget-gateway' })]);
     return snapshotRows(client, issueNumber, childKey);
   });
 }
