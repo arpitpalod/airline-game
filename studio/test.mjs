@@ -8,7 +8,7 @@ import { calculateRequestReservation, extractGenerationId, extractSettledCost, r
 import { encryptProviderKey, decryptProviderKey } from './lib/build-ledger-store.js';
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
 import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib/project-documents.js';
-import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent } from './lib/cards.js';
+import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent, buildProgress, aggregateBuildProgress } from './lib/cards.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
 
 // a card survives being written to and read back from GitHub, even with tricky text
@@ -23,6 +23,17 @@ const progress = readProgress([{ body: '**Build progress**\n<!-- studio-build-pr
 assert.equal(progress.phase, 'Implementing');
 assert.equal(progress.detail, 'Reading source');
 assert.equal(readProgress([{ body: 'ordinary issue comment' }]), null);
+const backlogProgress = buildProgress({ number: 12, stage: 'backlog', pr: null });
+assert.equal(backlogProgress.percent, 50);
+assert.equal(backlogProgress.issue_created, true);
+assert.equal(backlogProgress.pull_request_created, false);
+const pullRequestProgress = buildProgress({ number: 12, stage: 'testing', pr: { number: 20 } });
+assert.equal(pullRequestProgress.percent, 100);
+assert.equal(pullRequestProgress.pull_request_created, true);
+assert.deepEqual(aggregateBuildProgress([
+  { number: 12, stage: 'backlog', pr: null },
+  { number: 13, stage: 'testing', pr: { number: 21 } }
+]), { total: 2, issue_created: 2, pull_requests_created: 1, percent: 75 });
 
 // a stranger's change never counts
 assert.ok(!ours({ head: { repo: { full_name: 'x/airline-game' } } }, 'arpitpalod/airline-game'));

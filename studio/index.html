@@ -103,6 +103,34 @@ dialog{width:min(92vw,520px);max-height:85dvh;overflow:auto;padding:22px;border:
 @media(max-width:850px){.pk-layout{grid-template-columns:1fr}.pk-library{position:static}.pk-doc-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.pk-doc-group{grid-column:1/-1}.pk-reader{min-height:320px}}
 @media(max-width:700px){#projectDocsView{padding:20px 12px max(30px,env(safe-area-inset-bottom))}.pk-top{display:block}.pk-top-actions{margin-top:12px}.pk-title{font-size:25px}.pk-layout{gap:10px}.pk-library{padding:10px}.pk-doc-list{grid-template-columns:1fr 1fr}.pk-doc-item{padding:9px 8px!important}.pk-doc-name{font-size:11px}.pk-doc-desc{font-size:9px}.pk-reader{padding:14px}.pk-reader-title{font-size:20px}.pk-section>summary{font-size:12px;padding:12px}.pk-section-body{padding:0 12px 13px;font-size:12px}}
 
+
+/* Build pipeline: progress at both master/bundle and child level */
+.master-panel,.build-section{width:100%;margin:0 0 18px;padding:17px;border:1px solid #3b3b3b;border-radius:16px;background:#252525}
+.master-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:8px}
+.master-kicker{color:#999;font-size:10px;font-weight:700;letter-spacing:1.3px;text-transform:uppercase}
+.master-title{font-size:16px;font-weight:700;line-height:1.35;margin:5px 0}.master-meta{font-size:11px;color:#999}
+.master-progress{margin:12px 0 15px;padding:12px;border:1px solid #3b3b3b;border-radius:11px;background:#1f1f1f}
+.pipeline{width:100%;padding:9px 11px 11px;border:1px solid #393939;border-radius:10px;background:#202020}
+.pipeline-head{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;color:#aaa;font-size:10px}.pipeline-head strong{color:#ddd;font-size:10px;font-weight:650}
+.pipeline-track{height:5px;display:grid;grid-template-columns:1fr 1fr;gap:3px;overflow:hidden;border-radius:99px;background:#383838}
+.pipeline-fill{height:5px;background:#79b99b;border-radius:99px;transition:width .2s}.pipeline-fill.pending{background:#555}
+.pipeline-fill.active{background:linear-gradient(90deg,#b58b51 0%,#e4b56c 50%,#b58b51 100%);background-size:200% 100%;animation:pipeline-flow 1.6s linear infinite}
+@keyframes pipeline-flow{to{background-position:-200% 0}}
+.pipeline-steps{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}
+.pipeline-step{display:flex;align-items:center;gap:6px;min-width:0;color:#858585;font-size:10px;line-height:1.35}
+.pipeline-step.done{color:#b8d9c9}.pipeline-step.active{color:#e4c28f}
+.pipeline-dot{width:7px;height:7px;flex:none;border-radius:50%;background:#555}
+.pipeline-step.done .pipeline-dot{background:#79b99b}.pipeline-step.active .pipeline-dot{background:#e4b56c;box-shadow:0 0 0 3px #e4b56c22}
+.build-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.build-card{min-width:0;padding:10px;border:1px solid #3b3b3b;border-radius:12px;background:#222}
+.build-card .bub{width:100%;min-height:0;min-width:0;padding:7px 5px 10px;border:0;background:transparent;box-shadow:none}
+.build-card .pipeline{margin-top:4px}.build-card .pipeline-steps{gap:5px}.build-card .pipeline-step{font-size:9px}
+.build-section-title{margin:0 0 12px;color:#aaa;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase}
+.build-blocked{margin-top:7px;color:#e4b56c;font-size:10px;line-height:1.5}
+.board-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:0 0 18px}
+.board-stat{padding:11px 13px;border:1px solid #3b3b3b;border-radius:11px;background:#252525}
+.board-stat strong{display:block;font-size:19px;letter-spacing:-.5px}.board-stat span{color:#999;font-size:10px}
+@media(max-width:700px){.master-panel,.build-section{padding:12px;margin-bottom:12px}.build-grid{grid-template-columns:1fr}.board-stats{gap:6px}.board-stat{padding:10px 9px}.board-stat strong{font-size:17px}.pipeline{padding:8px}.master-title{font-size:14px}}
 [hidden]{display:none!important}
 @media(max-width:700px){.app{grid-template-columns:1fr;grid-template-rows:56px auto minmax(0,1fr)}header{grid-column:1;grid-row:1;padding:0 12px}.brandmark{width:28px;height:28px}.brandname{font-size:13px}.controls{gap:6px}.controls select{max-width:145px;width:38vw;padding:8px 24px 8px 8px;font-size:11px}.controls button{padding:8px 9px;font-size:11px}.sidebar{grid-column:1;grid-row:2;min-height:auto;flex-direction:row;padding:7px 10px;border-right:0;border-bottom:1px solid #ffffff0d;gap:6px}.sidebar button{width:auto;flex:1;justify-content:center;padding:9px 8px;font-size:12px}.side-label,.side-foot{display:none}.workspace{grid-column:1;grid-row:3}#notice{width:calc(100% - 22px);margin-top:7px}main,#board{padding:22px 17px 30px}#log{gap:22px}.m{font-size:15px}.m.u{max-width:88%;padding:11px 14px}footer{width:calc(100% - 20px);padding:8px 0 max(12px,env(safe-area-inset-bottom))}.composer{border-radius:22px;padding:8px 9px 8px 14px}textarea{font-size:15px;min-height:42px}#send{height:38px;min-width:38px;padding:0 11px}.s1,.s2{width:calc(50% - 6px);min-height:110px}.s3{width:100%;min-height:125px}.row{gap:9px}.box{padding:12px}.boardtop{align-items:flex-start}}
 @media(min-width:701px){.sidebar #clear{background:#272727;border:1px solid #3d3d3d}.sidebar #historyBtn{border:1px solid #383838}}
@@ -587,19 +615,59 @@ function open_(c) {
     (c.what ? `\n\nWhat changes: ${c.what}\n\nCould break: ${c.risk}\n\nTouches: ${c.files.join(', ') || 'not known'}` : '') +
     (pr ? `\n\nChecks: ${pr.state}${pr.failed.length ? ' (' + pr.failed.join(', ') + ')' : ''}${pr.warnings.map(w => '\n⚠️ ' + w).join('')}` : '') + '\n';
   const link = el('a', 'See it'); link.href = pr ? pr.url : c.url; s.append(link, el('br'));
+  renderPipeline(s, c);
   if (c.progress?.detail) s.append(el('div', `Build progress: ${c.progress.phase}\n${c.progress.detail}`));
   if (c.progress?.run_url) { const run = el('a', 'View build progress'); run.href = c.progress.run_url; run.target = '_blank'; run.rel = 'noopener noreferrer'; s.append(run, el('br')); }
-  if (c.stage === 'backlog' && !c.wait) s.append(button('Build it', () => act({ action: 'build', number: c.number }, 'Build this? It spends model money.')));
+  if (c.stage === 'backlog') {
+    const build = button(c.wait ? 'Waiting for overlapping build' : 'Build it', () => act({ action: 'build', number: c.number }, 'Build this? It spends model money.'));
+    build.disabled = !!c.wait; s.append(build);
+  }
   if (c.stage === 'failed' || c.stage === 'ready') s.append(button('Fix this', () => act({ action: 'fix', number: c.number }, 'Ask the builder to fix it? It spends model money.')));
   if (pr?.state === 'passed' && c.stage !== 'building') s.append(button('Go live', () => act({ action: 'approve', number: c.number, sha: pr.sha }, 'Put this live?')));
   if (c.stage) s.append(button('Drop', () => act({ action: 'drop', number: c.number }, 'Throw this card away?')));
   s.append(button('Close', async () => s.close()));
   s.showModal();
 }
+function buildProgress(card) {
+  const issueCreated = Number.isSafeInteger(Number(card?.number)) && Number(card.number) > 0;
+  const pullRequestCreated = !!card?.pr;
+  return { issue_created: issueCreated, pull_request_created: pullRequestCreated,
+    percent: pullRequestCreated ? 100 : issueCreated ? 50 : 0 };
+}
+function aggregateBuildProgress(children) {
+  const progress = children.map(buildProgress), total = progress.length;
+  return { total, issue_created: progress.filter(x => x.issue_created).length,
+    pull_requests_created: progress.filter(x => x.pull_request_created).length,
+    percent: total ? Math.round(progress.reduce((sum, x) => sum + x.percent, 0) / total) : 0 };
+}
+function renderPipeline(container, card, aggregate = false) {
+  const p = aggregate ? card : buildProgress(card);
+  const phase = aggregate ? (p.pull_requests_created === p.total && p.total ? 'All child PRs created' : 'Child builds progressing')
+    : p.pull_request_created ? (card.pr.state === 'passed' ? 'PR checks passed' : card.pr.state === 'failed' ? 'PR checks failed' : 'PR created · checks running')
+    : card.stage === 'building' ? 'OpenCode is creating the PR' : 'Issue is waiting for a build';
+  const wrap = el('div', '', aggregate ? 'pipeline master-progress' : 'pipeline');
+  const head = el('div', '', 'pipeline-head');
+  head.append(el('strong', aggregate ? 'MASTER BUILD PROGRESS' : 'BUILD PIPELINE'));
+  head.append(el('span', aggregate ? `${p.pull_requests_created}/${p.total} child PRs` : phase)); wrap.append(head);
+  const track = el('div', '', 'pipeline-track');
+  const first = el('div', '', 'pipeline-fill'); first.style.width = p.issue_created === false ? '0%' : '100%';
+  const second = el('div', '', 'pipeline-fill' + (p.pull_request_created || (aggregate && p.percent === 100) ? '' : (!aggregate && card.stage === 'building') ? ' active' : ' pending'));
+  second.style.width = p.pull_request_created || (aggregate && p.percent === 100) ? '100%' : aggregate ? p.percent + '%' : '0%';
+  track.append(first, second); wrap.append(track);
+  const steps = el('div', '', 'pipeline-steps');
+  const issueStep = el('div', 'Build card → GitHub Issue', 'pipeline-step' + (p.issue_created === false ? '' : ' done')); issueStep.prepend(el('span', '', 'pipeline-dot'));
+  const prDone = aggregate ? p.pull_requests_created === p.total && p.total > 0 : p.pull_request_created;
+  const prActive = !prDone && (aggregate ? p.pull_requests_created > 0 : card.stage === 'building');
+  const prStep = el('div', 'GitHub Issue → Pull Request', 'pipeline-step' + (prDone ? ' done' : prActive ? ' active' : '')); prStep.prepend(el('span', '', 'pipeline-dot'));
+  steps.append(issueStep, prStep); wrap.append(steps); container.append(wrap);
+}
 function bubble(c) {
-  const label = c.progress?.phase || (c.wait ? '⏳ Waiting' : WORDS[c.stage] || 'Other change');
-  const b = el('button', `${c.title}\n${label}`, `bub s${c.size || 2} ${c.stage || (c.state === 'passed' ? 'ready' : c.state === 'failed' ? 'failed' : 'testing')}${c.wait ? ' wait' : ''}`);
-  b.style.whiteSpace = 'pre-line'; b.onclick = () => open_(c); return b;
+  const label = c.wait ? 'Blocked · overlapping build' : c.progress?.phase || (c.stage === 'backlog' ? 'Ready to build' : WORDS[c.stage] || 'Other change');
+  const card = el('div', '', 'build-card');
+  const b = el('button', `${c.title}\\n${label}`, `bub s${c.size || 2} ${c.stage || (c.state === 'passed' ? 'ready' : c.state === 'failed' ? 'failed' : 'testing')}${c.wait ? ' wait' : ''}`);
+  b.style.whiteSpace = 'pre-line'; b.onclick = () => open_(c); card.append(b); renderPipeline(card, c);
+  if (c.wait) card.append(el('div', c.wait, 'build-blocked'));
+  return card;
 }
 let loadingBoard = false;
 async function load() {
@@ -609,15 +677,28 @@ async function load() {
     const { cards, others } = await api('/api/build'), board = $('board'), groups = {};
     board.textContent = '';
     const top = el('div', '', 'boardtop'); const heading = el('div'); heading.append(el('div','LIVE WORKSPACE','eyebrow'),el('div','Build board','boardtitle'),el('div','Ideas become pull requests. Reviewed changes become releases.','boardhint')); top.append(heading,button('↻ Refresh',load)); board.append(top);
-    for (const c of cards) (groups[c.bundle || ''] ||= []).push(c);
-    for (const [name, list] of Object.entries(groups)) {
-      const g = el('div', '', name ? 'row box' : 'row');
-      if (name) g.append(el('h3', name));
-      g.append(...list.map(bubble));
-      if (name && list.length > 1 && list.every(c => c.stage === 'backlog')) g.append(button('Build all together', () => act({ action: 'together', bundle: name }, 'Build all ' + list.length + ' as one change?')));
-      board.append(g);
+    const activeCount = cards.filter(c => ['building', 'testing'].includes(c.stage)).length;
+    const waitingCount = cards.filter(c => c.stage === 'backlog').length;
+    const prCount = cards.filter(c => !!c.pr).length;
+    const stats = el('div', '', 'board-stats');
+    for (const [value, label] of [[activeCount, 'Active builds'], [waitingCount, 'Waiting in backlog'], [prCount, 'Pull requests']]) {
+      const item = el('div', '', 'board-stat'); item.append(el('strong', String(value)), el('span', label)); stats.append(item);
     }
-    if (others.length) { const g = el('div', '', 'row box'); g.append(el('h3', 'Other changes'), ...others.map(bubble)); board.append(g) }
+    board.append(stats);
+    for (const [name, list] of Object.entries(groups)) {
+      if (name) {
+        const panel = el('section', '', 'master-panel'), head = el('div', '', 'master-head'), heading = el('div');
+        heading.append(el('div', 'MASTER BUILD · GROUPED CARDS', 'master-kicker'), el('div', name, 'master-title'), el('div', `${list.length} child cards · grouped work summary`, 'master-meta'));
+        head.append(heading); panel.append(head); renderPipeline(panel, aggregateBuildProgress(list), true);
+        const children = el('div', '', 'build-grid'); children.append(...list.map(bubble)); panel.append(children);
+        if (list.length > 1 && list.every(c => c.stage === 'backlog')) panel.append(button('Build all together', () => act({ action: 'together', bundle: name }, 'Build all ' + list.length + ' as one change?')));
+        board.append(panel);
+      } else {
+        const section = el('section', '', 'build-section'); section.append(el('div', 'INDIVIDUAL BUILDS', 'build-section-title'));
+        const children = el('div', '', 'build-grid'); children.append(...list.map(bubble)); section.append(children); board.append(section);
+      }
+    }
+    if (others.length) { const section = el('section', '', 'build-section'); section.append(el('div', 'OTHER PULL REQUESTS', 'build-section-title')); const children = el('div', '', 'build-grid'); children.append(...others.map(bubble)); section.append(children); board.append(section); }
     if (!cards.length && !others.length) { const empty=el('div','','empty'); empty.append(el('div','✦','emptyicon'),el('h3','Your next great feature starts here'),el('p','Head back to chat and describe what you want to build.')); board.append(empty); }
     const active = cards.find(c => ['building', 'testing'].includes(c.stage) && c.progress);
     if (active) notice(`${active.title}: ${active.progress.phase}${active.progress.detail ? ' — ' + active.progress.detail : ''}`);

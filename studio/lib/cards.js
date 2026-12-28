@@ -82,3 +82,20 @@ export function isExplicitBuildIntent(messages) {
     || /\b(?:add|put) (?:this|it|the card) (?:to|into) (?:the )?backlog\b/i.test(content)
     || /\b(?:build|implement) (?:this|it|the following)\b/i.test(content);
 }
+
+
+// Two explicit milestones for issue-backed build cards.
+export function buildProgress(card) {
+  const issueCreated = Number.isSafeInteger(Number(card?.number)) && Number(card.number) > 0;
+  const pullRequestCreated = !!card?.pr;
+  return { issue_created: issueCreated, pull_request_created: pullRequestCreated,
+    percent: pullRequestCreated ? 100 : issueCreated ? 50 : 0,
+    phase: pullRequestCreated ? 'pull_request' : card?.stage === 'building' ? 'building' : 'waiting' };
+}
+export function aggregateBuildProgress(children) {
+  const list = Array.isArray(children) ? children : [];
+  const progress = list.map(buildProgress), total = progress.length;
+  return { total, issue_created: progress.filter(x => x.issue_created).length,
+    pull_requests_created: progress.filter(x => x.pull_request_created).length,
+    percent: total ? Math.round(progress.reduce((sum, x) => sum + x.percent, 0) / total) : 0 };
+}
