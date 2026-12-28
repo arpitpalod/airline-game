@@ -212,7 +212,7 @@ export async function handleOpenRouterGateway(req, res, route) {
     await proxyCompletion(req, res, session, body);
   } catch (error) {
     const message = String(error?.message || 'OpenRouter gateway failed.');
-    const status = /budget|threshold|blocked|approval|over.?budget|in flight|unknown|reservation/i.test(message) ? 402 : 502;
+    const status = /duplicate/i.test(message) ? 409 : /budget|threshold|blocked|approval|over.?budget|in flight|unknown|reservation/i.test(message) ? 402 : 502;
     if (!res.headersSent) sendJson(res, status, { error: { message } });
     else if (!res.destroyed) res.end();
   }
