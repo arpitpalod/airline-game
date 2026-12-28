@@ -260,6 +260,11 @@ assert.ok(agentContextExporter.includes('engineering_standards: engineeringStand
 const buildChatApi = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
 assert.ok(buildChatApi.includes('docs/ENGINEERING-STANDARDS.md'));
 assert.ok(buildChatApi.includes('do not copy its generic rules into feature cards'));
+assert.ok(buildChatApi.includes('propose_questions'), 'Studio exposes a structured feature-questionnaire tool');
+assert.ok(buildChatApi.includes('validateQuestionnaire'), 'Questionnaire payloads are validated before rendering');
+assert.ok(buildChatApi.includes('all feature-specific decisions needed'), 'Feature intake asks one complete dynamic questionnaire');
+assert.ok(buildChatApi.includes('ask targeted follow-ups only'), 'Feature intake supports targeted follow-up questions');
+assert.ok(buildChatApi.includes('do not restart the questionnaire'), 'Follow-ups do not restart the initial questionnaire');
 const buildWorkflow = readFileSync(new URL('../.github/workflows/opencode.yml', import.meta.url), 'utf8');
 assert.ok(buildWorkflow.includes('canonical docs/ENGINEERING-STANDARDS.md'));
 assert.ok(!buildWorkflow.includes('HARD SCOPE AND SAFETY RULES:'), 'Generic engineering rules must live in the shared standards document, not be duplicated in the workflow prompt.');
@@ -348,6 +353,10 @@ const historyLib = readFileSync(new URL('./lib/history.js', import.meta.url), 'u
 assert.ok(historyLib.includes('studio_private.build_drafts'));
 assert.ok(historyLib.includes('claimBuildDraft'));
 assert.ok(html.includes('offer(c.drafts || [])'), 'Reopened chats restore uncommitted build drafts');
+assert.ok(html.includes('function renderQuestionnaire'), 'Studio renders dynamic feature questionnaires');
+assert.ok(html.includes('type === \'multiple\' ? \'checkbox\' : \'radio\''), 'Questionnaire supports multi-select and single-select controls');
+assert.ok(html.includes('questionnaireTranscript'), 'Question text is preserved in conversation context');
+assert.ok(html.includes('Submit answers'), 'Questionnaire submits answers back into the same chat');
 assert.ok(html.includes("'/api/drafts/' + encodeURIComponent(c.draftId) + '/add'"), 'Draft action uses its idempotent backlog endpoint');
 const scriptStart = html.indexOf('<script>');
 const scriptEnd = html.indexOf('</script>', scriptStart);
