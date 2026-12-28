@@ -685,6 +685,7 @@ async function load() {
       const item = el('div', '', 'board-stat'); item.append(el('strong', String(value)), el('span', label)); stats.append(item);
     }
     board.append(stats);
+    for (const c of cards) (groups[c.bundle || ''] ||= []).push(c);
     for (const [name, list] of Object.entries(groups)) {
       if (name) {
         const panel = el('section', '', 'master-panel'), head = el('div', '', 'master-head'), heading = el('div');
