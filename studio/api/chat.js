@@ -275,16 +275,17 @@ export default async function handler(req, res) {
           if (call.function.name === 'propose_questions') {
             questions = validateQuestionnaire(args);
             output = 'The complete feature questionnaire has been presented. Wait for the owner answers before proposing build cards.';
-          }
-          const proposed = cardTool(call.function.name, args);
-          if (proposed) {
-            cards = proposed;
-            output = 'Build cards have been presented to the owner for review. Nothing has been saved yet.';
           } else {
-            const target = registry.targets.get(call.function.name);
-            if (!target) throw new Error('Unknown MCP tool: ' + call.function.name);
-            const result = await target.client.callTool({ name: target.toolName, arguments: args });
-            output = toolText(result);
+            const proposed = cardTool(call.function.name, args);
+            if (proposed) {
+              cards = proposed;
+              output = 'Build cards have been presented to the owner for review. Nothing has been saved yet.';
+            } else {
+              const target = registry.targets.get(call.function.name);
+              if (!target) throw new Error('Unknown MCP tool: ' + call.function.name);
+              const result = await target.client.callTool({ name: target.toolName, arguments: args });
+              output = toolText(result);
+            }
           }
         } catch (error) {
           output = 'Tool error: ' + String(error?.message || error).slice(0, 2000);
