@@ -74,8 +74,12 @@ async function settle(requestId, actual, generationId, promptTokens, completionT
   });
 }
 async function proxyModels(req, res, key) {
-  const query = req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-  const response = await fetch(API + '/models' + query, {
+  // The Vercel rewrite adds "path" to identify the gateway endpoint. It is
+  // internal routing metadata, not an OpenRouter models API query parameter.
+  const requestUrl = new URL(req.url || '/', 'http://localhost');
+  requestUrl.searchParams.delete('path');
+  const query = requestUrl.searchParams.toString();
+  const response = await fetch(API + '/models' + (query ? '?' + query : ''), {
     headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(20_000)
   });
   const body = await response.arrayBuffer();

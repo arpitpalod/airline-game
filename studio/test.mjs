@@ -169,17 +169,27 @@ assert.ok(buildLedgerApi.includes('same(String(req.headers'));
 assert.ok(!buildLedgerApi.includes('api.github.com'));
 assert.ok(buildLedgerApi.includes('startBuildSession'));
 const openRouterGateway = readFileSync(new URL('./lib/openrouter-gateway.js', import.meta.url), 'utf8');
-const openRouterChatRoute = readFileSync(new URL('./api/openrouter-gateway/v1/chat/completions.js', import.meta.url), 'utf8');
-const openRouterModelsRoute = readFileSync(new URL('./api/openrouter-gateway/v1/models.js', import.meta.url), 'utf8');
+const openRouterRoute = readFileSync(new URL('./api/openrouter-gateway.js', import.meta.url), 'utf8');
+const conversationsRoute = readFileSync(new URL('./api/conversations.js', import.meta.url), 'utf8');
+const vercelConfig = JSON.parse(readFileSync(new URL('./vercel.json', import.meta.url), 'utf8'));
+assert.deepEqual(vercelConfig.rewrites, [
+  { source: '/api/conversations/:id/messages', destination: '/api/conversations?path=:id/messages' },
+  { source: '/api/conversations/:id', destination: '/api/conversations?path=:id' },
+  { source: '/api/openrouter-gateway/:path*', destination: '/api/openrouter-gateway?path=:path*' }
+], 'Nested API routes must rewrite to static functions for the non-framework Vercel deployment.');
+assert.ok(conversationsRoute.includes('req.query?.path'));
+assert.ok(conversationsRoute.includes('appendMessages'));
+assert.ok(conversationsRoute.includes('getConversation'));
 assert.ok(openRouterGateway.includes('getBuildSessionByToken'));
 assert.ok(openRouterGateway.includes('reserveBuildSpend'));
 assert.ok(openRouterGateway.includes('settleBuildSpend'));
 assert.ok(openRouterGateway.includes('session.provider_api_key'));
 assert.ok(openRouterGateway.includes('requestFingerprint(body)'));
-assert.ok(openRouterGateway.includes('getBuildSessionByToken'));
 assert.ok(openRouterGateway.includes('calculateRequestReservation'));
-assert.ok(openRouterChatRoute.includes("'chat/completions'"));
-assert.ok(openRouterModelsRoute.includes("'models'"));
+assert.ok(openRouterRoute.includes("path === 'v1/models'"));
+assert.ok(openRouterRoute.includes("path === 'v1/chat/completions'"));
+assert.ok(openRouterRoute.includes("bodyParser: false"));
+assert.ok(openRouterRoute.includes('maxDuration: 300'));
 const buildWorkflow = readFileSync(new URL('../.github/workflows/opencode.yml', import.meta.url), 'utf8');
 assert.ok(buildWorkflow.includes('api/openrouter-gateway'));
 assert.ok(buildWorkflow.includes('gateway_token'));
@@ -194,7 +204,7 @@ assert.ok(!buildWorkflow.includes('8766'), 'No runner-local gateway may share th
 const syntaxFiles = [
   './lib/build-governance.js', './lib/build-meter.js', './lib/build-ledger-store.js',
   './lib/openrouter-gateway.js', './lib/openrouter-keys.js', './api/build-ledger.js',
-  './api/openrouter-gateway/v1/chat/completions.js', './api/openrouter-gateway/v1/models.js'
+  './api/openrouter-gateway.js'
 ];
 for (const path of syntaxFiles) {
   const file = new URL(path, import.meta.url).pathname;
