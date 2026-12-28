@@ -577,7 +577,7 @@ function questionnaireTranscript(questionnaire) {
   if (!questionnaire?.questions?.length) return '';
   return '\n\nFeature clarification questions:\n' + questionnaire.questions.map((q, i) =>
     (i + 1) + '. ' + q.question + (q.help ? ' (' + q.help + ')' : '') +
-    (q.options?.length ? ' Options: ' + q.options.join(' / ') : '') +
+    (q.options?.length ? ' Options: ' + q.options.join(' / ') + (['single', 'multiple'].includes(q.type) ? ' / Other (owner may write a custom answer)' : '') : '') +
     (q.required ? ' [Required]' : ' [Optional]')
   ).join('\n');
 }
@@ -601,7 +601,19 @@ function renderQuestionnaire(container, questionnaire) {
         const input = el('input'); input.type = q.type === 'multiple' ? 'checkbox' : 'radio'; input.name = q.id; input.value = option; input.dataset.required = q.required ? 'true' : 'false';
         row.append(input, document.createTextNode(option)); options.append(row);
       });
-      item.append(options);
+      const otherRow = el('label', '', 'fq-option');
+      const otherChoice = el('input'); otherChoice.type = q.type === 'multiple' ? 'checkbox' : 'radio'; otherChoice.name = q.id; otherChoice.value = '__other__'; otherChoice.dataset.otherChoice = 'true';
+      otherRow.append(otherChoice, document.createTextNode('Other'));
+      options.append(otherRow);
+      const otherText = el('input'); otherText.type = 'text'; otherText.name = q.id + '__other_text'; otherText.placeholder = 'Write your own answer…'; otherText.className = 'fq-other-text'; otherText.hidden = true;
+      const updateOtherVisibility = () => {
+        const selected = [...options.querySelectorAll('input[data-other-choice="true"]')].some(input => input.checked);
+        otherText.hidden = !selected;
+        if (!selected) otherText.value = '';
+      };
+      otherChoice.addEventListener('change', updateOtherVisibility);
+      options.addEventListener('change', updateOtherVisibility);
+      item.append(options, otherText);
     }
     form.append(item);
   });
@@ -612,7 +624,15 @@ function renderQuestionnaire(container, questionnaire) {
     for (const q of questionnaire.questions) {
       let value = '';
       if (q.type === 'text') value = form.querySelector('textarea[name="' + q.id + '"]').value.trim();
-      else value = [...form.querySelectorAll('input[name="' + q.id + '"]:checked')].map(input => input.value).join(', ');
+      else {
+        const selected = [...form.querySelectorAll('input[name="' + q.id + '"]:checked')];
+        const values = selected.filter(input => input.value !== '__other__').map(input => input.value);
+        const choseOther = selected.some(input => input.value === '__other__');
+        const custom = choseOther ? form.querySelector('input[name="' + q.id + '__other_text"]').value.trim() : '';
+        if (choseOther && !custom) { notice('Please write your answer for Other: ' + q.question, true); return; }
+        if (custom) values.push('Other: ' + custom);
+        value = values.join(', ');
+      }
       if (q.required && !value) { notice('Please answer the required question: ' + q.question, true); return; }
       if (value) answers.push(q.question + ': ' + value);
     }
