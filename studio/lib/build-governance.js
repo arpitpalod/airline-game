@@ -10,7 +10,7 @@ export const BUILD_BUDGETS = Object.freeze({
 });
 export const BUILD_PHASES = Object.freeze(['analysis', 'decomposition', 'implementation', 'validation', 'delivery']);
 export const BUILD_CHECKPOINTS = Object.freeze(['plan_approved', 'scope_verified', 'implementation_complete', 'tests_complete', 'pull_request_ready']);
-const finiteNonNegative = value => Number.isFinite(Number(value)) && Number(value) >= 0;
+const finiteNonNegative = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const roundMoney = value => Math.round((Number(value) + Number.EPSILON) * 10000) / 10000;
 
 export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
