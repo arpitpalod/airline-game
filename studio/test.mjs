@@ -146,6 +146,8 @@ assert.ok(buildLedgerStore.includes('blocked_usage_unknown'));
 const buildLedgerApi = readFileSync(new URL('./api/build-ledger.js', import.meta.url), 'utf8');
 const openRouterKeys = readFileSync(new URL('./lib/openrouter-keys.js', import.meta.url), 'utf8');
 assert.ok(openRouterKeys.includes('limit: 0.25'));
+assert.ok(openRouterKeys.includes('payload.key'));
+assert.ok(openRouterKeys.includes('payload.data?.hash'));
 assert.ok(openRouterKeys.includes('expires_at'));
 assert.ok(buildLedgerApi.includes('STUDIO_BUILD_SIGNING_KEY'));
 assert.ok(buildLedgerApi.includes('same(String(req.headers'));
