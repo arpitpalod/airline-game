@@ -86,6 +86,7 @@ assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: 0.60 }).valid, fa
 assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: null }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: {} }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: [''] })) }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: ['../secrets'] })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: '0.20' })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: 0.30 })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: [] })) }).valid, false);
