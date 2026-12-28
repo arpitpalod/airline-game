@@ -11,7 +11,7 @@ export async function createOpenRouterBuildKey({ issue_number, workflow_run_id, 
     headers: { Authorization: 'Bearer ' + managementKey(), 'Content-Type': 'application/json' },
     body: JSON.stringify({
       name: 'airline-game-build-' + issue_number + '-run-' + workflow_run_id + '-' + run_attempt,
-      limit: 0.50,
+      limit: 0.25,
       limit_reset: null,
       include_byok_in_limit: true,
       expires_at: expiresAt
@@ -22,7 +22,7 @@ export async function createOpenRouterBuildKey({ issue_number, workflow_run_id, 
   const key = payload.data?.key;
   const hash = payload.data?.hash;
   if (!response.ok || typeof key !== 'string' || typeof hash !== 'string') {
-    throw new Error('OpenRouter could not create a temporary $0.50 build key (' + response.status + ').');
+    throw new Error('OpenRouter could not create a temporary $0.25 child-task key (' + response.status + ').');
   }
   return { key, hash, expires_at: expiresAt };
 }
