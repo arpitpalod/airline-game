@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, extractOpenRouterCost, validateBuildPlan } from './lib/build-governance.js';
+import { calculateRequestReservation, createRunLedger, extractGenerationId, extractSettledCost, ledgerPublicView, reconcileLedger } from './lib/build-meter.js';
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
 import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib/project-documents.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent } from './lib/cards.js';
@@ -85,6 +86,35 @@ assert.equal(budgetStatus({ spent: 0.22, cap: 0.25 }).status, 'approval_required
 assert.equal(budgetStatus({ spent: 0.25, cap: 0.25 }).status, 'hard_stop');
 assert.equal(extractOpenRouterCost({ usage: { cost: 0.123456 } }), 0.1235);
 assert.equal(extractOpenRouterCost({ usage: {} }), null);
+
+// OpenRouter build gateway: conservative reservations, settled-cost reconciliation and fail-closed unknown usage.
+const gatewayBody = { model: 'test/model', messages: [{ role: 'user', content: 'Implement a tiny change.' }], max_tokens: 4096, stream: false };
+const gatewayPricing = { prompt: '0.000001', completion: '0.000002' };
+const reservation = calculateRequestReservation({ body: gatewayBody, pricing: gatewayPricing });
+assert.ok(reservation.reservation > 0);
+assert.ok(reservation.output_token_limit <= gatewayBody.max_tokens);
+assert.ok(reservation.reservation <= BUILD_BUDGETS.child_hard_cap * BUILD_BUDGETS.approval_required_at);
+assert.equal(reservation.forwardedBody.max_tokens, reservation.output_token_limit);
+assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0.0001', completion: '0.0001' } }), /Budget approval threshold|Insufficient remaining budget/);
+assert.throws(() => calculateRequestReservation({ body: { ...gatewayBody, models: ['other/model'] }, pricing: gatewayPricing }), /Fallback model lists/);
+assert.throws(() => calculateRequestReservation({ body: { ...gatewayBody, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'https://example.com/x.png' } }] }] }, pricing: gatewayPricing }), /Only text model requests/);
+assert.equal(extractSettledCost({ usage: { cost: 0.034 } }), 0.034);
+assert.equal(extractSettledCost({ data: { total_cost: 0.045 } }), 0.045);
+assert.equal(extractSettledCost({ usage: {} }), null);
+assert.equal(extractGenerationId({ id: 'gen-123' }), 'gen-123');
+const ledger = createRunLedger({ issueNumber: 999, model: 'test/model' });
+ledger.requests.push({ request_id: 'r1', reserved_usd: 0.05, status: 'reserved' });
+ledger.reserved_usd = 0.05;
+reconcileLedger(ledger, 'r1', 0.02, 'gen-123');
+assert.equal(ledger.spent_usd, 0.02);
+assert.equal(ledger.reserved_usd, 0);
+assert.equal(ledger.requests[0].generation_id, 'gen-123');
+assert.equal(ledgerPublicView(ledger).remaining_child_usd, 0.23);
+ledger.requests.push({ request_id: 'r2', reserved_usd: 0.03, status: 'reserved' });
+ledger.reserved_usd = 0.03;
+reconcileLedger(ledger, 'r2', null, null);
+assert.equal(ledger.status, 'blocked_usage_unknown');
+assert.equal(ledger.reserved_usd, 0.03, 'Unknown usage retains its reservation and blocks further calls');
 
 console.log('studio rules: all passed');
 
