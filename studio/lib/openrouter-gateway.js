@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { calculateRequestReservation, extractGenerationId, extractSettledCost } from './build-meter.js';
+import { calculateRequestReservation, extractGenerationId, extractSettledCost, requestFingerprint } from './build-meter.js';
 import { getBuildSessionByToken, reserveBuildSpend, settleBuildSpend } from './build-ledger-store.js';
 
 const API = 'https://openrouter.ai/api/v1';
@@ -101,7 +101,7 @@ async function proxyCompletion(req, res, session, body) {
   if (reservation.warning) console.warn('Build budget warning: this request takes usage above 70% of the child or master allowance.');
   await reserveBuildSpend({
     issue_number: Number(session.issue_number), child_key: session.child_key,
-    session_id: session.session_id, request_id: requestId,
+    session_id: session.session_id, request_id: requestId, request_hash: requestFingerprint(body),
     reserved_usd: reservation.reservation, model: body.model,
     workflow_run_id: session.workflow_run_id, run_attempt: session.run_attempt
   });
