@@ -123,7 +123,7 @@ dialog{width:min(92vw,520px);max-height:85dvh;overflow:auto;padding:22px;border:
 .pipeline-step.done .pipeline-dot{background:#79b99b}.pipeline-step.active .pipeline-dot{background:#e4b56c;box-shadow:0 0 0 3px #e4b56c22}
 .build-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .build-card{min-width:0;padding:10px;border:1px solid #3b3b3b;border-radius:12px;background:#222}
-.build-card .bub{width:100%;min-height:0;min-width:0;padding:7px 5px 10px;border:0;background:transparent;box-shadow:none}
+.build-card .bub{width:100%!important;min-height:0;min-width:0;padding:7px 5px 10px;border:0;background:transparent;box-shadow:none}
 .build-card .pipeline{margin-top:4px}.build-card .pipeline-steps{gap:5px}.build-card .pipeline-step{font-size:9px}
 .build-section-title{margin:0 0 12px;color:#aaa;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase}
 .build-blocked{margin-top:7px;color:#e4b56c;font-size:10px;line-height:1.5}
@@ -629,8 +629,9 @@ function open_(c) {
   s.showModal();
 }
 function buildProgress(card) {
-  const issueCreated = Number.isSafeInteger(Number(card?.number)) && Number(card.number) > 0;
-  const pullRequestCreated = !!card?.pr;
+  const isStandalonePullRequest = !card?.stage && !!card?.url;
+  const pullRequestCreated = !!card?.pr || isStandalonePullRequest;
+  const issueCreated = (Number.isSafeInteger(Number(card?.number)) && Number(card.number) > 0) || isStandalonePullRequest;
   return { issue_created: issueCreated, pull_request_created: pullRequestCreated,
     percent: pullRequestCreated ? 100 : issueCreated ? 50 : 0 };
 }
@@ -643,16 +644,18 @@ function aggregateBuildProgress(children) {
 function renderPipeline(container, card, aggregate = false) {
   const p = aggregate ? card : buildProgress(card);
   const phase = aggregate ? (p.pull_requests_created === p.total && p.total ? 'All child PRs created' : 'Child builds progressing')
-    : p.pull_request_created ? (card.pr.state === 'passed' ? 'PR checks passed' : card.pr.state === 'failed' ? 'PR checks failed' : 'PR created · checks running')
+    : p.pull_request_created ? ((card.pr || card).state === 'passed' ? 'PR checks passed' : (card.pr || card).state === 'failed' ? 'PR checks failed' : 'PR created · checks running')
     : card.stage === 'building' ? 'OpenCode is creating the PR' : 'Issue is waiting for a build';
   const wrap = el('div', '', aggregate ? 'pipeline master-progress' : 'pipeline');
   const head = el('div', '', 'pipeline-head');
   head.append(el('strong', aggregate ? 'MASTER BUILD PROGRESS' : 'BUILD PIPELINE'));
   head.append(el('span', aggregate ? `${p.pull_requests_created}/${p.total} child PRs` : phase)); wrap.append(head);
   const track = el('div', '', 'pipeline-track');
-  const first = el('div', '', 'pipeline-fill'); first.style.width = p.issue_created === false ? '0%' : '100%';
+  const first = el('div', '', 'pipeline-fill');
+  first.style.width = aggregate ? (p.total ? (p.issue_created / p.total * 100) : 0) + '%' : p.issue_created ? '100%' : '0%';
   const second = el('div', '', 'pipeline-fill' + (p.pull_request_created || (aggregate && p.percent === 100) ? '' : (!aggregate && card.stage === 'building') ? ' active' : ' pending'));
-  second.style.width = p.pull_request_created || (aggregate && p.percent === 100) ? '100%' : aggregate ? p.percent + '%' : '0%';
+  const secondWidth = aggregate ? (p.total ? p.pull_requests_created / p.total * 100 : 0) : p.pull_request_created ? 100 : 0;
+  second.style.width = secondWidth + '%';
   track.append(first, second); wrap.append(track);
   const steps = el('div', '', 'pipeline-steps');
   const issueStep = el('div', 'Build card → GitHub Issue', 'pipeline-step' + (p.issue_created === false ? '' : ' done')); issueStep.prepend(el('span', '', 'pipeline-dot'));
@@ -664,7 +667,7 @@ function renderPipeline(container, card, aggregate = false) {
 function bubble(c) {
   const label = c.wait ? 'Blocked · overlapping build' : c.progress?.phase || (c.stage === 'backlog' ? 'Ready to build' : WORDS[c.stage] || 'Other change');
   const card = el('div', '', 'build-card');
-  const b = el('button', `${c.title}\\n${label}`, `bub s${c.size || 2} ${c.stage || (c.state === 'passed' ? 'ready' : c.state === 'failed' ? 'failed' : 'testing')}${c.wait ? ' wait' : ''}`);
+  const b = el('button', `${c.title}\n${label}`, `bub s${c.size || 2} ${c.stage || (c.state === 'passed' ? 'ready' : c.state === 'failed' ? 'failed' : 'testing')}${c.wait ? ' wait' : ''}`);
   b.style.whiteSpace = 'pre-line'; b.onclick = () => open_(c); card.append(b); renderPipeline(card, c);
   if (c.wait) card.append(el('div', c.wait, 'build-blocked'));
   return card;
@@ -689,7 +692,7 @@ async function load() {
     for (const [name, list] of Object.entries(groups)) {
       if (name) {
         const panel = el('section', '', 'master-panel'), head = el('div', '', 'master-head'), heading = el('div');
-        heading.append(el('div', 'MASTER BUILD · GROUPED CARDS', 'master-kicker'), el('div', name, 'master-title'), el('div', `${list.length} child cards · grouped work summary`, 'master-meta'));
+        heading.append(el('div', 'MASTER BUILD · GROUPED CARDS', 'master-kicker'), el('div', name, 'master-title'), el('div', `${list.length} child cards · progress rolled up from the cards below`, 'master-meta'));
         head.append(heading); panel.append(head); renderPipeline(panel, aggregateBuildProgress(list), true);
         const children = el('div', '', 'build-grid'); children.append(...list.map(bubble)); panel.append(children);
         if (list.length > 1 && list.every(c => c.stage === 'backlog')) panel.append(button('Build all together', () => act({ action: 'together', bundle: name }, 'Build all ' + list.length + ' as one change?')));
