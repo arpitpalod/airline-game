@@ -1,66 +1,41 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { BUILD_BUDGETS } from '../lib/build-governance.js';
-import { calculateRequestReservation, createRunLedger, extractGenerationId, extractSettledCost, ledgerPublicView, reconcileLedger } from '../lib/build-meter.js';
+import { calculateRequestReservation, extractGenerationId, extractSettledCost } from '../lib/build-meter.js';
 
 const PORT = Number(process.env.BUILD_GATEWAY_PORT || 8766);
 const API = 'https://openrouter.ai/api/v1';
 const KEY = process.env.OPENROUTER_API_KEY;
 const GH_TOKEN = process.env.GH_TOKEN;
-const REPOSITORY = process.env.GH_REPOSITORY;
+const LEDGER_URL = process.env.STUDIO_BUILD_LEDGER_URL || 'https://airline-dev-studio.vercel.app/api/build-ledger';
 const ISSUE = Number(process.env.CARD_NUMBER);
 const MODEL = String(process.env.MODEL || '').replace(/^openrouter\//, '');
-if (!KEY || !GH_TOKEN || !REPOSITORY || !Number.isSafeInteger(ISSUE) || ISSUE < 1 || !MODEL) throw new Error('Build gateway credentials and task identity are required.');
+const CHILD_KEY = process.env.BUILD_CHILD_ID || 'execution';
+const WORKFLOW_RUN_ID = Number(process.env.GITHUB_RUN_ID) || null;
+const RUN_ATTEMPT = Number(process.env.GITHUB_RUN_ATTEMPT) || null;
+if (!KEY || !GH_TOKEN || !Number.isSafeInteger(ISSUE) || ISSUE < 1 || !MODEL) throw new Error('Build gateway credentials and task identity are required.');
 
-const ledger = createRunLedger({ issueNumber: ISSUE, model: MODEL });
-const marker = '<!-- studio-build-cost-ledger:v1 -->';
-let commentId = null;
-let pricingCache = new Map();
+let ledger = null;
 let fatal = null;
+const pricingCache = new Map();
 let queue = Promise.resolve();
 
-async function github(path, options = {}) {
-  const response = await fetch('https://api.github.com/repos/' + REPOSITORY + path, {
-    ...options,
-    headers: { Authorization: 'Bearer ' + GH_TOKEN, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json', ...(options.headers || {}) }
+async function ledgerAction(action, fields = {}) {
+  const response = await fetch(LEDGER_URL, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + GH_TOKEN, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ action, issue_number: ISSUE, child_key: CHILD_KEY, ...fields }),
+    signal: AbortSignal.timeout(15_000)
   });
-  if (!response.ok) throw new Error('GitHub ledger persistence failed (' + response.status + ').');
-  return response.status === 204 ? null : response.json();
-}
-function commentBody() {
-  const data = ledgerPublicView(ledger);
-  return marker + '\n**Studio model cost ledger**\n\n'
-    + '- Status: `' + data.status + '`\n'
-    + '- Model: `' + data.model + '`\n'
-    + '- Child: `' + data.child_id + '` · cap $' + data.child_cap_usd.toFixed(2) + '\n'
-    + '- Master cap: $' + data.master_cap_usd.toFixed(2) + '\n'
-    + '- Actual settled: $' + data.spent_usd.toFixed(6) + '\n'
-    + '- Reserved / unsettled: $' + data.reserved_usd.toFixed(6) + '\n'
-    + '- Remaining child / master: $' + data.remaining_child_usd.toFixed(6) + ' / $' + data.remaining_master_usd.toFixed(6) + '\n\n'
-    + '```json\n' + JSON.stringify(data, null, 2) + '\n```';
-}
-async function persistLedger() {
-  const body = commentBody();
-  try {
-  if (commentId) {
-    await github('/issues/comments/' + commentId, { method: 'PATCH', body: JSON.stringify({ body }) });
-  } else {
-    const comments = await github('/issues/' + ISSUE + '/comments?per_page=100');
-    const existing = comments.find(item => item.body?.includes(marker));
-    if (existing) {
-      commentId = existing.id;
-      await github('/issues/comments/' + commentId, { method: 'PATCH', body: JSON.stringify({ body }) });
-    } else {
-      const created = await github('/issues/' + ISSUE + '/comments', { method: 'POST', body: JSON.stringify({ body }) });
-      commentId = created.id;
-    }
-  }
-  } catch (error) { fatal = new Error('Persistent cost ledger unavailable; fail-closed: ' + String(error?.message || error)); throw fatal; }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.ok !== true) throw new Error(data.error || 'Private Studio build ledger rejected the request (' + response.status + ').');
+  ledger = data;
+  return data;
 }
 async function pricingFor(model) {
   const cached = pricingCache.get(model);
   if (cached && Date.now() - cached.at < 300_000) return cached.value;
-  const response = await fetch(API + '/models', { headers: { Authorization: 'Bearer ' + KEY } });
+  const response = await fetch(API + '/models', { headers: { Authorization: 'Bearer ' + KEY }, signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error('Could not retrieve current OpenRouter model pricing (' + response.status + ').');
   const payload = await response.json();
   const found = payload.data?.find(item => item.id === model);
@@ -79,7 +54,7 @@ async function generationCost(id) {
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await new Promise(resolve => setTimeout(resolve, 1000));
     try {
-      const response = await fetch(API + '/generation?id=' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + KEY } });
+      const response = await fetch(API + '/generation?id=' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + KEY }, signal: AbortSignal.timeout(10_000) });
       if (!response.ok) continue;
       const data = await response.json();
       const cost = extractSettledCost(data);
@@ -104,31 +79,37 @@ function rejectUnsupported(body) {
   if (body.model !== MODEL) throw new Error('This build is authorised for model ' + MODEL + ' only; requested model ' + body.model + '.');
   if (body.provider?.allow_fallbacks === true || body.provider?.sort || body.provider?.order?.length) throw new Error('Provider fallback/routing overrides are disabled for budget enforcement.');
 }
-async function settleRequest(requestId, actual, generationId) {
-  reconcileLedger(ledger, requestId, actual, generationId);
-  if (actual === null) fatal = new Error('OpenRouter actual usage is unknown; the reserved amount remains locked and further model requests are blocked.');
-  await persistLedger();
-  if (ledger.status === 'over_budget') fatal = new Error('The provider charge exceeded the reserved amount and crossed a budget cap. Further requests are blocked.');
+async function settleRequest(requestId, actual, generationId, promptTokens, completionTokens) {
+  await ledgerAction('settle', {
+    request_id: requestId, actual_usd: actual, generation_id: generationId,
+    prompt_tokens: promptTokens, completion_tokens: completionTokens
+  });
+  if (actual === null) fatal = new Error('OpenRouter actual usage is unknown; the private ledger retains the reservation and blocks further model requests.');
+  if (ledger.run?.status === 'over_budget' || ledger.task?.status === 'over_budget') fatal = new Error('The provider charge exceeded the budget. Further model requests are blocked.');
+  if (ledger.run?.status === 'approval_required' || ledger.task?.status === 'approval_required') fatal = new Error('The 85% approval threshold has been reached. Further model requests require owner approval.');
 }
 async function handleCompletion(req, res, rawBody) {
   const body = JSON.parse(rawBody);
   rejectUnsupported(body);
-  if (fatal || ledger.status !== 'running') throw fatal || new Error('Build budget is no longer available.');
+  if (fatal || !ledger || ['blocked_usage_unknown','over_budget','approval_required'].includes(ledger.run?.status) || ['blocked_usage_unknown','over_budget','approval_required'].includes(ledger.task?.status)) {
+    throw fatal || new Error('Build budget is blocked; no model request was sent.');
+  }
   const pricing = await pricingFor(body.model);
   const reservation = calculateRequestReservation({
-    body, pricing, spent: ledger.spent_usd, reserved: ledger.reserved_usd,
-    childCap: BUILD_BUDGETS.child_hard_cap, masterCap: BUILD_BUDGETS.master_hard_cap
+    body, pricing,
+    childSpent: Number(ledger.task?.spent_usd || 0),
+    childReserved: Number(ledger.task?.reserved_usd || 0),
+    masterSpent: Number(ledger.run?.master_spent_usd || 0),
+    masterReserved: Number(ledger.run?.master_reserved_usd || 0),
+    childCap: Number(ledger.task?.child_cap_usd || BUILD_BUDGETS.child_hard_cap),
+    masterCap: Number(ledger.run?.master_cap_usd || BUILD_BUDGETS.master_hard_cap)
   });
   const requestId = randomUUID();
-  const record = {
-    request_id: requestId, model: body.model, generation_id: null,
-    reserved_usd: reservation.reservation, actual_usd: null, status: 'reserved',
-    prompt_tokens: null, completion_tokens: null, started_at: new Date().toISOString()
-  };
-  ledger.requests.push(record);
-  ledger.reserved_usd = Math.round((ledger.reserved_usd + reservation.reservation) * 1e6) / 1e6;
-  await persistLedger(); // Reservation must be durable before forwarding any billable request.
-  if (reservation.warning) console.warn('Build budget warning: request reservation has crossed 70%.');
+  await ledgerAction('reserve', {
+    request_id: requestId, reserved_usd: reservation.reservation, model: body.model,
+    workflow_run_id: WORKFLOW_RUN_ID, run_attempt: RUN_ATTEMPT
+  }); // Database row locks enforce the reservation across concurrent workflow runs.
+  if (reservation.warning) console.warn('Build budget warning: reservation has crossed 70%.');
 
   let upstream;
   try {
@@ -138,11 +119,8 @@ async function handleCompletion(req, res, rawBody) {
       body: JSON.stringify(reservation.forwardedBody)
     });
   } catch (error) {
-    fatal = new Error('Upstream outcome is unknown; reservation retained and further requests blocked: ' + String(error?.message || error));
-    const record = ledger.requests.find(item => item.request_id === requestId);
-    if (record) record.status = 'upstream_outcome_unknown';
-    ledger.status = 'blocked_usage_unknown';
-    await persistLedger();
+    fatal = new Error('Upstream outcome is unknown; the private ledger reservation is retained: ' + String(error?.message || error));
+    await settleRequest(requestId, null, null, null, null);
     throw fatal;
   }
   if (!upstream.ok) {
@@ -150,7 +128,7 @@ async function handleCompletion(req, res, rawBody) {
     let parsed; try { parsed = JSON.parse(text); } catch {}
     const generationId = extractGenerationId(parsed);
     const actual = extractSettledCost(parsed) ?? await generationCost(generationId);
-    await settleRequest(requestId, actual, generationId);
+    await settleRequest(requestId, actual, generationId, parsed?.usage?.prompt_tokens, parsed?.usage?.completion_tokens);
     if (!res.headersSent) json(res, upstream.status, parsed || { error: { message: 'OpenRouter request failed.' } });
     return;
   }
@@ -159,9 +137,7 @@ async function handleCompletion(req, res, rawBody) {
     let payload; try { payload = JSON.parse(text); } catch { payload = null; }
     const generationId = extractGenerationId(payload);
     const actual = extractSettledCost(payload) ?? await generationCost(generationId);
-    record.prompt_tokens = payload?.usage?.prompt_tokens ?? null;
-    record.completion_tokens = payload?.usage?.completion_tokens ?? null;
-    await settleRequest(requestId, actual, generationId);
+    await settleRequest(requestId, actual, generationId, payload?.usage?.prompt_tokens, payload?.usage?.completion_tokens);
     res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' });
     res.end(text);
     return;
@@ -173,6 +149,7 @@ async function handleCompletion(req, res, rawBody) {
   let buffer = '', generationId = null, actual = null, promptTokens = null, completionTokens = null;
   const consume = chunk => {
     buffer += chunk;
+    buffer = buffer.replace(/\r\n/g, '\n');
     const events = buffer.split('\n\n');
     buffer = events.pop() || '';
     for (const event of events) {
@@ -200,25 +177,22 @@ async function handleCompletion(req, res, rawBody) {
     }
     const tail = decoder.decode();
     if (tail) { consume(tail); if (!res.destroyed) res.write(tail); }
-    if (buffer.trim()) { const finalEvent = buffer; buffer = ''; consume(finalEvent + '\\n\\n'); }
+    if (buffer.trim()) { const finalEvent = buffer; buffer = ''; consume(finalEvent + '\n\n'); }
   } finally {
     if (!res.destroyed) res.end();
   }
   actual = actual ?? await generationCost(generationId);
-  record.prompt_tokens = promptTokens;
-  record.completion_tokens = completionTokens;
-  await settleRequest(requestId, actual, generationId);
+  await settleRequest(requestId, actual, generationId, promptTokens, completionTokens);
 }
 
 const server = createServer(async (req, res) => {
-  if (req.method === 'GET' && req.url === '/health') return json(res, fatal ? 503 : 200, { ok: !fatal, status: ledger.status });
+  if (req.method === 'GET' && req.url === '/health') return json(res, fatal ? 503 : 200, { ok: !fatal, status: ledger?.run?.status || 'starting', child_status: ledger?.task?.status || 'starting' });
   if (req.method === 'POST' && req.url === '/admin/finalize') {
     try {
       let raw = ''; for await (const chunk of req) raw += chunk;
       const outcome = JSON.parse(raw || '{}').outcome;
-      if (ledger.status === 'running') ledger.status = outcome === 'success' ? 'completed' : 'failed';
-      await persistLedger();
-      return json(res, 200, ledgerPublicView(ledger));
+      const data = await ledgerAction('finalize', { outcome });
+      return json(res, 200, data);
     } catch (error) { return json(res, 500, { error: { message: String(error?.message || error) } }); }
   }
   if (req.method === 'GET' && req.url.startsWith('/api/v1/models')) {
@@ -248,5 +222,5 @@ const server = createServer(async (req, res) => {
   }
 });
 
-await persistLedger();
+ledger = await ledgerAction('snapshot');
 server.listen(PORT, '127.0.0.1', () => console.log('OpenRouter budget gateway listening on 127.0.0.1:' + PORT));
