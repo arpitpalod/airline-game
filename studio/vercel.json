@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/api/conversations/:id/messages",
+      "destination": "/api/conversations?path=:id/messages"
+    },
+    {
+      "source": "/api/conversations/:id",
+      "destination": "/api/conversations?path=:id"
+    },
+    {
+      "source": "/api/openrouter-gateway/:path*",
+      "destination": "/api/openrouter-gateway?path=:path*"
+    }
+  ]
+}
