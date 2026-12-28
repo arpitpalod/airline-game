@@ -106,6 +106,23 @@ async function snapshotRows(client, issueNumber, childKey) {
   return { run, task: taskResult.rows[0] || null, generations: generations.rows };
 }
 
+
+export async function getBuildLedgerOverview(issueNumber) {
+  if (!validIssue(issueNumber)) throw new Error('Invalid build ledger identity.');
+  return transaction(async client => {
+    const runResult = await client.query(
+      "SELECT id, issue_number, master_cap_usd::float8, master_spent_usd::float8, master_reserved_usd::float8, status, created_at, updated_at FROM studio_private.build_runs WHERE issue_number=$1 AND owner_key=$2",
+      [issueNumber, OWNER]
+    );
+    if (!runResult.rowCount) return { run: null, tasks: [] };
+    const tasks = await client.query(
+      "SELECT child_key, child_cap_usd::float8, spent_usd::float8, reserved_usd::float8, status, created_at, updated_at FROM studio_private.build_tasks WHERE build_run_id=$1 ORDER BY created_at",
+      [runResult.rows[0].id]
+    );
+    return { run: runResult.rows[0], tasks: tasks.rows };
+  });
+}
+
 export async function getBuildLedger({ issue_number, child_key = 'execution' }) {
   if (!validIssue(issue_number) || !validChild(child_key)) throw new Error('Invalid build ledger identity.');
   return transaction(async client => {
@@ -379,5 +396,96 @@ export async function clearBuildProviderKey(sessionId) {
       WHERE id=$1
     `, [sessionId]);
     return true;
+  });
+}
+
+
+
+const scopeUnder = (a, b) => a === b || b.startsWith(a + '/');
+function scopesOverlap(a, b) {
+  if (a.database_scope && b.database_scope) return true;
+  if (!a.files.length || !b.files.length || a.files.includes('**') || b.files.includes('**')) return true;
+  return a.files.some(x => b.files.some(y => scopeUnder(x, y) || scopeUnder(y, x)));
+}
+
+// Database transaction + advisory lock makes cross-master scope claims atomic.
+export async function claimBuildScope({ master_issue_number, files = [], database_scope = false }) {
+  const master = Number(master_issue_number);
+  const normalized = [...new Set((Array.isArray(files) ? files : [])
+    .map(value => String(value || '').trim().replace(/^\/|\/$/g, ''))
+    .filter(Boolean))].sort();
+  if (!validIssue(master) || (!normalized.length && !database_scope)
+    || normalized.some(path => path.startsWith('../') || path.split('/').includes('..'))) {
+    throw new Error('A master build needs a valid issue number and explicit file/database scope.');
+  }
+  return transaction(async client => {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('airline-studio-build-scope-claims'))");
+    const own = await client.query(
+      "SELECT master_issue_number FROM studio_private.build_scope_claims WHERE master_issue_number=$1 AND status='active' FOR UPDATE",
+      [master]
+    );
+    if (own.rowCount) throw new Error('This master build already holds an active scope claim.');
+    const rows = await client.query(
+      "SELECT master_issue_number, files, database_scope FROM studio_private.build_scope_claims WHERE status='active' AND master_issue_number<>$1 ORDER BY claimed_at FOR UPDATE",
+      [master]
+    );
+    const conflict = rows.rows.find(row => scopesOverlap(
+      { files: normalized, database_scope: !!database_scope },
+      { files: row.files || [], database_scope: !!row.database_scope }
+    ));
+    if (conflict) throw new Error('Build blocked: file/database scope overlaps active Master Issue #' + conflict.master_issue_number + '.');
+    await client.query(
+      "INSERT INTO studio_private.build_scope_claims (master_issue_number, files, database_scope, status, claimed_at, released_at) VALUES ($1,$2,$3,'active',now(),NULL) ON CONFLICT (master_issue_number) DO UPDATE SET files=EXCLUDED.files, database_scope=EXCLUDED.database_scope, status='active', claimed_at=now(), released_at=NULL",
+      [master, normalized, !!database_scope]
+    );
+    return { claimed: true, master_issue_number: master, files: normalized, database_scope: !!database_scope };
+  });
+}
+
+export async function updateBuildScope({ master_issue_number, files = [], database_scope = false }) {
+  const master = Number(master_issue_number);
+  const normalized = [...new Set((Array.isArray(files) ? files : [])
+    .map(value => String(value || '').trim().replace(/^\/|\/$/g, ''))
+    .filter(Boolean))].sort();
+  if (!validIssue(master) || (!normalized.length && !database_scope)
+    || normalized.some(path => path.startsWith('../') || path.split('/').includes('..'))) {
+    throw new Error('A master build needs a valid issue number and explicit file/database scope.');
+  }
+  return transaction(async client => {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('airline-studio-build-scope-claims'))");
+    const rows = await client.query(
+      "SELECT master_issue_number, files, database_scope FROM studio_private.build_scope_claims WHERE status='active' AND master_issue_number<>$1 ORDER BY claimed_at FOR UPDATE",
+      [master]
+    );
+    const conflict = rows.rows.find(row => scopesOverlap(
+      { files: normalized, database_scope: !!database_scope },
+      { files: row.files || [], database_scope: !!row.database_scope }
+    ));
+    if (conflict) throw new Error('Updated child scope conflicts with active Master Issue #' + conflict.master_issue_number + '.');
+    await client.query(
+      "INSERT INTO studio_private.build_scope_claims (master_issue_number, files, database_scope, status, claimed_at, released_at) VALUES ($1,$2,$3,'active',now(),NULL) ON CONFLICT (master_issue_number) DO UPDATE SET files=EXCLUDED.files, database_scope=EXCLUDED.database_scope, status='active', claimed_at=now(), released_at=NULL",
+      [master, normalized, !!database_scope]
+    );
+    return { claimed: true, master_issue_number: master, files: normalized, database_scope: !!database_scope };
+  });
+}
+
+export async function releaseBuildScope(masterIssueNumber, status = 'completed') {
+  const master = Number(masterIssueNumber);
+  if (!validIssue(master) || !['completed', 'released'].includes(status)) throw new Error('Invalid build scope release.');
+  return transaction(async client => {
+    await client.query(
+      "UPDATE studio_private.build_scope_claims SET status=$2, released_at=now() WHERE master_issue_number=$1 AND status='active'",
+      [master, status]
+    );
+    return true;
+  });
+}
+export async function listActiveBuildScopes() {
+  return transaction(async client => {
+    const result = await client.query(
+      "SELECT master_issue_number, files, database_scope, claimed_at FROM studio_private.build_scope_claims WHERE status='active' ORDER BY claimed_at"
+    );
+    return result.rows;
   });
 }
