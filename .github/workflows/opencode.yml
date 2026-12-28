@@ -273,6 +273,11 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
+          if curl -fsS -X POST http://127.0.0.1:8766/admin/finalize -H 'content-type: application/json' -d '{"outcome":"${{ job.status }}"}' >/dev/null; then
+            echo "Final build cost ledger persisted to the GitHub build issue."
+          else
+            echo "::warning::Could not finalize the persistent build cost ledger."
+          fi
           if [ -f "$RUNNER_TEMP/openrouter-budget-gateway.pid" ]; then
             kill "$(cat "$RUNNER_TEMP/openrouter-budget-gateway.pid")" 2>/dev/null || true
           fi
