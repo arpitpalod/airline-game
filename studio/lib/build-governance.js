@@ -31,7 +31,7 @@ export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
       if (!(typeof child[field] === 'string' && child[field].trim())) errors.push('Child ' + (child.id || '?') + ' needs ' + field + '.');
     }
     if (child.dependencies !== undefined && !Array.isArray(child.dependencies)) errors.push('Child ' + child.id + ' dependencies must be an array.');
-    if (!Array.isArray(child.allowed_files) || child.allowed_files.length === 0 || child.allowed_files.some(path => typeof path !== 'string' || !path.trim())) errors.push('Child ' + child.id + ' needs an explicit non-empty allowed_files scope of path strings.');
+    if (!Array.isArray(child.allowed_files) || child.allowed_files.length === 0 || child.allowed_files.some(path => typeof path !== 'string' || !path.trim() || path.startsWith('/') || path.split(/[\\/]/).includes('..'))) errors.push('Child ' + child.id + ' needs an explicit non-empty allowed_files scope of path strings.');
     if (!finiteNonNegative(child.estimated_cost)) errors.push('Child ' + child.id + ' needs a non-negative estimated_cost.');
     else if (Number(child.estimated_cost) > budgets.child_hard_cap) errors.push('Child ' + child.id + ' estimate exceeds the $' + budgets.child_hard_cap.toFixed(2) + ' hard cap.');
   }
