@@ -32,6 +32,7 @@ function rejectUnsupported(body, session) {
   if (!Array.isArray(body.messages) || !body.messages.length) throw new Error('Only chat-completion requests with messages are supported.');
   if (body.model !== session.model) throw new Error('This build session is authorised for model ' + session.model + ' only.');
   if (body.models || body.route || body.plugins?.length) throw new Error('Fallback model lists, routing overrides and billable plugins are disabled.');
+  if (body.provider?.allow_fallbacks === true) throw new Error('Provider fallbacks are disabled by the build budget gateway.');
   if (body.provider && Object.keys(body.provider).some(key => key !== 'allow_fallbacks')) throw new Error('Provider selection overrides are not allowed.');
   if (body.modalities?.some?.(m => m !== 'text')) throw new Error('Only text model requests are supported.');
 }
@@ -187,12 +188,12 @@ async function proxyCompletion(req, res, session, body) {
     }
   } catch (error) {
     await settle(requestId, null, generationId, promptTokens, completionTokens);
-    throw error;
-  } finally {
     if (!res.destroyed) res.end();
+    throw error;
   }
   actual = actual ?? await generationCost(generationId);
   await settle(requestId, actual, generationId, promptTokens, completionTokens);
+  if (!res.destroyed) res.end();
 }
 
 export async function handleOpenRouterGateway(req, res, route) {
