@@ -203,7 +203,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${OPENROUTER_API_KEY:-}" ]; then
-            echo "The temporary capped OPENROUTER_API_KEY was not provisioned." >&2
+            echo "The temporary build-scoped gateway token was not provisioned." >&2
             exit 1
           fi
 
