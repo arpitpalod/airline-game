@@ -1,4 +1,4 @@
-import { handleOpenRouterGateway } from '../../../lib/openrouter-gateway.js';
+import { handleOpenRouterGateway } from '../../lib/openrouter-gateway.js';
 
 export const config = { api: { bodyParser: false }, maxDuration: 300 };
 
