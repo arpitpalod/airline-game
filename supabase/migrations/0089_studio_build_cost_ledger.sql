@@ -33,13 +33,19 @@ CREATE TABLE IF NOT EXISTS studio_private.build_gateway_sessions (
   task_id uuid NOT NULL REFERENCES studio_private.build_tasks(id) ON DELETE CASCADE,
   token_hash text NOT NULL UNIQUE,
   model text NOT NULL,
+  provider_key_hash text,
+  provider_key_ciphertext text,
+  provider_key_iv text,
+  provider_key_tag text,
   workflow_run_id bigint NOT NULL,
   run_attempt integer NOT NULL DEFAULT 1,
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','completed','failed','expired')),
   expires_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   finished_at timestamptz,
-  UNIQUE (workflow_run_id, run_attempt)
+  UNIQUE (workflow_run_id, run_attempt),
+  CHECK ((provider_key_hash IS NULL AND provider_key_ciphertext IS NULL AND provider_key_iv IS NULL AND provider_key_tag IS NULL)
+      OR (provider_key_hash IS NOT NULL AND provider_key_ciphertext IS NOT NULL AND provider_key_iv IS NOT NULL AND provider_key_tag IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS studio_build_gateway_sessions_expiry_idx
   ON studio_private.build_gateway_sessions (expires_at) WHERE status='active';
