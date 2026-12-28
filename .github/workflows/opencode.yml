@@ -164,56 +164,27 @@ jobs:
           echo "Project MCP did not start." >&2
           exit 1
 
-      - name: Create per-build OpenRouter key with provider-side spend limit
-        id: budget_key
+      - name: Create private build gateway session
+        id: gateway_session
         env:
-          OPENROUTER_MANAGEMENT_KEY: ${{ secrets.OPENROUTER_MANAGEMENT_KEY }}
-          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
-        run: |
-          set -euo pipefail
-          if [ -z "${OPENROUTER_MANAGEMENT_KEY:-}" ]; then
-            echo "Add repository Actions secret OPENROUTER_MANAGEMENT_KEY (OpenRouter Management API key). Build execution is blocked without a provider-side $0.50 key limit." >&2
-            exit 1
-          fi
-          EXPIRES_AT="$(date -u -d '+1 day' +'%Y-%m-%dT%H:%M:%SZ')"
-          PAYLOAD="$(jq -n --arg name "airline-game-build-issue-$CARD_NUMBER-run-$GITHUB_RUN_ID" --arg expires "$EXPIRES_AT" '{name:$name,limit:0.50,limit_reset:null,expires_at:$expires}')"
-          RESPONSE="$(curl -fsS https://openrouter.ai/api/v1/keys -H "Authorization: Bearer $OPENROUTER_MANAGEMENT_KEY" -H 'Content-Type: application/json' -d "$PAYLOAD")"
-          BUILD_KEY="$(printf '%s' "$RESPONSE" | jq -r '.data.key // empty')"
-          KEY_HASH="$(printf '%s' "$RESPONSE" | jq -r '.data.hash // empty')"
-          if [ -z "$BUILD_KEY" ] || [ -z "$KEY_HASH" ]; then
-            echo "OpenRouter did not return a capped build key; refusing to continue." >&2
-            exit 1
-          fi
-          echo "::add-mask::$BUILD_KEY"
-          umask 077
-          printf '%s' "$BUILD_KEY" > "$RUNNER_TEMP/openrouter-build-key"
-          echo "OPENROUTER_KEY_HASH=$KEY_HASH" >> "$GITHUB_ENV"
-          echo "A temporary per-build OpenRouter key was created with a $0.50 all-time credit limit and 24-hour expiry."
-
-      - name: Start metered OpenRouter budget gateway
-        env:
-          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          STUDIO_GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
           CARD_NUMBER: ${{ steps.task.outputs.card_number }}
           MODEL: ${{ steps.task.outputs.model }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
-          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
-          STUDIO_BUILD_LEDGER_URL: https://airline-dev-studio.vercel.app/api/build-ledger
         run: |
           set -euo pipefail
-          if [ ! -s "$RUNNER_TEMP/openrouter-build-key" ]; then echo "Capped OpenRouter key file is missing." >&2; exit 1; fi
-          export OPENROUTER_API_KEY="$(cat "$RUNNER_TEMP/openrouter-build-key")"
-          nohup node studio/scripts/openrouter-budget-gateway.js > "$RUNNER_TEMP/openrouter-budget-gateway.log" 2>&1 &
-          echo "$!" > "$RUNNER_TEMP/openrouter-budget-gateway.pid"
-          for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8766/health >/dev/null; then
-              echo "Metered OpenRouter gateway is ready; the private Supabase ledger and provider-side $0.50 key cap are active."
-              exit 0
-            fi
-            sleep 1
-          done
-          cat "$RUNNER_TEMP/openrouter-budget-gateway.log" >&2
-          echo "Budget gateway did not start; refusing to run OpenCode directly." >&2
-          exit 1
+          MODEL_ID="${MODEL#openrouter/}"
+          GATEWAY_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$GATEWAY_TOKEN"
+          PAYLOAD="$(jq -n --arg token "$GATEWAY_TOKEN" --arg model "$MODEL_ID" --argjson issue "$CARD_NUMBER" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" '{action:"start",issue_number:$issue,child_key:"execution",gateway_token:$token,model:$model,workflow_run_id:$run,run_attempt:$attempt}')"
+          RESPONSE="$(curl -fsS https://airline-dev-studio.vercel.app/api/build-ledger -H "Authorization: Bearer $STUDIO_GITHUB_TOKEN" -H 'Content-Type: application/json' -d "$PAYLOAD")"
+          SESSION_ID="$(printf '%s' "$RESPONSE" | jq -r '.session_id // empty')"
+          if [ -z "$SESSION_ID" ]; then
+            echo "Studio did not create a private budget session. Refusing to start OpenCode." >&2
+            exit 1
+          fi
+          echo "OPENROUTER_API_KEY=$GATEWAY_TOKEN" >> "$GITHUB_ENV"
+          echo "BUILD_GATEWAY_SESSION_ID=$SESSION_ID" >> "$GITHUB_ENV"
+          echo "Build-scoped gateway session created; the real OpenRouter credential remains on the Studio server."
 
       - name: Run OpenCode v2
         env:
@@ -250,11 +221,12 @@ jobs:
           export PROJECT_CONTEXT
 
           # Keep OpenCode's native OpenRouter provider, but route every request
-          # through the local metering proxy. Never fall back to the public URL.
+          # through the server-side Studio gateway. The API key is session-scoped,
+          # not an OpenRouter credential, and cannot be used against OpenRouter.
           TMP_CONFIG="$(mktemp)"
-          jq '.providers = (.providers // {}) | .providers.openrouter = ((.providers.openrouter // {}) + {settings: ((.providers.openrouter.settings // {}) + {baseURL: "http://127.0.0.1:8766/api/v1"})})' opencode.json > "$TMP_CONFIG"
+          jq '.providers = (.providers // {}) | .providers.openrouter = ((.providers.openrouter // {}) + {settings: ((.providers.openrouter.settings // {}) + {baseURL: "https://airline-dev-studio.vercel.app/api/openrouter-gateway"})})' opencode.json > "$TMP_CONFIG"
           mv "$TMP_CONFIG" opencode.json
-          grep -q '127.0.0.1:8766/api/v1' opencode.json
+          grep -q 'https://airline-dev-studio.vercel.app/api/openrouter-gateway' opencode.json
 
 
           PROMPT="$(cat <<EOF
@@ -263,7 +235,7 @@ jobs:
           Read CLAUDE.md, docs/SPEC.md and docs/BUILD-GOVERNANCE.md before changing anything. Follow the repository instructions and the task below exactly.
           The generated project context includes the shared build_governance contract from studio/lib/build-governance.js. This is the same versioned policy exposed by the Airline Project MCP tools get_build_governance and validate_build_plan. Read it before planning or coding; do not create a separate interpretation of budgets or task lifecycle.
           The approved defaults are USD $0.25 per child task and USD $0.50 per master build, including planning, implementation, validation and retries. Do not silently raise these values, trigger automatic retries, or continue after a blocker. Reuse the prepared project context and existing knowledge modules; do not regenerate the data dictionary or repeat broad repository discovery.
-          IMPORTANT CURRENT LIMITATION: the shared contract currently reports enforcement_status=policy_only. The legacy OpenCode workflow is not yet routed through a runtime metering gateway, so these values are not technically enforced on this run. Never tell the owner that a hard stop protected this build. Keep work narrowly scoped and stop before unnecessary model calls; the separate metering-gateway stage must be completed and verified before the Studio may advertise hard-cap enforcement.
+          Every model request must go through the server-side Studio OpenRouter gateway. The OPENROUTER_API_KEY in this process is only a short-lived build-session token; it is not a provider credential. Never call OpenRouter directly, use another provider, or bypass the configured gateway. The gateway reserves against the private issue-level $0.25 child and $0.50 master budgets before forwarding, records actual generation cost, allows only one in-flight model request per build and blocks at the 85% approval threshold. Unknown usage retains its reservation and blocks further calls. The gateway's server-side OpenRouter credential is never passed to this agent.
 
           Build card #$CARD_NUMBER — $CARD_TITLE
 
@@ -297,28 +269,22 @@ jobs:
 
           opencode run --standalone --model "$MODEL" --agent build --auto "$PROMPT"
 
-      - name: Finalize build ledger, stop gateway and revoke temporary key
+      - name: Finalize private build gateway session
         if: always()
         continue-on-error: true
         env:
-          OPENROUTER_MANAGEMENT_KEY: ${{ secrets.OPENROUTER_MANAGEMENT_KEY }}
+          STUDIO_GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
         run: |
-          if curl -fsS -X POST http://127.0.0.1:8766/admin/finalize -H 'content-type: application/json' -d '{"outcome":"${{ job.status }}"}' >/dev/null; then
-            echo "Final private build cost ledger persisted."
-          else
-            echo "::warning::Could not finalize the private build cost ledger."
+          if [ -n "${BUILD_GATEWAY_SESSION_ID:-}" ]; then
+            PAYLOAD="$(jq -n --arg id "$BUILD_GATEWAY_SESSION_ID" --arg outcome "${{ job.status }}" '{action:"finalize",session_id:$id,outcome:$outcome}')"
+            if curl -fsS https://airline-dev-studio.vercel.app/api/build-ledger -H "Authorization: Bearer $STUDIO_GITHUB_TOKEN" -H 'Content-Type: application/json' -d "$PAYLOAD" >/dev/null; then
+              echo "Private build cost ledger finalized."
+            else
+              echo "::warning::Could not finalize the private build gateway session."
+            fi
           fi
-          if [ -f "$RUNNER_TEMP/openrouter-budget-gateway.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/openrouter-budget-gateway.pid")" 2>/dev/null || true
-          fi
-          if [ -n "${OPENROUTER_MANAGEMENT_KEY:-}" ] && [ -n "${OPENROUTER_KEY_HASH:-}" ]; then
-            curl -fsS -X DELETE "https://openrouter.ai/api/v1/keys/$OPENROUTER_KEY_HASH" -H "Authorization: Bearer $OPENROUTER_MANAGEMENT_KEY" >/dev/null
-            echo "Temporary per-build OpenRouter key revoked."
-          fi
-          rm -f "$RUNNER_TEMP/openrouter-build-key"
-          if [ -f "$RUNNER_TEMP/openrouter-budget-gateway.log" ]; then
-            cat "$RUNNER_TEMP/openrouter-budget-gateway.log"
-          fi
+          echo "OPENROUTER_API_KEY=" >> "$GITHUB_ENV"
+          echo "BUILD_GATEWAY_SESSION_ID=" >> "$GITHUB_ENV"
 
       - name: Report implementation complete
         env:
