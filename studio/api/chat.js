@@ -313,7 +313,7 @@ export default async function handler(req, res) {
                 if (isSuccessfulBuildPlanValidation(result)) validatedBuildPlan = true;
                 else {
                   buildPlanValidationFailures += 1;
-                  if (buildPlanValidationFailures >= 3) throw new Error('Build-plan validation failed three times. Stop and explain the exact validation errors; do not propose or save cards.');
+                  if (buildPlanValidationFailures >= 3) output = 'Build-plan validation failed three times. Stop and explain the exact validation errors; do not propose or save cards.';
                 }
               }
               output = toolText(result);
@@ -323,6 +323,10 @@ export default async function handler(req, res) {
           output = 'Tool error: ' + String(error?.message || error).slice(0, 2000);
         }
         chat.push({ role: 'tool', tool_call_id: call.id, content: String(output) });
+      }
+      if (buildPlanValidationFailures >= 3) {
+        sendEvent(res, 'complete', { reply: 'Build-plan validation failed three times. No cards were proposed or saved. Please review the dependency errors and retry with consistent child IDs.', cost, cards: [], questions: null });
+        return res.end();
       }
       if (questions) {
         sendEvent(res, 'complete', { reply: questions.introduction, cost, cards: [], questions });
