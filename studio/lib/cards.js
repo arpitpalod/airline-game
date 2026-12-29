@@ -72,6 +72,17 @@ export function readProgress(comments) {
   try {
     const value = JSON.parse(marker[1]);
     if (typeof value.phase !== 'string') return null;
+    // The workflow posts a plain-text terminal failure after its last progress marker.
+    // Promote that explicit signal instead of waiting for the 50-minute stale-run timeout.
+    const markerIndex = list.findIndex(comment => String(comment.body || '').includes(marker[0]));
+    const laterComments = list.slice(Math.max(0, markerIndex + 1));
+    const failureComment = laterComments.find(comment =>
+      /(?:build|workflow|child build) did not finish successfully|workflow run failed|build failed/i.test(String(comment.body || '')));
+    if (failureComment) {
+      value.state = 'failed';
+      value.color = 'red';
+      value.detail = String(failureComment.body || value.detail || 'Build failed.').slice(0, 1200);
+    }
     const blockers = list.flatMap(comment =>
       [...String(comment.body || '').matchAll(/<!-- studio-build-blocker:(\{[\s\S]*?\}) -->/g)]);
     if (blockers.length && ['blocked', 'failed'].includes(value.state)) {
@@ -82,6 +93,7 @@ export function readProgress(comments) {
 }
 export function stage(card, pr, now = Date.now(), progress = null) {
   if (card.closed) return 'done';
+  if (['failed', 'blocked'].includes(progress?.state)) return 'failed';
   if (card.kind === 'child') {
     if (progress?.state === 'completed') return 'done';
     if (progress?.state === 'failed' || progress?.state === 'blocked') return 'failed';
