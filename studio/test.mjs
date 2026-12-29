@@ -186,6 +186,10 @@ const gatewayBody = { model: 'test/model', messages: [{ role: 'user', content: '
 const gatewayPricing = { prompt: '0.000001', completion: '0.000002' };
 const reservation = calculateRequestReservation({ body: gatewayBody, pricing: gatewayPricing });
 assert.ok(reservation.reservation > 0);
+assert.ok(reservation.input_upper_bound_tokens < Buffer.byteLength(JSON.stringify(gatewayBody), 'utf8'), 'Serialized prompt bytes must not be counted one-for-one as model tokens');
+const largeBuildPrompt = { ...gatewayBody, messages: [{ role: 'user', content: 'Implement the requested feature. '.repeat(1800) }] };
+const largePromptReservation = calculateRequestReservation({ body: largeBuildPrompt, pricing: { prompt: '0.0000025', completion: '0.00001' } });
+assert.ok(largePromptReservation.reservation < BUILD_BUDGETS.child_hard_cap * BUILD_BUDGETS.approval_required_at, 'A realistic multi-turn build prompt should fit the child approval budget');
 assert.match(requestFingerprint(gatewayBody), /^[a-f0-9]{64}$/);
 assert.equal(requestFingerprint(gatewayBody), requestFingerprint({ ...gatewayBody }), 'Identical model requests must have stable retry fingerprints.');
 assert.notEqual(requestFingerprint(gatewayBody), requestFingerprint({ ...gatewayBody, temperature: 0.1 }));
@@ -277,6 +281,7 @@ assert.ok(openRouterGateway.includes('settleBuildSpend'));
 assert.ok(openRouterGateway.includes('session.provider_api_key'));
 assert.ok(openRouterGateway.includes('requestFingerprint(body)'));
 assert.ok(openRouterGateway.includes('calculateRequestReservation'));
+assert.ok(buildLedgerStore.includes("status IN ('failed','completed','approval_required','blocked_usage_unknown','over_budget')"), 'Late usage reconciliation must not overwrite terminal or blocked ledger states');
 assert.ok(openRouterRoute.includes("path === 'v1/models'"));
 assert.ok(openRouterRoute.includes("path === 'v1/chat/completions'"));
 assert.ok(openRouterRoute.includes("bodyParser: false"));

@@ -26,7 +26,7 @@ export function extractGenerationId(payload) {
 export function calculateRequestReservation({
   body, pricing, childSpent = 0, childReserved = 0, masterSpent = 0, masterReserved = 0,
   childCap = BUILD_BUDGETS.child_hard_cap, masterCap = BUILD_BUDGETS.master_hard_cap,
-  safetyOverheadTokens = 8192
+  safetyOverheadTokens = 1024
 } = {}) {
   if (!body || typeof body !== 'object' || typeof body.model !== 'string' || !body.model) throw new Error('A model is required.');
   if (!Array.isArray(body.messages) || body.messages.length === 0) throw new Error('Only chat-completion requests with messages are supported.');
@@ -38,9 +38,12 @@ export function calculateRequestReservation({
   if (body.provider && Object.keys(body.provider).some(key => key !== 'allow_fallbacks')) throw new Error('Provider selection overrides are not allowed through the budget gateway.');
   if (body.modalities?.some?.(m => m !== 'text')) throw new Error('Only text model requests are supported by this budget gateway.');
   const serialised = JSON.stringify(body);
-  // UTF-8 bytes are a conservative upper bound for tokenizer byte pieces;
-  // add fixed overhead for provider-side message framing and tool wrappers.
-  const inputUpperBound = Buffer.byteLength(serialised, 'utf8') + safetyOverheadTokens;
+  // OpenRouter does not expose a preflight tokenizer endpoint. UTF-8 bytes
+  // are not tokens: treating every byte as a token grossly over-reserves
+  // ordinary JSON/tool prompts. Use a conservative 3:1 byte/token estimate
+  // plus explicit framing overhead; actual native-token usage is reconciled
+  // after every response and the provider key still enforces the hard cap.
+  const inputUpperBound = Math.ceil(Buffer.byteLength(serialised, 'utf8') / 3) + safetyOverheadTokens;
   const promptRate = Math.max(number(pricing.prompt), number(pricing.input_cache_write) ?? 0);
   const completionRate = Math.max(number(pricing.completion), number(pricing.internal_reasoning) ?? 0);
   const requestFee = number(pricing.request) ?? 0;
