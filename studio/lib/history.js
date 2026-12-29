@@ -48,20 +48,21 @@ async function withHistory(run) {
   }
 }
 
-export async function listConversations(search = '') {
+export async function listConversations(search = '', archived = false) {
   const q = String(search || '').trim().slice(0, 120);
   return withHistory(async client => {
     const result = await client.query(`
       SELECT c.id, c.title, c.model, c.created_at, c.updated_at,
         (SELECT count(*)::int FROM studio_private.messages m WHERE m.conversation_id = c.id) AS message_count
       FROM studio_private.conversations c
-      WHERE c.owner_key = $1 AND c.archived_at IS NULL
-        AND ($2 = '' OR c.title ILIKE '%' || $2 || '%'
+      WHERE c.owner_key = $1
+        AND (($2 = false AND c.archived_at IS NULL) OR ($2 = true AND c.archived_at IS NOT NULL))
+        AND ($3 = '' OR c.title ILIKE '%' || $3 || '%'
           OR EXISTS (SELECT 1 FROM studio_private.messages m
-            WHERE m.conversation_id = c.id AND m.content ILIKE '%' || $2 || '%'))
+            WHERE m.conversation_id = c.id AND m.content ILIKE '%' || $3 || '%'))
       ORDER BY c.updated_at DESC
       LIMIT 100
-    `, [OWNER, q]);
+    `, [OWNER, archived === true, q]);
     return result.rows;
   });
 }
@@ -163,6 +164,19 @@ export async function archiveConversation(id) {
       UPDATE studio_private.conversations
       SET archived_at = now(), updated_at = now()
       WHERE id = $1 AND owner_key = $2 AND archived_at IS NULL
+      RETURNING id
+    `, [id, OWNER]);
+    return !!result.rowCount;
+  });
+}
+
+export async function unarchiveConversation(id) {
+  if (!validConversationId(id)) throw new Error('Invalid conversation id.');
+  return withHistory(async client => {
+    const result = await client.query(`
+      UPDATE studio_private.conversations
+      SET archived_at = NULL, updated_at = now()
+      WHERE id = $1 AND owner_key = $2 AND archived_at IS NOT NULL
       RETURNING id
     `, [id, OWNER]);
     return !!result.rowCount;

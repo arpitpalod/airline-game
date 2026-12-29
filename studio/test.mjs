@@ -364,9 +364,17 @@ assert.ok(draftApi.includes('finishBuildDraft'));
 assert.ok(draftApi.includes('draftIds'));
 assert.ok(draftApi.includes('masterPayload'));
 const historyLib = readFileSync(new URL('./lib/history.js', import.meta.url), 'utf8');
+assert.ok(historyLib.includes("archived_at IS NOT NULL"), 'Archived chats are queried separately from active chats');
+assert.ok(historyLib.includes("SET archived_at = NULL"), 'Archived chats can be restored without deleting history');
+const conversationsApi = readFileSync(new URL('./api/conversations.js', import.meta.url), 'utf8');
+assert.ok(conversationsApi.includes("req.query?.archived === 'true'"), 'Conversation history exposes an archived filter');
+assert.ok(conversationsApi.includes("path[1] === 'unarchive'"), 'Conversation API exposes an unarchive action');
+
 assert.ok(historyLib.includes('studio_private.build_drafts'));
 assert.ok(historyLib.includes('claimBuildDraft'));
 assert.ok(html.includes('offer(c.drafts || [])'), 'Reopened chats restore uncommitted build drafts');
+assert.ok(html.includes('Archived chats'), 'Chat History renders an Archived chats section below active conversations');
+assert.ok(html.includes("archived ? 'Unarchive' : 'Archive'"), 'Chat History exposes archive and unarchive actions');
 assert.ok(html.includes('function renderQuestionnaire'), 'Studio renders dynamic feature questionnaires');
 assert.ok(html.includes('type === \'multiple\' ? \'checkbox\' : \'radio\''), 'Questionnaire supports multi-select and single-select controls');
 assert.ok(html.includes('questionnaireTranscript'), 'Question text is preserved in conversation context');

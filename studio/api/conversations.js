@@ -1,7 +1,7 @@
 import { guard } from '../lib/core.js';
 import {
   archiveConversation, appendMessages, createConversation, getConversation,
-  listConversations, renameConversation
+  listConversations, renameConversation, unarchiveConversation
 } from '../lib/history.js';
 
 function routeSegments(value) {
@@ -17,7 +17,7 @@ export default async function handler(req, res) {
     const path = routeSegments(req.query?.path);
     if (path.length === 0) {
       if (req.method === 'GET') {
-        const conversations = await listConversations(req.query?.q || '');
+        const conversations = await listConversations(req.query?.q || '', req.query?.archived === 'true');
         return res.json({ conversations });
       }
       if (req.method === 'POST') {
@@ -29,8 +29,16 @@ export default async function handler(req, res) {
     }
 
     const id = path[0];
-    if (path.length > 2 || (path.length === 2 && path[1] !== 'messages')) {
+    if (path.length > 2 || (path.length === 2 && !['messages', 'unarchive'].includes(path[1]))) {
       return res.status(404).json({ error: 'Not found.' });
+    }
+    if (path.length === 2 && path[1] === 'unarchive') {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        return res.status(405).json({ error: 'Method not allowed.' });
+      }
+      const restored = await unarchiveConversation(id);
+      return restored ? res.json({ ok: true }) : res.status(404).json({ error: 'Archived conversation not found.' });
     }
     if (path.length === 2) {
       if (req.method !== 'POST') {
