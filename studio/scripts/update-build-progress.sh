@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "\${GH_TOKEN:?GitHub token is required}"
-: "\${GH_REPOSITORY:?Repository is required}"
-: "\${CARD_NUMBER:?Build card number is required}"
+: "${GH_TOKEN:?GitHub token is required}"
+: "${GH_REPOSITORY:?Repository is required}"
+: "${CARD_NUMBER:?Build card number is required}"
 
-PHASE="\${1:-Build in progress}"
-DETAIL="\${2:-The build is running.}"
-STATE="\${3:-building}"
-FALLBACK_ESTIMATE="\${4:-99}"
-COLOR="\${5:-green}"
-CALIBRATE="\${6:-true}"
-SCALE="\${7:-1}"
-PRESERVE_START="\${8:-false}"
-RUN_URL="\${GITHUB_SERVER_URL:-https://github.com}/\${GH_REPOSITORY}/actions/runs/\${GITHUB_RUN_ID:-}"
+PHASE="${1:-Build in progress}"
+DETAIL="${2:-The build is running.}"
+STATE="${3:-building}"
+FALLBACK_ESTIMATE="${4:-99}"
+COLOR="${5:-green}"
+CALIBRATE="${6:-true}"
+SCALE="${7:-1}"
+PRESERVE_START="${8:-false}"
+RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GH_REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-}"
 UPDATED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 NOW_EPOCH="$(date -u +%s)"
 
