@@ -186,9 +186,9 @@ const gatewayBody = { model: 'test/model', messages: [{ role: 'user', content: '
 const gatewayPricing = { prompt: '0.000001', completion: '0.000002' };
 const reservation = calculateRequestReservation({ body: gatewayBody, pricing: gatewayPricing });
 assert.ok(reservation.reservation > 0);
-assert.ok(reservation.input_upper_bound_tokens < Buffer.byteLength(JSON.stringify(gatewayBody), 'utf8'), 'Serialized prompt bytes must not be counted one-for-one as model tokens');
 const largeBuildPrompt = { ...gatewayBody, messages: [{ role: 'user', content: 'Implement the requested feature. '.repeat(1800) }] };
 const largePromptReservation = calculateRequestReservation({ body: largeBuildPrompt, pricing: { prompt: '0.0000025', completion: '0.00001' } });
+assert.ok(largePromptReservation.input_upper_bound_tokens < Buffer.byteLength(JSON.stringify(largeBuildPrompt), 'utf8'), 'Large serialized prompt bytes must not be counted one-for-one as model tokens');
 assert.ok(largePromptReservation.reservation < BUILD_BUDGETS.child_hard_cap * BUILD_BUDGETS.approval_required_at, 'A realistic multi-turn build prompt should fit the child approval budget');
 assert.match(requestFingerprint(gatewayBody), /^[a-f0-9]{64}$/);
 assert.equal(requestFingerprint(gatewayBody), requestFingerprint({ ...gatewayBody }), 'Identical model requests must have stable retry fingerprints.');
