@@ -266,6 +266,9 @@ const buildChatApi = readFileSync(new URL('./api/chat.js', import.meta.url), 'ut
 assert.ok(buildChatApi.includes('docs/ENGINEERING-STANDARDS.md'));
 assert.ok(buildChatApi.includes('do not copy its generic rules into feature cards'));
 assert.ok(buildChatApi.includes('validatedBuildPlan'), 'A validated plan cannot silently end without a card proposal');
+assert.ok(buildChatApi.includes('dependencies: { type: \'array\''), 'Validated child dependencies are accepted by card recovery');
+assert.ok(buildChatApi.includes('dependencies: Array.isArray(card.dependencies) ? card.dependencies : []'), 'Validated child dependencies are passed into plan validation');
+assert.ok(buildChatApi.includes('id: card.child_key ||'), 'Validated child identifiers are retained during card validation');
 assert.ok(buildChatApi.includes('isSuccessfulBuildPlanValidation(result)'), 'Successful validation is tracked from the MCP result');
 assert.ok(buildChatApi.includes('Convert that exact validated plan into propose_cards'), 'A validated plan gets a structured-card recovery attempt');
 assert.ok(buildChatApi.includes('No card was saved.'), 'A failed recovery clearly reports that no card was saved');
