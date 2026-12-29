@@ -4,6 +4,9 @@
  * Policy/validation only: it does not itself meter or block API traffic.
  */
 export const BUILD_GOVERNANCE_VERSION = 1;
+// Temporary issue-scoped trial; remove immediately after the owner observes one build.
+export const TEMPORARY_BUILD_TRIAL_ISSUE = 174;
+export const isTemporaryBuildTrial = issueNumber => Number(issueNumber) === TEMPORARY_BUILD_TRIAL_ISSUE;
 export const BUILD_BUDGETS = Object.freeze({
   currency: 'USD', child_hard_cap: 0.25, master_hard_cap: 0.50,
   warning_at: 0.70, approval_required_at: 0.85, hard_stop_at: 1
@@ -110,6 +113,7 @@ export function buildGovernanceContext() {
       'No child may exceed its own hard cap; no child may borrow another child budget.',
       'Do not start a child unless its estimate fits both its child cap and the remaining master budget.',
       'At 70% emit a warning; at 85% stop before the next model request and require explicit owner approval; at 100% hard stop.',
+      'Temporary exception: only Issue #174 bypasses predictive pre-request reservations and the 85% threshold for the owner-requested trial. Its OpenRouter child key remains capped at the remaining cumulative child budget (up to $0.25); all other issues retain standard enforcement. Remove this exception after the trial.',
       'Never silently increase a cap, top up credits or retry a billable request. The gateway rejects an identical request fingerprint repeated within 15 minutes to suppress automatic transport retries.',
       'Failed, blocked and cancelled builds still report settled actual spend. Missing usage is pending or unknown, never zero.',
       'Plan once, persist and reuse it. Do not re-decompose a resumed child unless requirements or dependencies changed.',

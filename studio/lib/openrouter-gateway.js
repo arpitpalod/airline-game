@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { calculateRequestReservation, extractGenerationId, extractSettledCost, requestFingerprint } from './build-meter.js';
+import { isTemporaryBuildTrial } from './build-governance.js';
 import { getBuildSessionByToken, reserveBuildSpend, settleBuildSpend } from './build-ledger-store.js';
 
 const API = 'https://openrouter.ai/api/v1';
@@ -91,9 +92,10 @@ async function proxyModels(req, res, key) {
 async function proxyCompletion(req, res, session, body) {
   rejectUnsupported(body, session);
   const key = session.provider_api_key;
-  const pricing = await pricingFor(body.model, key);
+  const trialMode = isTemporaryBuildTrial(session.issue_number);
+  const pricing = trialMode ? null : await pricingFor(body.model, key);
   const reservation = calculateRequestReservation({
-    body, pricing,
+    body, pricing, trialMode,
     childSpent: Number(session.spent_usd || 0),
     childReserved: Number(session.reserved_usd || 0),
     masterSpent: Number(session.master_spent_usd || 0),
@@ -102,7 +104,8 @@ async function proxyCompletion(req, res, session, body) {
     masterCap: Number(session.master_cap_usd)
   });
   const requestId = randomUUID();
-  if (reservation.warning) console.warn('Build budget warning: this request takes usage above 70% of the child or master allowance.');
+  if (trialMode) console.warn('Temporary Issue #174 budget trial: predictive reservation and the 85% pre-request threshold are paused; the OpenRouter child key remains capped at $0.25.');
+  else if (reservation.warning) console.warn('Build budget warning: this request takes usage above 70% of the child or master allowance.');
   await reserveBuildSpend({
     issue_number: Number(session.issue_number), child_key: session.child_key,
     session_id: session.session_id, request_id: requestId, request_hash: requestFingerprint(body),

@@ -3,7 +3,7 @@ import {
   getBuildLedger, startBuildSession, attachBuildProviderKey,
   finalizeBuildSession, clearBuildProviderKey
 } from '../lib/build-ledger-store.js';
-import { createOpenRouterBuildKey } from '../lib/openrouter-keys.js';
+import { createOpenRouterBuildKey, remainingChildBudget } from '../lib/openrouter-keys.js';
 
 function authenticate(req) {
   return same(String(req.headers['x-studio-build-key'] || ''), process.env.STUDIO_BUILD_SIGNING_KEY);
@@ -25,8 +25,11 @@ export default async function handler(req, res) {
       data = await startBuildSession(input);
       let providerKey;
       try {
+        const remainingChildUsd = remainingChildBudget(data.task);
+        if (remainingChildUsd <= 0) throw new Error('No remaining child budget is available for a new provider key.');
         providerKey = await createOpenRouterBuildKey({
-          issue_number: input.issue_number, child_key: input.child_key, workflow_run_id: input.workflow_run_id, run_attempt: input.run_attempt
+          issue_number: input.issue_number, child_key: input.child_key, workflow_run_id: input.workflow_run_id, run_attempt: input.run_attempt,
+          limitUsd: remainingChildUsd
         });
         await attachBuildProviderKey(data.session_id, providerKey.key, providerKey.hash);
       } catch (error) {
