@@ -350,7 +350,8 @@ assert.ok(buildChatApi.includes('do not restart the questionnaire'), 'Follow-ups
 assert.ok(buildChatApi.includes('if (questions)'), 'Studio pauses after the initial questionnaire instead of generating cards prematurely');
 assert.ok(buildChatApi.includes('validateQuestionnaire(args)'), 'Questionnaire output is validated before being returned');
 const buildWorkflow = readFileSync(new URL('../.github/workflows/opencode.yml', import.meta.url), 'utf8');
-assert.ok(buildWorkflow.includes('canonical docs/ENGINEERING-STANDARDS.md'));
+assert.ok(buildWorkflow.includes('Follow canonical engineering standards, game rules and build governance'));
+assert.ok(!buildWorkflow.includes('Temporary exception: for Issue #174'), 'No temporary Issue #174 budget bypass may remain in the build prompt.');
 assert.ok(!buildWorkflow.includes('HARD SCOPE AND SAFETY RULES:'), 'Generic engineering rules must live in the shared standards document, not be duplicated in the workflow prompt.');
 assert.ok(buildWorkflow.includes('api/openrouter-gateway'));
 assert.ok(buildWorkflow.includes('gateway_token'));
