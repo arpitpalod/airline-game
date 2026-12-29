@@ -31,12 +31,20 @@ export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
       if (!(typeof child[field] === 'string' && child[field].trim())) errors.push('Child ' + (child.id || '?') + ' needs ' + field + '.');
     }
     if (child.dependencies !== undefined && !Array.isArray(child.dependencies)) errors.push('Child ' + child.id + ' dependencies must be an array.');
+    if (Array.isArray(child.dependencies)) {
+      const seenDependencies = new Set();
+      for (const dependency of child.dependencies) {
+        if (typeof dependency !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(dependency)) errors.push('Child ' + child.id + ' has an invalid dependency id; use the exact stable id of another child in this plan.');
+        else if (seenDependencies.has(dependency)) errors.push('Child ' + child.id + ' lists dependency ' + dependency + ' more than once.');
+        seenDependencies.add(dependency);
+      }
+    }
     if (!Array.isArray(child.allowed_files) || child.allowed_files.length === 0 || child.allowed_files.some(path => typeof path !== 'string' || !path.trim() || path.startsWith('/') || path.split(/[\\/]/).includes('..'))) errors.push('Child ' + child.id + ' needs an explicit non-empty allowed_files scope of path strings.');
     if (!finiteNonNegative(child.estimated_cost)) errors.push('Child ' + child.id + ' needs a non-negative estimated_cost.');
     else if (Number(child.estimated_cost) > budgets.child_hard_cap) errors.push('Child ' + child.id + ' estimate exceeds the $' + budgets.child_hard_cap.toFixed(2) + ' hard cap.');
   }
   for (const child of children) for (const dependency of (Array.isArray(child?.dependencies) ? child.dependencies : [])) {
-    if (!ids.has(dependency)) errors.push('Child ' + child.id + ' depends on unknown child ' + dependency + '.');
+    if (!ids.has(dependency)) errors.push('Child ' + child.id + ' depends on unknown child ' + dependency + '. Use the exact id of a child declared in this same plan; the id must later be copied unchanged into that child card’s child_key.');
     if (dependency === child.id) errors.push('A child task cannot depend on itself: ' + child.id + '.');
   }
   const total = children.reduce((sum, child) => sum + (finiteNonNegative(child?.estimated_cost) ? Number(child.estimated_cost) : 0), 0);

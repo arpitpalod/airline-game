@@ -165,7 +165,7 @@ export function createProjectMcpServer() {
   });
 
   server.registerTool('validate_build_plan', {
-    description: 'Validate a proposed master/child build plan against the shared $0.25 child and $0.50 master budgets, file scopes, deliverables, acceptance criteria and dependency graph. Validation does not approve or persist a plan.',
+    description: 'Validate a proposed master/child build plan against the shared $0.25 child and $0.50 master budgets, file scopes, deliverables, acceptance criteria and dependency graph. Every child id must be a unique stable identifier; dependencies must reference those exact ids. Copy each validated id unchanged into the corresponding propose_cards child_key. Validation does not approve or persist a plan.',
     inputSchema: z.object({ plan: z.object({ estimated_cost: z.number().nonnegative(), children: z.array(z.object({ id: z.string(), objective: z.string(), deliverable: z.string(), acceptance_criteria: z.string(), allowed_files: z.array(z.string()), dependencies: z.array(z.string()).optional(), estimated_cost: z.number().nonnegative() })) }) })
   }, async ({ plan }) => {
     try { return textResult(validateBuildPlan(plan)); } catch (error) { return errorResult(error); }

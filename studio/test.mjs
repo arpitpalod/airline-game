@@ -132,6 +132,20 @@ const validPlan = { estimated_cost: 0.40, children: [
   { id: 'ui', objective: 'Build UI', deliverable: 'UI PR', acceptance_criteria: 'Tests pass', allowed_files: ['studio/'], dependencies: ['schema'], estimated_cost: 0.20 }
 ] };
 assert.equal(validateBuildPlan(validPlan).valid, true);
+assert.ok(validateBuildPlan({ ...validPlan, children: [
+  { ...validPlan.children[0], id: 'estimate' },
+  { ...validPlan.children[1], id: 'child-2', dependencies: ['bench'] }
+] }).errors.some(e => e.includes('unknown child bench') && e.includes('child_key')), 'Unknown dependency identifiers must explain the canonical child_key contract.');
+assert.equal(validateBuildPlan({ estimated_cost: 0.40, children: [
+  { ...validPlan.children[0], id: 'bench', dependencies: [] },
+  { ...validPlan.children[1], id: 'child-2', dependencies: ['bench'] }
+] }).valid, true, 'A dependency must resolve when it exactly matches a declared child id.');
+assert.ok(validateBuildPlan({ ...validPlan, children: [
+  { ...validPlan.children[0], dependencies: ['ui', 'ui'] }, validPlan.children[1]
+] }).errors.some(e => e.includes('more than once')), 'Duplicate dependency identifiers must be rejected.');
+assert.ok(validateBuildPlan({ ...validPlan, children: [
+  { ...validPlan.children[0], dependencies: ['not a child'] }, validPlan.children[1]
+] }).errors.some(e => e.includes('invalid dependency id')), 'Malformed dependency identifiers must be rejected.');
 const manyChildrenPlan = { estimated_cost: 0.13, children: Array.from({ length: 13 }, (_, i) => ({
   id: 'child-' + i, objective: 'Complete scoped part ' + i, deliverable: 'Part ' + i + ' result',
   acceptance_criteria: 'Part ' + i + ' validated', allowed_files: ['studio/'], dependencies: [], estimated_cost: 0.01
