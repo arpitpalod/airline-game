@@ -166,6 +166,7 @@ function cardTool(name, args, validatedPlan = null) {
   if (name !== 'propose_cards') return null;
   if (!Array.isArray(args.cards) || !args.cards.length) throw new Error('The model supplied an invalid child task list.');
   const cards = args.cards.map((card, index) => ({ ...card, bundle: args.cards.length > 1 ? args.bundle || args.cards[0].title : '', step: Number.isInteger(card.order) && card.order >= 0 ? card.order : index }));
+  if (cards.length > 1 && !validatedPlan) throw new Error('A master/child proposal must pass validate_build_plan before cards can be presented.');
   if (cards.length > 1 && cards.some(card => !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(String(card.child_key || '')))) {
     throw new Error('Every child in a master plan must have a stable child_key. Each child_key must exactly match the id used for that child in validate_build_plan; dependencies must reference those same IDs.');
   }
@@ -314,7 +315,7 @@ export default async function handler(req, res) {
               if (!target) throw new Error('Unknown MCP tool: ' + call.function.name);
               const result = await target.client.callTool({ name: target.toolName, arguments: args });
               if (call.function.name.endsWith('__validate_build_plan')) {
-                if (isSuccessfulBuildPlanValidation(result)) validatedBuildPlan = args.plan;
+                if (isSuccessfulBuildPlanValidation(result)) { validatedBuildPlan = args.plan; buildPlanValidationFailures = 0; }
                 else {
                   buildPlanValidationFailures += 1;
                 }
