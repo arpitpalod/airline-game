@@ -351,6 +351,10 @@ for (const path of syntaxFiles) {
   const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
   assert.equal(result.status, 0, 'Syntax check failed for ' + path + ': ' + (result.stderr || result.stdout));
 }
+const progressScript = readFileSync(new URL('./scripts/update-build-progress.sh', import.meta.url), 'utf8');
+assert.ok(!progressScript.includes('\\\\${'), 'Progress script must not escape Bash parameter expansions');
+assert.ok(progressScript.includes('PHASE="${1:-Build in progress}"'));
+assert.ok(progressScript.includes('STATE="${3:-building}"'));
 const progressShell = spawnSync('bash', ['-n', new URL('./scripts/update-build-progress.sh', import.meta.url).pathname], { encoding: 'utf8' });
 assert.equal(progressShell.status, 0, 'Build progress shell syntax failed: ' + (progressShell.stderr || progressShell.stdout));
 
