@@ -340,8 +340,18 @@ export async function settleBuildSpend(input) {
     const taskStatus = taskUsed > Number(state.task.child_cap_usd) ? 'over_budget'
       : taskUsed >= Number(state.task.child_cap_usd) * 0.85 ? 'approval_required'
       : taskUsed >= Number(state.task.child_cap_usd) * 0.70 ? 'warning' : 'active';
-    await client.query('UPDATE studio_private.build_runs SET status=$2, updated_at=now() WHERE id=$1', [generation.build_run_id, runStatus]);
-    await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [generation.task_id, taskStatus]);
+    await client.query(`
+      UPDATE studio_private.build_runs
+      SET status=CASE WHEN status IN ('failed','completed','approval_required','blocked_usage_unknown','over_budget') THEN status ELSE $2 END,
+          updated_at=now()
+      WHERE id=$1
+    `, [generation.build_run_id, runStatus]);
+    await client.query(`
+      UPDATE studio_private.build_tasks
+      SET status=CASE WHEN status IN ('failed','completed','approval_required','blocked_usage_unknown','over_budget') THEN status ELSE $2 END,
+          updated_at=now()
+      WHERE id=$1
+    `, [generation.task_id, taskStatus]);
     return snapshotRows(client, generation.issue_number, generation.child_key);
   });
 }

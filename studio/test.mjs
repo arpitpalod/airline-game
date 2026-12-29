@@ -186,6 +186,10 @@ const gatewayBody = { model: 'test/model', messages: [{ role: 'user', content: '
 const gatewayPricing = { prompt: '0.000001', completion: '0.000002' };
 const reservation = calculateRequestReservation({ body: gatewayBody, pricing: gatewayPricing });
 assert.ok(reservation.reservation > 0);
+const largeBuildPrompt = { ...gatewayBody, messages: [{ role: 'user', content: 'Implement the requested feature. '.repeat(1800) }] };
+const largePromptReservation = calculateRequestReservation({ body: largeBuildPrompt, pricing: { prompt: '0.0000025', completion: '0.00001' } });
+assert.ok(largePromptReservation.input_upper_bound_tokens < Buffer.byteLength(JSON.stringify(largeBuildPrompt), 'utf8'), 'Large serialized prompt bytes must not be counted one-for-one as model tokens');
+assert.ok(largePromptReservation.reservation < BUILD_BUDGETS.child_hard_cap * BUILD_BUDGETS.approval_required_at, 'A representative multi-turn build prompt should fit the child approval budget');
 assert.match(requestFingerprint(gatewayBody), /^[a-f0-9]{64}$/);
 assert.equal(requestFingerprint(gatewayBody), requestFingerprint({ ...gatewayBody }), 'Identical model requests must have stable retry fingerprints.');
 assert.notEqual(requestFingerprint(gatewayBody), requestFingerprint({ ...gatewayBody, temperature: 0.1 }));
@@ -195,7 +199,8 @@ assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: { 
 assert.ok(reservation.output_token_limit <= gatewayBody.max_tokens);
 assert.ok(reservation.reservation <= BUILD_BUDGETS.child_hard_cap * BUILD_BUDGETS.approval_required_at);
 assert.equal(reservation.forwardedBody.max_tokens, reservation.output_token_limit);
-assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0.0001', completion: '0.0001' } }), /Budget approval threshold|Insufficient remaining budget/);
+const expensiveReservation = calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0.0001', completion: '0.0001' } });
+assert.ok(expensiveReservation.output_token_limit < gatewayBody.max_tokens, 'Expensive models must have output tokens clamped to the remaining budget');
 assert.throws(() => calculateRequestReservation({ body: { ...gatewayBody, models: ['other/model'] }, pricing: gatewayPricing }), /Fallback model lists/);
 assert.throws(() => calculateRequestReservation({ body: { ...gatewayBody, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'https://example.com/x.png' } }] }] }, pricing: gatewayPricing }), /Only text model requests/);
 assert.equal(extractSettledCost({ usage: { cost: 0.034 } }), 0.034);
@@ -208,7 +213,7 @@ const masterConstrained = calculateRequestReservation({
 assert.ok(masterConstrained.reservation <= 0.025 + 1e-9, 'Master balance constrains output independently of child balance');
 assert.throws(() => calculateRequestReservation({
   body: gatewayBody, pricing: gatewayPricing,
-  childSpent: 0.01, masterSpent: 0.42
+  childSpent: 0.01, masterSpent: 0.424
 }), /Budget approval threshold|Insufficient remaining budget/);
 assert.throws(() => calculateRequestReservation({
   body: { ...gatewayBody, provider: { only: ['some-provider'] } }, pricing: gatewayPricing
@@ -277,6 +282,7 @@ assert.ok(openRouterGateway.includes('settleBuildSpend'));
 assert.ok(openRouterGateway.includes('session.provider_api_key'));
 assert.ok(openRouterGateway.includes('requestFingerprint(body)'));
 assert.ok(openRouterGateway.includes('calculateRequestReservation'));
+assert.ok(buildLedgerStore.includes("status IN ('failed','completed','approval_required','blocked_usage_unknown','over_budget')"), 'Late usage reconciliation must not overwrite terminal or blocked ledger states');
 assert.ok(openRouterRoute.includes("path === 'v1/models'"));
 assert.ok(openRouterRoute.includes("path === 'v1/chat/completions'"));
 assert.ok(openRouterRoute.includes("bodyParser: false"));
