@@ -235,6 +235,7 @@ const conversationsRoute = readFileSync(new URL('./api/conversations.js', import
 const vercelConfig = JSON.parse(readFileSync(new URL('./vercel.json', import.meta.url), 'utf8'));
 assert.deepEqual(vercelConfig.rewrites, [
   { source: '/api/conversations/:id/messages', destination: '/api/conversations?path=:id/messages' },
+  { source: '/api/conversations/:id/unarchive', destination: '/api/conversations?path=:id/unarchive' },
   { source: '/api/conversations/:id', destination: '/api/conversations?path=:id' },
   { source: '/api/openrouter-gateway/:path*', destination: '/api/openrouter-gateway?path=:path*' }
 ], 'Nested API routes must rewrite to static functions for the non-framework Vercel deployment.');
