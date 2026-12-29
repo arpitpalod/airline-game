@@ -509,8 +509,11 @@ async function showHistory() {
     const row = el('div', '', 'historyrow');
     const open = document.createElement('button'); open.className = 'historyitem';
     const when = new Date(c.updated_at).toLocaleString();
-    open.textContent = c.title + '\\n' + c.message_count + ' messages · ' + when;
-    open.onclick = () => busy(open, async () => { await openConversation(c.id); d.close(); });
+    open.textContent = c.title + '\n' + c.message_count + ' messages · ' + when;
+    open.onclick = () => busy(open, async () => {
+      if (archived) await api('/api/conversations/' + encodeURIComponent(c.id) + '/unarchive', {});
+      await openConversation(c.id); d.close();
+    });
     const action = button(archived ? 'Unarchive' : 'Archive', async () => busy(action, async () => {
       if (archived) {
         await api('/api/conversations/' + encodeURIComponent(c.id) + '/unarchive', {});

@@ -378,6 +378,7 @@ assert.ok(historyLib.includes('claimBuildDraft'));
 assert.ok(html.includes('offer(c.drafts || [])'), 'Reopened chats restore uncommitted build drafts');
 assert.ok(html.includes('Archived chats'), 'Chat History renders an Archived chats section below active conversations');
 assert.ok(html.includes("archived ? 'Unarchive' : 'Archive'"), 'Chat History exposes archive and unarchive actions');
+assert.ok(html.includes("if (archived) await api('/api/conversations/'"), 'Opening an archived chat restores it before reopening');
 assert.ok(html.includes('function renderQuestionnaire'), 'Studio renders dynamic feature questionnaires');
 assert.ok(html.includes('type === \'multiple\' ? \'checkbox\' : \'radio\''), 'Questionnaire supports multi-select and single-select controls');
 assert.ok(html.includes('questionnaireTranscript'), 'Question text is preserved in conversation context');
