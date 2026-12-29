@@ -24,6 +24,12 @@ const progress = readProgress([{ body: '**Build progress**\n<!-- studio-build-pr
 assert.equal(progress.phase, 'Implementing');
 assert.equal(progress.detail, 'Reading source');
 assert.equal(readProgress([{ body: 'ordinary issue comment' }]), null);
+const terminalFailureProgress = readProgress([
+  { body: '<!-- studio-build-progress:{"phase":"Implementing","state":"building","run_url":"https://github.com/example/run/52517291662"} -->' },
+  { body: 'The child build did not finish successfully. See the GitHub Actions run for the exact error.' }
+]);
+assert.equal(terminalFailureProgress.state, 'failed', 'A terminal workflow failure comment must override a stale building marker.');
+assert.equal(stage({ started: '2026-12-29T12:08:17Z' }, null, Date.parse('2026-12-29T12:10:00Z'), terminalFailureProgress), 'failed', 'A failed legacy card must become Fix It eligible immediately, not after the stale-run timeout.');
 const blockedProgress = readProgress([
   { body: '<!-- studio-build-progress:{"phase":"Decision required","state":"blocked","color":"red"} -->' },
   { body: '<!-- studio-build-blocker:{"title":"Missing decision","description":"Two valid approaches","question":"Which option?","options":["A","B"]} -->' }
