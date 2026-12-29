@@ -108,7 +108,8 @@ dialog{width:min(92vw,520px);max-height:85dvh;overflow:auto;padding:22px;border:
 /* Nested master/child build cards with full-card state colours and 360-degree progress. */
 .master-panel,.build-section{position:relative;width:100%;margin:0 0 18px;padding:16px;border:1px solid #3b4148;border-radius:17px;background:#24272c;color:#eee;overflow:hidden}
 .master-panel{--progress-angle:0deg;--progress-color:#b88b55}
-.master-panel::before,.build-card::before{content:"";position:absolute;inset:0;padding:2px;border-radius:inherit;background:conic-gradient(from -90deg,var(--progress-color) 0deg var(--progress-angle),transparent var(--progress-angle) 360deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;opacity:.95}
+.master-panel::before,.build-card::before{content:"";position:absolute;inset:0;padding:2px;border-radius:inherit;background:conic-gradient(from -90deg,var(--progress-color) 0deg var(--progress-angle),transparent var(--progress-angle) 360deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;opacity:1}
+.master-panel::after,.build-card::after{content:"";position:absolute;z-index:2;left:var(--head-x,50%);top:var(--head-y,0px);width:9px;height:9px;border-radius:50%;transform:translate(-50%,-50%);background:#fff;border:2px solid var(--progress-color);box-shadow:0 0 5px 2px var(--progress-color),0 0 13px 5px #ffffff66;opacity:var(--head-opacity,0);pointer-events:none}
 .master-panel[data-tone="dark"],.build-card[data-tone="dark"]{background:#24272c}
 .master-panel[data-tone="orange"],.build-card[data-tone="orange"]{background:#594831;border-color:#735c3d}
 .master-panel[data-tone="green"],.build-card[data-tone="green"]{background:#304b3e;border-color:#426451}
@@ -745,7 +746,7 @@ function offer(cards) {
   d.append(b);
 }
 const WORDS = { backlog: 'Waiting to start', building: 'In progress', testing: 'Checks running', ready: 'Ready for review', failed: 'Failed / blocked', done: 'Completed' };
-const RING_COLORS = { orange: '#b18a58', green: '#80a88f', red: '#a86c73', dark: '#626a73' };
+const RING_COLORS = { orange: '#ffb547', green: '#36d99a', red: '#ff6577', dark: '#8995a3' };
 function tone(c) {
   if (c.stage === 'failed') return 'red';
   if (c.kind === 'master') return c.pr ? 'green' : 'orange';
@@ -790,6 +791,7 @@ function applyPerimeter(node, c) {
 function updatePerimeter(node) {
   if (node.dataset.complete === 'true') {
     node.style.setProperty('--progress-angle', '360deg');
+    node.style.setProperty('--head-opacity', '0');
     return;
   }
   const started = Date.parse(node.dataset.startedAt || '');
@@ -801,6 +803,13 @@ function updatePerimeter(node) {
     : Number.isFinite(started) && Number.isFinite(estimate) && estimate > 0
       ? Math.min(0.98, Math.max(0, (Date.now() - started) / (estimate * 1000))) : 0;
   node.style.setProperty('--progress-angle', (ratio * 360) + 'deg');
+  const rect = node.getBoundingClientRect();
+  const angle = ratio * Math.PI * 2 - Math.PI / 2;
+  const x = rect.width / 2 + Math.cos(angle) * Math.max(0, rect.width / 2 - 3);
+  const y = rect.height / 2 + Math.sin(angle) * Math.max(0, rect.height / 2 - 3);
+  node.style.setProperty('--head-x', x + 'px');
+  node.style.setProperty('--head-y', y + 'px');
+  node.style.setProperty('--head-opacity', ratio > 0 && ratio < 0.98 ? '1' : '0');
 }
 function perimeterTick() {
   document.querySelectorAll('.perimeter-card').forEach(updatePerimeter);

@@ -124,7 +124,7 @@ async function resolve() {
     pr_number: prs[0]?.number || '',
     comment_b64: Buffer.from(event.comment?.body || '').toString('base64'),
     master_start: masterStart ? 'true' : 'false',
-    master_estimate_seconds: Math.max(99, (master.children || []).length * 99)
+    master_estimate_seconds: Math.max(300, (master.children || []).length * 300)
   });
 }
 

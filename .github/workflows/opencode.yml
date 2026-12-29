@@ -190,7 +190,7 @@ jobs:
           MASTER_ESTIMATE: ${{ steps.task.outputs.master_estimate_seconds }}
           CHILD_COUNT: ${{ steps.task.outputs.child_count }}
         run: |
-          bash studio/scripts/update-build-progress.sh "Analysing and implementing" "OpenCode is implementing this child on the shared master branch." building 99 green true 1 true || true
+          bash studio/scripts/update-build-progress.sh "Analysing and implementing" "OpenCode is implementing this child on the shared master branch." building 300 green true 1 false || true
           if [ "$IS_MASTER_CHILD" = "true" ] && [ "$MASTER_START" = "true" ]; then
             CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master build in progress" "The master perimeter tracks the complete sequential workflow." building "$MASTER_ESTIMATE" green true "$CHILD_COUNT" || true
           fi
