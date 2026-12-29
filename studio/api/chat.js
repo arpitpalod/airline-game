@@ -179,7 +179,7 @@ function cardTool(name, args) {
 }
 
 
-async function recoverExplicitCardProposal(model, chat, finalMessage, instruction = 'The owner explicitly supplied a build request, but you did not return a structured card. Convert the owner\\'s request into one or more complete build cards now. Preserve the stated scope, constraints, risks, files and database caveats. Do not invent extra requirements. You MUST call propose_cards; do not answer in prose.') {
+async function recoverExplicitCardProposal(model, chat, finalMessage, instruction = 'The owner explicitly supplied a build request, but you did not return a structured card. Convert the supplied request into one or more complete build cards now. Preserve the stated scope, constraints, risks, files and database caveats. Do not invent extra requirements. You MUST call propose_cards; do not answer in prose.') {
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + process.env.OPENROUTER_API_KEY, 'Content-Type': 'application/json' },
