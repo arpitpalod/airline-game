@@ -2,6 +2,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { guard } from '../lib/core.js';
 import { tidy, isExplicitBuildIntent } from '../lib/cards.js';
 import { validateBuildPlan } from '../lib/build-governance.js';
+import { isSuccessfulBuildPlanValidation } from '../lib/build-plan-recovery.js';
 
 const SYSTEM = `You advise the owner of an airline business game (repo arpitpalod/airline-game). He is not a programmer: use short, plain English.
 You have a unified MCP tool registry. Project tools are namespaced under airline_project; any additional registered MCP services appear alongside them and can be combined in the same investigation. Use airline_project__project_map to orient yourself and airline_project__search_project to investigate a feature across documentation, source code, live schema, business definitions and foreign-key dependencies. Before proposing any build cards, read docs/ENGINEERING-STANDARDS.md using airline_project__read_file and apply it as the canonical repository-wide engineering policy; do not copy its generic rules into feature cards. Read exact source files and inspect relevant database tables before making implementation claims.
@@ -178,7 +179,7 @@ function cardTool(name, args) {
 }
 
 
-async function recoverExplicitCardProposal(model, chat, finalMessage) {
+async function recoverExplicitCardProposal(model, chat, finalMessage, instruction = 'The owner explicitly supplied a build request, but you did not return a structured card. Convert the owner\\'s request into one or more complete build cards now. Preserve the stated scope, constraints, risks, files and database caveats. Do not invent extra requirements. You MUST call propose_cards; do not answer in prose.') {
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + process.env.OPENROUTER_API_KEY, 'Content-Type': 'application/json' },
@@ -187,7 +188,7 @@ async function recoverExplicitCardProposal(model, chat, finalMessage) {
       messages: [
         ...chat,
         finalMessage,
-        { role: 'system', content: 'The owner explicitly supplied a build request, but you did not return a structured card. Convert the owner\'s request into one or more complete build cards now. Preserve the stated scope, constraints, risks, files and database caveats. Do not invent extra requirements. You MUST call propose_cards; do not answer in prose.' }
+        { role: 'system', content: instruction }
       ],
       tools: [proposeCardsTool],
       tool_choice: { type: 'function', function: { name: 'propose_cards' } },
@@ -233,7 +234,7 @@ export default async function handler(req, res) {
     if (registry.unavailable.length) {
       chat.push({ role: 'system', content: 'Some optional MCP services are unavailable: ' + registry.unavailable.join('; ') });
     }
-    let cost = 0, cards = [], questions = null;
+    let cost = 0, cards = [], questions = null, validatedBuildPlan = false;
     for (let turn = 0; turn < 8; turn++) {
       progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
       const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -250,6 +251,26 @@ export default async function handler(req, res) {
       cost += d.usage?.cost || 0;
       const message = d.choices[0].message;
       if (!message.tool_calls?.length) {
+        if (!cards.length && !questions && validatedBuildPlan) {
+          try {
+            const recovered = await recoverExplicitCardProposal(
+              model, chat, message,
+              'The preceding airline_project__validate_build_plan tool result confirms that the proposed master/child plan is valid. Convert that exact validated plan into propose_cards now. Preserve every child objective, deliverable, acceptance criterion, allowed file, dependency, order and estimated cost from the validated tool arguments/result. Do not add scope, change costs, omit children or claim the cards were saved. You MUST call propose_cards; do not answer in prose.'
+            );
+            cards = recovered.cards;
+            cost += recovered.cost;
+            sendEvent(res, 'complete', {
+              reply: message.content?.trim() || 'The validated master/child plan is ready for your review.',
+              cost, cards, questions
+            });
+          } catch (error) {
+            sendEvent(res, 'complete', {
+              reply: 'The build plan passed validation, but Studio could not convert it into reviewable backlog cards: ' + String(error?.message || error).slice(0, 500) + ' No card was saved. Please ask me to retry the card proposal.',
+              cost, cards: [], questions: null
+            });
+          }
+          return res.end();
+        }
         if (!cards.length && !questions && (messages.some(m => m?.role === 'user' && typeof m.content === 'string' && m.content.includes('STUDIO_CHILD_RECOVERY')) && isExplicitBuildIntent(messages) || /(?:create|make|draft|propose) (?:a )?build card|add (?:this|it|the card) (?:to|into) (?:the )?backlog|build card:/i.test(String([...messages].reverse().find(m => m?.role === 'user')?.content || '')))) {
           const recovered = await recoverExplicitCardProposal(model, chat, message);
           cards = recovered.cards;
@@ -284,6 +305,7 @@ export default async function handler(req, res) {
               const target = registry.targets.get(call.function.name);
               if (!target) throw new Error('Unknown MCP tool: ' + call.function.name);
               const result = await target.client.callTool({ name: target.toolName, arguments: args });
+              if (call.function.name.endsWith('__validate_build_plan') && isSuccessfulBuildPlanValidation(result)) validatedBuildPlan = true;
               output = toolText(result);
             }
           }
