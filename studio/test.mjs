@@ -345,6 +345,9 @@ for (const path of syntaxFiles) {
   const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
   assert.equal(result.status, 0, 'Syntax check failed for ' + path + ': ' + (result.stderr || result.stdout));
 }
+const progressScript = readFileSync(new URL('./scripts/update-build-progress.sh', import.meta.url), 'utf8');
+assert.ok(progressScript.includes('Run OpenCode v2'), 'Progress calibration uses implementation-step duration, not total workflow duration');
+assert.ok(progressScript.includes('P75_INDEX'), 'Progress calibration uses a conservative 75th percentile');
 const progressShell = spawnSync('bash', ['-n', new URL('./scripts/update-build-progress.sh', import.meta.url).pathname], { encoding: 'utf8' });
 assert.equal(progressShell.status, 0, 'Build progress shell syntax failed: ' + (progressShell.stderr || progressShell.stdout));
 
@@ -378,6 +381,9 @@ assert.ok(html.includes('bh-layout'), 'Build History has a responsive list and d
 assert.ok(html.includes('master-panel'), 'Build board renders nested master cards');
 assert.ok(html.includes('build-card::before'), 'Child cards have independent perimeter progress borders');
 assert.ok(html.includes('conic-gradient'), 'Perimeter progress uses a 360-degree conic ring');
+assert.ok(html.includes("orange: '#ffb547', green: '#36d99a'"), 'Progress perimeter uses brighter stage colours');
+assert.ok(html.includes('box-shadow:0 0 5px 2px var(--progress-color)'), 'Perimeter head has a visible glow dot');
+assert.ok(html.includes('const angle = ratio * Math.PI * 2 - Math.PI / 2'), 'Glow dot tracks the moving perimeter head');
 assert.ok(html.includes('Add master + '), 'Multi-card proposals are added as one master build');
 assert.ok(html.includes('Discuss blocker'), 'Blocked children can open a recovery discussion');
 assert.ok(html.includes('Apply decision & resume child'), 'Approved recovery updates and resumes the existing child');

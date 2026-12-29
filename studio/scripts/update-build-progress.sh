@@ -47,13 +47,25 @@ if [ "$PRESERVE_START" = "true" ] && [ -n "$PREVIOUS" ]; then
 fi
 
 if [ "$PRESERVE_START" != "true" ] && [ "$CALIBRATE" = "true" ]; then
-  HISTORY="$(gh api "repos/$GH_REPOSITORY/actions/workflows/opencode.yml/runs?per_page=12" --jq '
-    [.workflow_runs[] | select(.conclusion=="success" and .run_started_at != null and .updated_at != null)
-     | ((.updated_at|fromdateiso8601)-(.run_started_at|fromdateiso8601))]
-    | sort | if length >= 3 then .[(length/2|floor)] else empty end
-  ' 2>/dev/null || true)"
-  if [[ "$HISTORY" =~ ^[0-9]+$ ]] && [ "$HISTORY" -ge 15 ]; then
-    ESTIMATE_SECONDS=$((HISTORY * SCALE))
+  RUN_IDS="$(gh api "repos/$GH_REPOSITORY/actions/workflows/opencode.yml/runs?per_page=20" --jq '[.workflow_runs[] | select(.conclusion=="success") | .id] | .[:8] | .[]' 2>/dev/null || true)"
+  DURATIONS=()
+  while IFS= read -r RUN_ID; do
+    [ -n "$RUN_ID" ] || continue
+    DURATION="$(gh api "repos/$GH_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=20" --jq '
+      [.jobs[]?.steps[]? | select(.name=="Run OpenCode v2" and .conclusion=="success" and .started_at != null and .completed_at != null)
+       | ((.completed_at|fromdateiso8601)-(.started_at|fromdateiso8601))]
+      | if length > 0 then max else empty end
+    ' 2>/dev/null || true)"
+    if [[ "$DURATION" =~ ^[0-9]+$ ]] && [ "$DURATION" -ge 15 ] && [ "$DURATION" -le 7200 ]; then
+      DURATIONS+=("$DURATION")
+    fi
+  done <<< "$RUN_IDS"
+  if [ "${#DURATIONS[@]}" -ge 3 ]; then
+    SORTED="$(printf '%s\n' "${DURATIONS[@]}" | sort -n)"
+    COUNT="${#DURATIONS[@]}"
+    P75_INDEX=$(((COUNT * 3 + 3) / 4 - 1))
+    HISTORY="$(printf '%s\n' "$SORTED" | sed -n "$((P75_INDEX + 1))p")"
+    if [[ "$HISTORY" =~ ^[0-9]+$ ]]; then ESTIMATE_SECONDS=$((HISTORY * SCALE)); fi
   fi
 fi
 if ! [[ "$ESTIMATE_SECONDS" =~ ^[0-9]+$ ]] || [ "$ESTIMATE_SECONDS" -lt 1 ]; then ESTIMATE_SECONDS=99; fi
