@@ -26,18 +26,27 @@ export function extractGenerationId(payload) {
 export function calculateRequestReservation({
   body, pricing, childSpent = 0, childReserved = 0, masterSpent = 0, masterReserved = 0,
   childCap = BUILD_BUDGETS.child_hard_cap, masterCap = BUILD_BUDGETS.master_hard_cap,
-  safetyOverheadTokens = 1024
+  safetyOverheadTokens = 1024, trialMode = false
 } = {}) {
   if (!body || typeof body !== 'object' || typeof body.model !== 'string' || !body.model) throw new Error('A model is required.');
   if (!Array.isArray(body.messages) || body.messages.length === 0) throw new Error('Only chat-completion requests with messages are supported.');
   const contentParts = body.messages.flatMap(message => Array.isArray(message.content) ? message.content : []);
   if (contentParts.some(part => !part || typeof part !== 'object' || part.type !== 'text')) throw new Error('Only text model requests are supported by this budget gateway.');
-  if (!pricing || number(pricing.prompt) === null || number(pricing.completion) === null) throw new Error('No verified prompt/completion pricing is available for this model. Request blocked.');
+  if (!trialMode && (!pricing || number(pricing.prompt) === null || number(pricing.completion) === null)) throw new Error('No verified prompt/completion pricing is available for this model. Request blocked.');
   if (body.models || body.route || body.plugins?.length) throw new Error('Fallback model lists, routing overrides and billable plugins are not allowed through the budget gateway.');
   if (body.provider?.allow_fallbacks === true) throw new Error('Provider fallbacks are disabled by the build budget gateway.');
   if (body.provider && Object.keys(body.provider).some(key => key !== 'allow_fallbacks')) throw new Error('Provider selection overrides are not allowed through the budget gateway.');
   if (body.modalities?.some?.(m => m !== 'text')) throw new Error('Only text model requests are supported by this budget gateway.');
   const serialised = JSON.stringify(body);
+  if (trialMode) {
+    const requestedOutput = Number(body.max_tokens ?? body.max_completion_tokens ?? 4096);
+    if (!Number.isFinite(requestedOutput) || requestedOutput < 1) throw new Error('Invalid max_tokens value.');
+    const forwardedBody = { ...body, max_tokens: requestedOutput };
+    delete forwardedBody.max_completion_tokens;
+    forwardedBody.provider = { ...(forwardedBody.provider || {}), allow_fallbacks: false };
+    if (forwardedBody.stream) forwardedBody.stream_options = { ...(forwardedBody.stream_options || {}), include_usage: true };
+    return { forwardedBody, reservation: 0, input_upper_bound_tokens: null, output_token_limit: requestedOutput, projected_usage_ratio: null, warning: false, trial_mode: true };
+  }
   // OpenRouter does not expose a preflight tokenizer endpoint. UTF-8 bytes
   // are not tokens: treating every byte as a token grossly over-reserves
   // ordinary JSON/tool prompts. Use a conservative 3:1 byte/token estimate
