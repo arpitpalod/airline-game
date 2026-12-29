@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { isSuccessfulBuildPlanValidation } from './lib/build-plan-recovery.js';
-import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, validateBuildPlan } from './lib/build-governance.js';
+import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, validateBuildPlan, validateBuildCardHandoff } from './lib/build-governance.js';
 import { calculateRequestReservation, extractGenerationId, extractSettledCost, requestFingerprint } from './lib/build-meter.js';
 import { encryptProviderKey, decryptProviderKey } from './lib/build-ledger-store.js';
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
@@ -132,6 +132,35 @@ const validPlan = { estimated_cost: 0.40, children: [
   { id: 'ui', objective: 'Build UI', deliverable: 'UI PR', acceptance_criteria: 'Tests pass', allowed_files: ['studio/'], dependencies: ['schema'], estimated_cost: 0.20 }
 ] };
 assert.equal(validateBuildPlan(validPlan).valid, true);
+assert.equal(validateBuildCardHandoff(validPlan, [
+  { child_key: 'schema', dependencies: [] },
+  { child_key: 'ui', dependencies: ['schema'] }
+]).valid, true, 'Card handoff must preserve canonical IDs and dependency edges.');
+assert.equal(validateBuildCardHandoff(validPlan, [
+  { child_key: 'bench', dependencies: [] },
+  { child_key: 'child-2', dependencies: ['bench'] }
+]).valid, false, 'A renamed child key must not silently diverge from the validated plan.');
+assert.equal(validateBuildCardHandoff(validPlan, [
+  { child_key: 'schema', dependencies: [] },
+  { child_key: 'ui', dependencies: [] }
+]).valid, false, 'Card handoff must preserve validated dependency edges.');
+assert.equal(validateBuildCardHandoff(validPlan, [
+  { child_key: 'schema', dependencies: [] }
+]).valid, false, 'Card handoff must not omit validated children.');
+assert.ok(validateBuildPlan({ ...validPlan, children: [
+  { ...validPlan.children[0], id: 'estimate' },
+  { ...validPlan.children[1], id: 'child-2', dependencies: ['bench'] }
+] }).errors.some(e => e.includes('unknown child bench') && e.includes('child_key')), 'Unknown dependency identifiers must explain the canonical child_key contract.');
+assert.equal(validateBuildPlan({ estimated_cost: 0.40, children: [
+  { ...validPlan.children[0], id: 'bench', dependencies: [] },
+  { ...validPlan.children[1], id: 'child-2', dependencies: ['bench'] }
+] }).valid, true, 'A dependency must resolve when it exactly matches a declared child id.');
+assert.ok(validateBuildPlan({ ...validPlan, children: [
+  { ...validPlan.children[0], dependencies: ['ui', 'ui'] }, validPlan.children[1]
+] }).errors.some(e => e.includes('more than once')), 'Duplicate dependency identifiers must be rejected.');
+assert.ok(validateBuildPlan({ ...validPlan, children: [
+  { ...validPlan.children[0], dependencies: ['not a child'] }, validPlan.children[1]
+] }).errors.some(e => e.includes('invalid dependency id')), 'Malformed dependency identifiers must be rejected.');
 const manyChildrenPlan = { estimated_cost: 0.13, children: Array.from({ length: 13 }, (_, i) => ({
   id: 'child-' + i, objective: 'Complete scoped part ' + i, deliverable: 'Part ' + i + ' result',
   acceptance_criteria: 'Part ' + i + ' validated', allowed_files: ['studio/'], dependencies: [], estimated_cost: 0.01
