@@ -76,7 +76,7 @@ function matchingLines(path, content, terms, cap = 12) {
   return matches.sort((a, b) => b.points - a.points).slice(0, cap).map(m => `${path}:${m.line}: ${m.text}`);
 }
 
-export async function searchProject(query) {
+export async function searchProject(query, { max_chars = 12000 } = {}) {
   const terms = [...new Set(tokens(query))].slice(0, 12);
   if (!terms.length) throw new Error('Enter a more specific search phrase.');
   const paths = await tree();
@@ -107,7 +107,7 @@ export async function searchProject(query) {
   }
 
   let database;
-  try { database = await searchDatabaseCatalogue(query, { max_chars: 10000, dependency_depth: 2 }); }
+  try { database = await searchDatabaseCatalogue(query, { max_chars: 5000, dependency_depth: 1 }); }
   catch (error) { database = { unavailable: error.message }; }
 
   const result = {
@@ -120,10 +120,11 @@ export async function searchProject(query) {
   };
   // Keep the result valid JSON: trim low-priority repository excerpts rather
   // than slicing the serialized string in the middle of an object.
-  while (JSON.stringify(result).length > 24_000 && result.code_matches.length) result.code_matches.pop();
-  while (JSON.stringify(result).length > 24_000 && result.repository_docs.length) result.repository_docs.pop();
-  while (JSON.stringify(result).length > 24_000 && result.code_files_considered.length) result.code_files_considered.pop();
-  if (JSON.stringify(result).length > 24_000) {
+  const contextBudget = Math.max(4000, Math.min(16000, Number(max_chars) || 12000));
+  while (JSON.stringify(result).length > contextBudget && result.code_matches.length) result.code_matches.pop();
+  while (JSON.stringify(result).length > contextBudget && result.repository_docs.length) result.repository_docs.pop();
+  while (JSON.stringify(result).length > contextBudget && result.code_files_considered.length) result.code_files_considered.pop();
+  if (JSON.stringify(result).length > contextBudget) {
     result.live_database_matches = {
       access_mode: database.access_mode,
       schema_scope: database.schema_scope,
