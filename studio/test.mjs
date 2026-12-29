@@ -199,7 +199,8 @@ assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: { 
 assert.ok(reservation.output_token_limit <= gatewayBody.max_tokens);
 assert.ok(reservation.reservation <= BUILD_BUDGETS.child_hard_cap * BUILD_BUDGETS.approval_required_at);
 assert.equal(reservation.forwardedBody.max_tokens, reservation.output_token_limit);
-assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0.0001', completion: '0.0001' } }), /Budget approval threshold|Insufficient remaining budget/);
+const expensiveReservation = calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0.0001', completion: '0.0001' } });
+assert.ok(expensiveReservation.output_token_limit < gatewayBody.max_tokens, 'Expensive models must have output tokens clamped to the remaining budget');
 assert.throws(() => calculateRequestReservation({ body: { ...gatewayBody, models: ['other/model'] }, pricing: gatewayPricing }), /Fallback model lists/);
 assert.throws(() => calculateRequestReservation({ body: { ...gatewayBody, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'https://example.com/x.png' } }] }] }, pricing: gatewayPricing }), /Only text model requests/);
 assert.equal(extractSettledCost({ usage: { cost: 0.034 } }), 0.034);
