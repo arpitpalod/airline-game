@@ -2,7 +2,7 @@ const API = 'https://openrouter.ai/api/v1';
 export function remainingChildBudget(task) {
   const cap = Number(task?.child_cap_usd), spent = Number(task?.spent_usd), reserved = Number(task?.reserved_usd);
   if (![cap, spent, reserved].every(Number.isFinite) || cap <= 0 || spent < 0 || reserved < 0) return 0;
-  return Math.max(0, Math.round((cap - spent - reserved) * 1e6) / 1e6);
+  return Math.max(0, Math.floor((cap - spent - reserved) * 1e6) / 1e6);
 }
 function managementKey() {
   const value = process.env.OPENROUTER_MANAGEMENT_KEY;
