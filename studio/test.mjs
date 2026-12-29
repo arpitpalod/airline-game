@@ -367,7 +367,6 @@ const historyLib = readFileSync(new URL('./lib/history.js', import.meta.url), 'u
 assert.ok(historyLib.includes("archived_at IS NOT NULL"), 'Archived chats are queried separately from active chats');
 assert.ok(historyLib.includes("SET archived_at = NULL"), 'Archived chats can be restored without deleting history');
 const conversationsApi = readFileSync(new URL('./api/conversations.js', import.meta.url), 'utf8');
-const vercelConfig = JSON.parse(readFileSync(new URL('./vercel.json', import.meta.url), 'utf8'));
 assert.ok(vercelConfig.rewrites.some(route => route.source === '/api/conversations/:id/unarchive' && route.destination === '/api/conversations?path=:id/unarchive'), 'Vercel explicitly routes unarchive requests to the conversations dispatcher');
 
 assert.ok(conversationsApi.includes("req.query?.archived === 'true'"), 'Conversation history exposes an archived filter');
