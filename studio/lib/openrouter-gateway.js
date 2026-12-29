@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { calculateRequestReservation, extractGenerationId, extractSettledCost, requestFingerprint } from './build-meter.js';
+import { calculateRequestReservation, extractGenerationId, extractSettledCost, isDefinitiveProviderRejection, requestFingerprint } from './build-meter.js';
 import { isTemporaryBuildTrial } from './build-governance.js';
 import { getBuildSessionByToken, reserveBuildSpend, settleBuildSpend } from './build-ledger-store.js';
 
@@ -68,10 +68,10 @@ async function generationCost(id, key) {
   }
   return null;
 }
-async function settle(requestId, actual, generationId, promptTokens, completionTokens) {
+async function settle(requestId, actual, generationId, promptTokens, completionTokens, providerRejection = null) {
   await settleBuildSpend({
     request_id: requestId, actual_usd: actual, generation_id: generationId,
-    prompt_tokens: promptTokens, completion_tokens: completionTokens
+    prompt_tokens: promptTokens, completion_tokens: completionTokens, provider_rejection: providerRejection
   });
 }
 async function proxyModels(req, res, key) {
@@ -104,6 +104,7 @@ async function proxyCompletion(req, res, session, body) {
     masterCap: Number(session.master_cap_usd)
   });
   const requestId = randomUUID();
+  console.info('Build model request limits', JSON.stringify({ issue_number: session.issue_number, model: body.model, requested_output_tokens: reservation.requested_output_tokens, forwarded_output_tokens: reservation.output_token_limit, trial_mode: trialMode }));
   if (trialMode) console.warn('Temporary Issue #174 budget trial: predictive reservation and the 85% pre-request threshold are paused; the OpenRouter child key remains capped at $0.25.');
   else if (reservation.warning) console.warn('Build budget warning: this request takes usage above 70% of the child or master allowance.');
   await reserveBuildSpend({
@@ -134,7 +135,13 @@ async function proxyCompletion(req, res, session, body) {
     let payload; try { payload = JSON.parse(text); } catch {}
     const generationId = extractGenerationId(payload);
     const actual = extractSettledCost(payload) ?? await generationCost(generationId, key);
-    await settle(requestId, actual, generationId, payload?.usage?.prompt_tokens, payload?.usage?.completion_tokens);
+    if (actual === null && isDefinitiveProviderRejection({ status: upstream.status, payload })) {
+      const rejection = { status: upstream.status, message: String(payload?.error?.message || payload?.message || 'Provider rejected request before generation.').slice(0, 500) };
+      await settle(requestId, 0, null, null, null, rejection);
+      console.warn('OpenRouter definitively rejected the request before generation; zero-cost rejection recorded and reservation released.', JSON.stringify({ issue_number: session.issue_number, status: upstream.status }));
+    } else {
+      await settle(requestId, actual, generationId, payload?.usage?.prompt_tokens, payload?.usage?.completion_tokens);
+    }
     res.statusCode = upstream.status;
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
     res.end(text);

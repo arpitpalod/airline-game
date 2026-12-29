@@ -333,7 +333,7 @@ export async function settleBuildSpend(input) {
         metadata=metadata || $6::jsonb
       WHERE request_id=$1
     `, [requestId, generationId, round(actual), Number(input.prompt_tokens) || null, Number(input.completion_tokens) || null,
-      JSON.stringify({ reservation_overrun: actual > reserved + 0.00000001 })]);
+      JSON.stringify({ reservation_overrun: actual > reserved + 0.00000001, ...(input.provider_rejection ? { provider_rejection: input.provider_rejection, rejected_before_generation: true } : {}) })]);
     await client.query(`
       UPDATE studio_private.build_tasks
       SET reserved_usd=GREATEST(0,reserved_usd-$2), spent_usd=spent_usd+$3, updated_at=now()
