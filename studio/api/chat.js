@@ -38,7 +38,8 @@ const proposeCardsTool = {
               order: { type: 'integer' },
               files: { type: 'array', items: { type: 'string' } },
               database: { type: 'boolean' },
-              size: { type: 'integer', description: '1 small, 2 medium, 3 large' }
+              size: { type: 'integer', description: '1 small, 2 medium, 3 large' },
+              dependencies: { type: 'array', items: { type: 'string' }, description: 'Child keys this task depends on' }
             },
             required: ['title', 'what', 'risk', 'task', 'acceptance_criteria', 'estimated_cost', 'files', 'database', 'size']
           }
@@ -164,14 +165,14 @@ function toolText(result) {
 function cardTool(name, args) {
   if (name !== 'propose_cards') return null;
   if (!Array.isArray(args.cards) || !args.cards.length) throw new Error('The model supplied an invalid child task list.');
-  const cards = args.cards.map((card, index) => ({ ...card, bundle: args.cards.length > 1 ? args.bundle || args.cards[0].title : '', step: index }));
+  const cards = args.cards.map((card, index) => ({ ...card, bundle: args.cards.length > 1 ? args.bundle || args.cards[0].title : '', step: Number.isInteger(card.order) && card.order >= 0 ? card.order : index }));
   const estimated = cards.reduce((sum, card) => sum + (typeof card.estimated_cost === 'number' ? card.estimated_cost : NaN), 0);
   const validation = validateBuildPlan({
     estimated_cost: estimated,
     children: cards.map((card, index) => ({
-      id: 'child-' + (index + 1), objective: card.what, deliverable: card.title,
+      id: card.child_key || 'child-' + (index + 1), objective: card.what, deliverable: card.title,
       acceptance_criteria: card.acceptance_criteria, allowed_files: card.files,
-      dependencies: [], estimated_cost: card.estimated_cost
+      dependencies: Array.isArray(card.dependencies) ? card.dependencies : [], estimated_cost: card.estimated_cost
     }))
   });
   if (!validation.valid) throw new Error('The proposed master/child cost plan is invalid: ' + validation.errors.join('; '));
@@ -179,7 +180,7 @@ function cardTool(name, args) {
 }
 
 
-async function recoverExplicitCardProposal(model, chat, finalMessage, instruction = 'The owner explicitly supplied a build request, but you did not return a structured card. Convert the supplied request into one or more complete build cards now. Preserve the stated scope, constraints, risks, files and database caveats. Do not invent extra requirements. You MUST call propose_cards; do not answer in prose.') {
+async function recoverExplicitCardProposal(model, chat, finalMessage, instruction = null) {
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + process.env.OPENROUTER_API_KEY, 'Content-Type': 'application/json' },
@@ -188,7 +189,7 @@ async function recoverExplicitCardProposal(model, chat, finalMessage, instructio
       messages: [
         ...chat,
         finalMessage,
-        { role: 'system', content: instruction }
+        { role: 'system', content: instruction || 'The owner explicitly supplied a build request, but you did not return a structured card. Convert the owner request into one or more complete build cards now. Preserve the stated scope, constraints, risks, files and database caveats. Do not invent extra requirements. You MUST call propose_cards; do not answer in prose.' }
       ],
       tools: [proposeCardsTool],
       tool_choice: { type: 'function', function: { name: 'propose_cards' } },
