@@ -235,6 +235,7 @@ const conversationsRoute = readFileSync(new URL('./api/conversations.js', import
 const vercelConfig = JSON.parse(readFileSync(new URL('./vercel.json', import.meta.url), 'utf8'));
 assert.deepEqual(vercelConfig.rewrites, [
   { source: '/api/conversations/:id/messages', destination: '/api/conversations?path=:id/messages' },
+  { source: '/api/conversations/:id/unarchive', destination: '/api/conversations?path=:id/unarchive' },
   { source: '/api/conversations/:id', destination: '/api/conversations?path=:id' },
   { source: '/api/openrouter-gateway/:path*', destination: '/api/openrouter-gateway?path=:path*' }
 ], 'Nested API routes must rewrite to static functions for the non-framework Vercel deployment.');
@@ -364,9 +365,20 @@ assert.ok(draftApi.includes('finishBuildDraft'));
 assert.ok(draftApi.includes('draftIds'));
 assert.ok(draftApi.includes('masterPayload'));
 const historyLib = readFileSync(new URL('./lib/history.js', import.meta.url), 'utf8');
+assert.ok(historyLib.includes("archived_at IS NOT NULL"), 'Archived chats are queried separately from active chats');
+assert.ok(historyLib.includes("SET archived_at = NULL"), 'Archived chats can be restored without deleting history');
+const conversationsApi = readFileSync(new URL('./api/conversations.js', import.meta.url), 'utf8');
+assert.ok(vercelConfig.rewrites.some(route => route.source === '/api/conversations/:id/unarchive' && route.destination === '/api/conversations?path=:id/unarchive'), 'Vercel explicitly routes unarchive requests to the conversations dispatcher');
+
+assert.ok(conversationsApi.includes("req.query?.archived === 'true'"), 'Conversation history exposes an archived filter');
+assert.ok(conversationsApi.includes("path[1] === 'unarchive'"), 'Conversation API exposes an unarchive action');
+
 assert.ok(historyLib.includes('studio_private.build_drafts'));
 assert.ok(historyLib.includes('claimBuildDraft'));
 assert.ok(html.includes('offer(c.drafts || [])'), 'Reopened chats restore uncommitted build drafts');
+assert.ok(html.includes('Archived chats'), 'Chat History renders an Archived chats section below active conversations');
+assert.ok(html.includes("archived ? 'Unarchive' : 'Archive'"), 'Chat History exposes archive and unarchive actions');
+assert.ok(html.includes("if (archived) await api('/api/conversations/'"), 'Opening an archived chat restores it before reopening');
 assert.ok(html.includes('function renderQuestionnaire'), 'Studio renders dynamic feature questionnaires');
 assert.ok(html.includes('type === \'multiple\' ? \'checkbox\' : \'radio\''), 'Questionnaire supports multi-select and single-select controls');
 assert.ok(html.includes('questionnaireTranscript'), 'Question text is preserved in conversation context');
