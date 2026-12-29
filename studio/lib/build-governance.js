@@ -62,6 +62,38 @@ export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
   for (const id of ids) if (!visit(id)) { errors.push('Child dependencies must be acyclic.'); break; }
   return { valid: errors.length === 0, errors, child_estimate_total: roundMoney(total), master_estimate: finiteNonNegative(masterEstimate) ? roundMoney(masterEstimate) : null };
 }
+export function validateBuildCardHandoff(validatedPlan, cards) {
+  const errors = [];
+  const planned = Array.isArray(validatedPlan?.children) ? validatedPlan.children : [];
+  if (!Array.isArray(cards) || cards.length !== planned.length) {
+    errors.push('The proposed cards must contain exactly the same number of children as the validated plan.');
+    return { valid: false, errors };
+  }
+  const plannedById = new Map(planned.map(child => [child.id, child]));
+  const seen = new Set();
+  for (const card of cards) {
+    const id = card?.child_key;
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(id)) {
+      errors.push('Every proposed child must carry the exact validated plan id as child_key.');
+      continue;
+    }
+    if (seen.has(id)) errors.push('The proposed cards contain duplicate child_key ' + id + '.');
+    seen.add(id);
+    const source = plannedById.get(id);
+    if (!source) {
+      errors.push('Proposed child_key ' + id + ' does not exist in the validated plan.');
+      continue;
+    }
+    const expected = Array.isArray(source.dependencies) ? source.dependencies.slice().sort() : [];
+    const actual = Array.isArray(card.dependencies) ? card.dependencies.slice().sort() : [];
+    if (expected.length !== actual.length || expected.some((value, index) => value !== actual[index])) {
+      errors.push('Dependencies for child ' + id + ' differ from the validated plan.');
+    }
+  }
+  for (const id of plannedById.keys()) if (!seen.has(id)) errors.push('Validated child ' + id + ' is missing from the proposed cards.');
+  return { valid: errors.length === 0, errors };
+}
+
 export function budgetStatus({ spent = 0, reserved = 0, cap = BUILD_BUDGETS.child_hard_cap } = {}) {
   const used = Math.max(0, Number(spent) || 0) + Math.max(0, Number(reserved) || 0);
   const ratio = cap > 0 ? used / cap : 1;

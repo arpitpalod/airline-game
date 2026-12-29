@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { guard } from '../lib/core.js';
 import { tidy, isExplicitBuildIntent } from '../lib/cards.js';
-import { validateBuildPlan } from '../lib/build-governance.js';
+import { validateBuildPlan, validateBuildCardHandoff } from '../lib/build-governance.js';
 import { isSuccessfulBuildPlanValidation } from '../lib/build-plan-recovery.js';
 
 const SYSTEM = `You advise the owner of an airline business game (repo arpitpalod/airline-game). He is not a programmer: use short, plain English.
@@ -162,7 +162,7 @@ function toolText(result) {
   return text || JSON.stringify(result);
 }
 
-function cardTool(name, args) {
+function cardTool(name, args, validatedPlan = null) {
   if (name !== 'propose_cards') return null;
   if (!Array.isArray(args.cards) || !args.cards.length) throw new Error('The model supplied an invalid child task list.');
   const cards = args.cards.map((card, index) => ({ ...card, bundle: args.cards.length > 1 ? args.bundle || args.cards[0].title : '', step: Number.isInteger(card.order) && card.order >= 0 ? card.order : index }));
@@ -179,6 +179,10 @@ function cardTool(name, args) {
     }))
   });
   if (!validation.valid) throw new Error('The proposed master/child cost plan is invalid: ' + validation.errors.join('; '));
+  if (validatedPlan) {
+    const handoff = validateBuildCardHandoff(validatedPlan, cards);
+    if (!handoff.valid) throw new Error('The proposed cards do not preserve the validated master plan: ' + handoff.errors.join('; '));
+  }
   return cards.map(card => tidy(card));
 }
 
@@ -238,7 +242,7 @@ export default async function handler(req, res) {
     if (registry.unavailable.length) {
       chat.push({ role: 'system', content: 'Some optional MCP services are unavailable: ' + registry.unavailable.join('; ') });
     }
-    let cost = 0, cards = [], questions = null, validatedBuildPlan = false, buildPlanValidationFailures = 0;
+    let cost = 0, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0;
     for (let turn = 0; turn < 8; turn++) {
       progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
       const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -301,7 +305,7 @@ export default async function handler(req, res) {
             questions = validateQuestionnaire(args);
             output = 'The complete feature questionnaire has been presented. Wait for the owner answers before proposing build cards.';
           } else {
-            const proposed = cardTool(call.function.name, args);
+            const proposed = cardTool(call.function.name, args, validatedBuildPlan);
             if (proposed) {
               cards = proposed;
               output = 'Build cards have been presented to the owner for review. Nothing has been saved yet.';
@@ -310,7 +314,7 @@ export default async function handler(req, res) {
               if (!target) throw new Error('Unknown MCP tool: ' + call.function.name);
               const result = await target.client.callTool({ name: target.toolName, arguments: args });
               if (call.function.name.endsWith('__validate_build_plan')) {
-                if (isSuccessfulBuildPlanValidation(result)) validatedBuildPlan = true;
+                if (isSuccessfulBuildPlanValidation(result)) validatedBuildPlan = args.plan;
                 else {
                   buildPlanValidationFailures += 1;
                   if (buildPlanValidationFailures >= 3) output = 'Build-plan validation failed three times. Stop and explain the exact validation errors; do not propose or save cards.';
