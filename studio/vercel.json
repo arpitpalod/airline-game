@@ -6,6 +6,10 @@
       "destination": "/api/conversations?path=:id/messages"
     },
     {
+      "source": "/api/conversations/:id/unarchive",
+      "destination": "/api/conversations?path=:id/unarchive"
+    },
+    {
       "source": "/api/conversations/:id",
       "destination": "/api/conversations?path=:id"
     },
