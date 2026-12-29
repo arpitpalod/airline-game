@@ -75,3 +75,10 @@ Each stage must be independently tested. Do not activate a partial implementatio
 - OpenRouter usage is reconciled by request/generation ID; unsettled cost is not shown as zero.
 - Shared policy/context logic is reused by Studio and OpenCode.
 - Existing Build It, Go Live, migration review and rollback workflows remain intact.
+
+
+### Per-request output ceiling and definitive provider rejections
+- The server-side gateway enforces a maximum of 16,384 output tokens per request for every build, regardless of OpenCode or provider model metadata. A request asking for more is clamped before forwarding; this does not change the per-child or per-master dollar caps.
+- A provider HTTP 402 is treated as a confirmed zero-cost rejection only when its response explicitly indicates insufficient credits/output affordability and contains neither a generation ID nor settled usage. The gateway records the provider status/message and releases that request's reservation.
+- Timeouts, connection failures, ambiguous 4xx/5xx responses, and any response with a generation ID remain usage-unknown unless actual usage is reconciled; they are never assumed free.
+- Gateway diagnostics record requested versus forwarded output-token limits, model, trial status and definitive rejection status without logging prompts or credentials.

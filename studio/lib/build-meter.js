@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { BUILD_BUDGETS } from './build-governance.js';
 
+export const MAX_BUILD_OUTPUT_TOKENS = 16384;
+
 const money = value => Math.round((Number(value) + Number.EPSILON) * 1e6) / 1e6;
 const number = value => {
   const n = Number(value);
@@ -15,6 +17,13 @@ export function extractSettledCost(payload) {
   const value = payload?.usage?.cost ?? payload?.response?.usage?.cost
     ?? payload?.data?.total_cost ?? payload?.total_cost;
   return number(value);
+}
+
+export function isDefinitiveProviderRejection({ status, payload } = {}) {
+  if (Number(status) !== 402) return false;
+  if (extractGenerationId(payload) || extractSettledCost(payload) !== null) return false;
+  const message = String(payload?.error?.message || payload?.message || '').toLowerCase();
+  return /insufficient|more credits|fewer max_tokens|cannot afford|credit limit|key.{0,30}limit/.test(message);
 }
 
 export function extractGenerationId(payload) {
@@ -41,11 +50,12 @@ export function calculateRequestReservation({
   if (trialMode) {
     const requestedOutput = Number(body.max_tokens ?? body.max_completion_tokens ?? 4096);
     if (!Number.isFinite(requestedOutput) || requestedOutput < 1) throw new Error('Invalid max_tokens value.');
-    const forwardedBody = { ...body, max_tokens: requestedOutput };
+    const outputLimit = Math.min(requestedOutput, MAX_BUILD_OUTPUT_TOKENS);
+    const forwardedBody = { ...body, max_tokens: outputLimit };
     delete forwardedBody.max_completion_tokens;
     forwardedBody.provider = { ...(forwardedBody.provider || {}), allow_fallbacks: false };
     if (forwardedBody.stream) forwardedBody.stream_options = { ...(forwardedBody.stream_options || {}), include_usage: true };
-    return { forwardedBody, reservation: 0, input_upper_bound_tokens: null, output_token_limit: requestedOutput, projected_usage_ratio: null, warning: false, trial_mode: true };
+    return { forwardedBody, reservation: 0, input_upper_bound_tokens: null, output_token_limit: outputLimit, requested_output_tokens: requestedOutput, projected_usage_ratio: null, warning: false, trial_mode: true };
   }
   // OpenRouter does not expose a preflight tokenizer endpoint. UTF-8 bytes
   // are not tokens: treating every byte as a token grossly over-reserves
@@ -68,7 +78,7 @@ export function calculateRequestReservation({
   const requestedOutput = Number(body.max_tokens ?? body.max_completion_tokens ?? 4096);
   if (!Number.isFinite(requestedOutput) || requestedOutput < 1) throw new Error('Invalid max_tokens value.');
   const affordableOutput = completionRate > 0 ? Math.floor((available - promptUpperCost) / completionRate) : requestedOutput;
-  const outputLimit = Math.min(requestedOutput, affordableOutput);
+  const outputLimit = Math.min(requestedOutput, affordableOutput, MAX_BUILD_OUTPUT_TOKENS);
   if (outputLimit < 1) throw new Error('Insufficient remaining budget for even one output token. No model request was sent.');
   const reserve = money(promptUpperCost + outputLimit * completionRate);
   const childProjected = childUsed + reserve;
@@ -82,7 +92,7 @@ export function calculateRequestReservation({
   if (forwardedBody.stream) forwardedBody.stream_options = { ...(forwardedBody.stream_options || {}), include_usage: true };
   return {
     forwardedBody, reservation: reserve, input_upper_bound_tokens: inputUpperBound,
-    output_token_limit: outputLimit,
+    output_token_limit: outputLimit, requested_output_tokens: requestedOutput,
     projected_usage_ratio: Math.max(childProjected / childCap, masterProjected / masterCap),
     warning: childProjected >= childCap * BUILD_BUDGETS.warning_at || masterProjected >= masterCap * BUILD_BUDGETS.warning_at
   };
