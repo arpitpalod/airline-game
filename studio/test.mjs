@@ -401,7 +401,8 @@ assert.ok(chatApiSource.includes('investigate_specialist'), 'Chat delegates read
 assert.ok(chatApiSource.includes('SPECIALIST_TOOL_ALLOWLIST'), 'Each specialist has a scoped tool allowlist');
 assert.ok(chatApiSource.includes('specialistCalls >= 4'), 'Specialist delegation is bounded per request');
 assert.ok(chatApiSource.includes('search_project_documents'), 'Rules investigation is document-first');
-assert.ok(chatApiSource.includes('No interactive browser / Computer Use tool'), 'Chat reports the missing Production browser capability honestly');
+assert.ok(chatApiSource.includes('inspect_production_game'), 'Game Investigator has a real Production browser tool');
+assert.ok(chatApiSource.includes("game: ['inspect_production_game']"), 'Game Investigator is scoped to the browser inspection tool');
 assert.ok(!chatApiSource.includes('STUDIO_CHILD_RECOVERY') && !chatApiSource.includes('resume_child'), 'Chat cannot resume or mutate an existing child build');
 const projectMcp = readFileSync(new URL('./lib/project-mcp.js', import.meta.url), 'utf8');
 assert.ok(!projectMcp.includes("registerTool('cancel_workflow_run'"), 'Chat MCP does not expose workflow cancellation');
@@ -409,6 +410,12 @@ assert.ok(projectMcp.includes("registerTool('search_project_documents'"), 'Rules
 assert.ok(projectMcp.includes("registerTool('list_project_issues'"));
 assert.ok(projectMcp.includes("registerTool('inspect_project_pull_request'"));
 assert.ok(projectMcp.includes("registerTool('search_project_memory'"), 'Rules investigators can retrieve approved project memory');
+assert.ok(projectMcp.includes("registerTool('inspect_production_game'"), 'Project MCP exposes read-only Production browser inspection');
+const browserSource = readFileSync(new URL('./lib/production-browser.js', import.meta.url), 'utf8');
+assert.ok(browserSource.includes("['GET', 'HEAD', 'OPTIONS']"), 'Production browser blocks all state-changing HTTP methods');
+assert.ok(browserSource.includes("'arpitpalod.github.io'"), 'Production browser is pinned to the GitHub Pages game origin');
+assert.ok(browserSource.includes("'ptdqbzwxvhkrwoneqptr.supabase.co'"), 'Production browser egress is restricted to the game Supabase origin');
+assert.ok(browserSource.includes('networkPolicy'), 'Production browser runs behind a restricted sandbox egress policy');
 assert.ok(projectMcp.includes('searchProjectMemory(query, category || null)'));
 const databaseSource = readFileSync(new URL('./lib/database.js', import.meta.url), 'utf8');
 assert.ok(databaseSource.includes('memory.search($1, $2, false)'), 'Memory retrieval is limited to approved current entries');
