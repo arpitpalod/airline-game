@@ -271,6 +271,7 @@ assert.ok(buildLedgerMigration.includes('studio_history_access'));
 const providerMigration = readFileSync(new URL('../supabase/migrations/0091_studio_provider_catalogue_inr.sql', import.meta.url), 'utf8');
 assert.ok(providerMigration.includes('studio_private.studio_provider_settings'));
 assert.ok(providerMigration.includes('studio_private.studio_model_catalogue'));
+assert.ok(!providerMigration.includes('INSERT INTO studio_private.studio_model_catalogue'), 'Curated catalogue rows and live rates are not duplicated in Git.');
 assert.ok(providerMigration.includes('studio_private.read_studio_provider_secret'));
 assert.ok(providerMigration.includes('studio_private.claim_due_provider_pricing'));
 assert.ok(providerMigration.includes('studio_private.apply_provider_model_pricing'));
