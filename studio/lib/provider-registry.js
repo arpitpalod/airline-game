@@ -41,7 +41,7 @@ async function withReader(run) {
 }
 
 function parseModelRef(value) {
-  const match = /^(openrouter|sarvam|indierouter)::([a-z0-9][a-z0-9._-]{0,99})$/i.exec(String(value || ''));
+  const match = /^(openrouter|sarvam|indierouter|google_ai_studio|groq)::([a-z0-9][a-z0-9._-]{0,99})$/i.exec(String(value || ''));
   if (!match) throw new Error('Choose a valid provider and model from the Studio catalogue.');
   return { provider: match[1].toLowerCase(), model_key: match[2] };
 }
@@ -172,7 +172,7 @@ async function refreshProviderPricing() {
         if (!Array.isArray(entries)) throw new Error('Provider catalogue response has no model array.');
         const updates = [];
         for (const model of provider.models) {
-          const entry = entries.find(item => String(item.id ?? item.model_id ?? item.name ?? '') === model.provider_model_id);
+          const entry = entries.find(item => String(item.id ?? item.model_id ?? item.name ?? '').replace(/^models\//, '') === model.provider_model_id.replace(/^models\//, ''));
           if (!entry) continue;
           const rates = parseProviderModelPricing(provider.provider, entry, provider.fx_rate);
           if (rates) updates.push({ model_key: model.model_key, ...rates });
