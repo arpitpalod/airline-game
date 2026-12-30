@@ -91,9 +91,9 @@ function priceNumber(value) {
   if (typeof value === 'object') {
     value = value.per_million_tokens ?? value.per_million ?? value.amount ?? value.value;
   }
-  const cleaned = String(value).replace(/[^0-9.eE+-]/g, '');
-  if (!cleaned) return null;
-  const parsed = Number(cleaned);
+  const match = String(value).match(/[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?/);
+  if (!match) return null;
+  const parsed = Number(match[0]);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 function pickPrice(pricing, names) {
