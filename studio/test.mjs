@@ -254,7 +254,7 @@ assert.ok(masterConstrained.reservation <= 0.025 + 1e-9, 'Master balance constra
 assert.throws(() => calculateRequestReservation({
   body: gatewayBody, pricing: gatewayPricing,
   childSpent: 0.01, masterSpent: 39.767
-}), /Budget approval threshold|Insufficient remaining budget/);
+}), /budget approval threshold|insufficient remaining budget/i);
 assert.throws(() => calculateRequestReservation({
   body: { ...gatewayBody, provider: { only: ['some-provider'] } }, pricing: gatewayPricing
 }), /Provider selection overrides/);
