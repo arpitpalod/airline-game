@@ -408,6 +408,21 @@ export async function searchDatabaseCatalogue(query, options = {}) {
 export async function inspectDatabase(section = 'all', tableName) {
   return directUrl() ? directInspect(section, tableName) : restInspect(section, tableName);
 }
+export async function searchProjectMemory(query, category = null) {
+  if (!directUrl()) throw new Error('Project memory search requires the direct read-only database connection.');
+  const text = String(query || '').trim().slice(0, 1200);
+  if (text.length < 2) throw new Error('Enter a more specific project-memory search phrase.');
+  return withReadOnly(async client => {
+    const result = await client.query('SELECT id, category, title, body, why, status, approved_at FROM memory.search($1, $2, false)', [text, category || null]);
+    return trim({
+      query: text,
+      scope: 'approved project memory only; historical and draft entries are excluded',
+      entries: result.rows,
+      provenance_note: 'The current memory.search contract does not return source records. Treat entries as contextual memory and verify material claims against their underlying project artefacts.'
+    });
+  });
+}
+
 export async function queryDatabase(args) {
   if (!directUrl() && args?.schema && args.schema !== 'public') throw new Error('The REST fallback supports public tables only; game schema row reads require direct read-only database access.');
   return directUrl() ? directQuery(args) : restQueryDatabase(args);
