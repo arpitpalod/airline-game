@@ -297,7 +297,7 @@ function cardTool(name, args, validatedPlan = null) {
 }
 
 
-async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, instruction = null) {
+async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, instruction = null, validatedPlan = null) {
   const requestStarted = Date.now();
   const response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
     method: 'POST',
@@ -326,7 +326,7 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
     try { await recordStudioChatUsage(modelConfig, data.usage, data.id || data.response?.id, usageCost); }
     catch (error) { console.error('Could not persist Studio chat usage:', String(error?.message || error)); }
   }
-  const proposed = cardTool('propose_cards', JSON.parse(call.function.arguments || '{}'));
+  const proposed = cardTool('propose_cards', JSON.parse(call.function.arguments || '{}'), validatedPlan);
   if (!proposed.length || proposed.some(c => !c.title || !c.task)) throw new Error('The model returned an incomplete build card. Please retry.');
   return { cards: proposed, cost: usageCost?.total_inr || 0, cost_unknown: !usageCost };
 }
@@ -401,7 +401,8 @@ export default async function handler(req, res) {
           try {
             const recovered = await recoverExplicitCardProposal(
               modelConfig, chat, message,
-              'The preceding airline_project__validate_build_plan tool result confirms that the proposed master/child plan is valid. Convert that exact validated plan into propose_cards now. Preserve every child objective, deliverable, acceptance criterion, allowed file, dependency, order and estimated cost from the validated tool arguments/result. Do not add scope, change costs, omit children or claim the cards were saved. You MUST call propose_cards; do not answer in prose.'
+              'The preceding airline_project__validate_build_plan tool result confirms that the proposed master/child plan is valid. Convert that exact validated plan into propose_cards now. Preserve every child objective, deliverable, acceptance criterion, allowed file, dependency, order and estimated cost from the validated tool arguments/result. Do not add scope, change costs, omit children or claim the cards were saved. You MUST call propose_cards; do not answer in prose.',
+              validatedBuildPlan
             );
             cards = recovered.cards;
             cost += recovered.cost;
