@@ -5,6 +5,7 @@ import { validateBuildPlan, validateBuildCardHandoff } from '../lib/build-govern
 import { isSuccessfulBuildPlanValidation } from '../lib/build-plan-recovery.js';
 import { getStudioModel, resolveStudioModelRef, calculateModelCostInr, recordStudioChatUsage, recordStudioModelHealth } from '../lib/provider-registry.js';
 import { claimStudioChatRequest, completeStudioChatRequest } from '../lib/history.js';
+import { normaliseMessages } from '../lib/history-validation.js';
 
 export const config = { maxDuration: 300 };
 
@@ -440,7 +441,8 @@ export default async function handler(req, res) {
     const availableTools = [specialistTool, proposeQuestionsTool, proposeCardsTool, ...registry.tools.filter(tool => tool.function.name.endsWith('__validate_build_plan'))];
     progress('Project tools ready', registry.tools.length + ' tools discovered.');
 
-    const chat = [{ role: 'system', content: SYSTEM }, ...messages.slice(-12)];
+    const safeMessages = normaliseMessages(messages.slice(-50)).map(({ role, content }) => ({ role, content }));
+    const chat = [{ role: 'system', content: SYSTEM }, ...safeMessages.slice(-12)];
     if (registry.unavailable.length) {
       chat.push({ role: 'system', content: 'Some optional MCP services are unavailable: ' + registry.unavailable.join('; ') });
     }
