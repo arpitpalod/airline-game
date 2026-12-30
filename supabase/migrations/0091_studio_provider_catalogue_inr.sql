@@ -132,6 +132,19 @@ CREATE TABLE IF NOT EXISTS studio_private.studio_chat_usage (
  metadata jsonb NOT NULL DEFAULT '{}'::jsonb
 );
 CREATE INDEX IF NOT EXISTS studio_chat_usage_created_idx ON studio_private.studio_chat_usage(created_at DESC);
+CREATE TABLE IF NOT EXISTS studio_private.studio_model_health (
+ id bigserial PRIMARY KEY,
+ provider text NOT NULL,
+ model_key text NOT NULL,
+ succeeded boolean NOT NULL,
+ status_code integer,
+ latency_ms integer CHECK (latency_ms IS NULL OR latency_ms >= 0),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY (provider, model_key)
+   REFERENCES studio_private.studio_model_catalogue(provider, model_key) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS studio_model_health_recent_idx
+ ON studio_private.studio_model_health(provider, model_key, created_at DESC);
 CREATE INDEX IF NOT EXISTS studio_model_catalogue_enabled_idx ON studio_private.studio_model_catalogue(provider,enabled);
 -- Narrow allow-list secret reader. The app role gets no direct SELECT on Vault's decrypted view.
 CREATE OR REPLACE FUNCTION studio_private.read_studio_provider_secret(p_name text)
@@ -156,3 +169,4 @@ REVOKE ALL ON studio_private.studio_provider_settings,studio_private.studio_mode
 GRANT SELECT,INSERT,UPDATE ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue TO studio_history_access;
 GRANT SELECT ON studio_private.studio_cost_settings TO studio_history_access;
 GRANT SELECT,INSERT ON studio_private.studio_chat_usage TO studio_history_access;
+GRANT SELECT,INSERT ON studio_private.studio_model_health TO studio_history_access;
