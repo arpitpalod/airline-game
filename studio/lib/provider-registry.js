@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { BUILD_BUDGETS } from './build-governance.js';
 
 const { Pool } = pg;
 let pool;
@@ -140,6 +141,7 @@ async function refreshProviderPricing() {
         WHERE setting_key='usd_inr_fixed_rate'
       `);
       const fxRate = Number(fxResult.rows[0]?.rate);
+      if (fxRate !== BUILD_BUDGETS.usd_inr_fixed_rate) throw new Error('Frozen USD/INR rate mismatch; pricing refresh was not applied.');
       const work = [];
       for (const provider of claimed.rows) {
         const [secret, models] = await Promise.all([
@@ -326,6 +328,7 @@ export async function getStudioModel(modelRef, options = {}) {
     const model = result.rows[0];
     if (!model) throw new Error('That provider/model is not enabled in the curated Studio catalogue.');
     if (!model.api_key) throw new Error('The selected provider is not configured yet. Add its API key to Supabase Vault.');
+    if (Number(model.usd_inr_fixed_rate) !== BUILD_BUDGETS.usd_inr_fixed_rate) throw new Error('The frozen USD/INR rate in Supabase does not match the approved ₹93.5725 rate. Refusing to meter with a changed conversion.');
     const { api_key, ...safe } = model;
     return { ...safe, api_key, provider_api_key: api_key, model_ref: modelRef };
   });
