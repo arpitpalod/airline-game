@@ -6,12 +6,12 @@ const SUPABASE_ORIGIN = 'https://ptdqbzwxvhkrwoneqptr.supabase.co';
 const SANDBOX_NAME = 'airline-game-production-observer';
 const RUNTIME_DIR = '/vercel/sandbox/browser-runtime';
 const PLAYWRIGHT_VERSION = '1.66.1';
-let sandboxPromise;
+let browserSetupPromise;
 
 export function validateProductionGameRoute(value) {
   const route = String(value || '').trim();
   if (!route) return '';
-  if (route.length > 180 || !/^#\/[A-Za-z0-9/_?=&%-]*$/.test(route) || route.includes('..')) {
+  if (route.length > 180 || !/^#\\/[A-Za-z0-9/_?=&%-]*$/.test(route) || route.includes('..')) {
     throw new Error('Pass only an in-app hash route such as #/fleet. External URLs and path traversal are not allowed.');
   }
   return route;
@@ -26,17 +26,17 @@ async function runChecked(sandbox, cmd, args, options = {}) {
 }
 
 async function getBrowserSandbox() {
-  if (!sandboxPromise) {
-    sandboxPromise = (async () => {
-      const { Sandbox } = await import('@vercel/sandbox');
-      const sandbox = await Sandbox.getOrCreate({
-        name: SANDBOX_NAME,
-        resume: true,
-        persistent: true,
-        timeout: 240_000,
-        resources: { vcpus: 1 },
-        networkPolicy: 'allow-all'
-      });
+  const { Sandbox } = await import('@vercel/sandbox');
+  const sandbox = await Sandbox.getOrCreate({
+    name: SANDBOX_NAME,
+    resume: true,
+    persistent: true,
+    timeout: 240_000,
+    resources: { vcpus: 1 },
+    networkPolicy: 'allow-all'
+  });
+  if (!browserSetupPromise) {
+    browserSetupPromise = (async () => {
       const check = await sandbox.runCommand({
         cmd: 'node',
         args: ['-e', "const fs=require('fs');const p=require('/vercel/sandbox/browser-runtime/node_modules/playwright');process.exit(fs.existsSync(p.chromium.executablePath())?0:1)"],
@@ -63,13 +63,13 @@ async function getBrowserSandbox() {
           ]
         }
       });
-      return sandbox;
     })().catch(error => {
-      sandboxPromise = null;
+      browserSetupPromise = null;
       throw error;
     });
   }
-  return sandboxPromise;
+  await browserSetupPromise;
+  return sandbox;
 }
 
 export async function inspectProductionGame({ route = '' } = {}) {
