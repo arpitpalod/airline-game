@@ -339,6 +339,9 @@ assert.ok(openRouterGateway.includes('attempt < 3'), 'Provider fallback is limit
 assert.ok(openRouterGateway.includes('include_usage: true'), 'Streaming provider responses request usage for INR reconciliation.');
 assert.ok(openRouterGateway.includes('requestFingerprint({ ...body, model: modelRef })'), 'Duplicate-request fingerprints must include the resolved provider/model so a retry on a different model is independently accounted for.');
 assert.ok(openRouterGateway.includes('calculateRequestReservation'));
+const failedProviderBranch = openRouterGateway.slice(openRouterGateway.indexOf('if (!upstream.ok) {'), openRouterGateway.indexOf('if (!body.stream) {'));
+assert.ok(failedProviderBranch.includes('recordStudioModelHealth(modelConfig, false'), 'Non-2xx provider responses reduce observed reliability.');
+assert.ok(!failedProviderBranch.includes('recordStudioModelHealth(modelConfig, true'), 'A failed provider response must never also be recorded as a success.');
 assert.ok(!buildLedgerStore.includes('isTemporaryBuildTrial'), 'No issue-scoped trial bypass may remain in the ledger.');
 assert.ok(buildLedgerStore.includes("status IN ('failed','completed','blocked_usage_unknown','over_budget','approval_required')"), 'Late usage reconciliation must not overwrite terminal or blocked ledger states');
 assert.ok(buildLedgerStore.includes("'over_budget','approval_required') THEN status"), 'The 85% approval state remains enforced for every issue.');
