@@ -202,11 +202,11 @@ assert.equal(openRouterCost.total_inr, 0.935725, 'OpenRouter actual USD cost is 
 const openRouterRate = parseProviderModelPricing('openrouter', { id: 'deepseek/deepseek-v4.1-flash-1214', pricing: { prompt: '0.000000015', completion: '0.00000006', input_cache_read: '0.0000000003' } });
 assert.equal(openRouterRate.input_inr_per_million, 1.4035875);
 assert.equal(openRouterRate.output_inr_per_million, 5.61435);
-const sarvamRate = parseProviderModelPricing('sarvam', { id: 'deepseekv4.1-flash-1214', context_length: 1048576, pricing: { input: 14, output: 55, cached_input: 0.25 } });
+const sarvamRate = parseProviderModelPricing('sarvam', { id: 'deepseekv4.1-flash-1214', context_length: 1048576, pricing: { input_per_million_tokens: 14, output_per_million_tokens: 55, cached_input_per_million_tokens: 0.25 } });
 assert.equal(sarvamRate.input_inr_per_million, 14);
 assert.equal(sarvamRate.cached_input_inr_per_million, 0.25);
 assert.equal(sarvamRate.context_tokens, 1048576);
-const indieRate = parseProviderModelPricing('indierouter', { id: 'deepseek-v4.1-flash', pricing: { input: 7.5, output: 52, cached_input: 0.3 } });
+const indieRate = parseProviderModelPricing('indierouter', { id: 'deepseek-v4.1-flash', pricing: { input_inr_per_million: 7.5, output_inr_per_million: 52, cached_input_inr_per_million: 0.3 } });
 assert.equal(indieRate.output_inr_per_million, 52);
 assert.ok(!buildGovernanceContext().rules.some(rule => rule.includes('Temporary exception')));
 
