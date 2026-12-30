@@ -203,7 +203,7 @@ export async function listStudioModels() {
   return withReader(async client => {
     const [models, settings] = await Promise.all([
       client.query(`
-        SELECT p.provider, p.api_base_url, p.default_chat_model, p.default_build_model,
+        SELECT p.provider, p.api_base_url,
           m.model_key, m.provider_model_id, m.display_name, m.context_tokens,
           m.input_inr_per_million, m.cached_input_inr_per_million, m.output_inr_per_million,
           p.gst_rate AS gst_rate, m.rate_includes_gst, m.supports_tools, m.supports_streaming,
