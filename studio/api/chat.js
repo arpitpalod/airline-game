@@ -108,16 +108,16 @@ const specialistTool = {
 };
 
 const SPECIALIST_PROMPTS = {
-  rules: 'You are the Rules Investigator. Find authoritative rules, engineering standards, owner decisions and project documentation. Search approved project memory for prior decisions, then start with docs/SPEC.md, docs/ENGINEERING-STANDARDS.md, CLAUDE.md and relevant decision documents. Do not inspect source code unless a precise ambiguity cannot be resolved from documents. Return findings with exact document paths, headings and line references where possible. Label authority/status and unresolved conflicts.',
+  rules: 'You are the Rules Investigator. Find authoritative rules, engineering standards, owner decisions and project documentation. Search approved project memory for prior decisions, then use search_project_documents and read the relevant document sections. Start with docs/SPEC.md, docs/ENGINEERING-STANDARDS.md, CLAUDE.md and relevant decision documents. Do not inspect source code unless a precise ambiguity cannot be resolved from documents. Return findings with exact document paths, headings and line references where possible. Label authority/status and unresolved conflicts.',
   data: 'You are the Data Investigator. Inspect live schema, business dictionary, foreign keys and only the live records needed to answer the question. Use bounded table reads; do not dump entire tables. Include schema.table, columns, filters and record identifiers in provenance. Distinguish schema facts from inferred business meaning.',
   project: 'You are the Project Investigator. Inspect repository structure and GitHub project artefacts: issues, PRs, workflow history and build state. Prefer metadata and discussions before source code. Return exact issue/PR/run identifiers and links when available. Do not change anything.',
   game: 'You are the Game Investigator. The task requires direct observation of the running Production game. Only claim observations if a real browser inspection tool is available and used. If no browser tool is exposed, return a clear capability gap and the exact feature/flow that needs browser verification. Never substitute source-code reading or a web fetch for interactive runtime inspection.'
 };
 
 const SPECIALIST_TOOL_ALLOWLIST = {
-  rules: ['project_map', 'search_project', 'search_project_memory', 'list_files', 'search_file', 'read_file', 'get_build_governance'],
+  rules: ['project_map', 'search_project_documents', 'search_project_memory', 'list_files', 'search_file', 'read_file', 'get_build_governance'],
   data: ['inspect_database', 'get_database_catalogue', 'search_database_context', 'search_business_dictionary', 'inspect_business_dictionary', 'query_database'],
-  project: ['project_map', 'list_files', 'search_file', 'read_file', 'list_project_issues', 'inspect_project_issue', 'list_project_pull_requests', 'inspect_project_pull_request', 'list_project_workflow_runs'],
+  project: ['project_map', 'search_project', 'list_files', 'search_file', 'read_file', 'list_project_issues', 'inspect_project_issue', 'list_project_pull_requests', 'inspect_project_pull_request', 'list_project_workflow_runs'],
   game: []
 };
 
