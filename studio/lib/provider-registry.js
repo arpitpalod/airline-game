@@ -162,8 +162,14 @@ async function refreshProviderPricing() {
     await Promise.all(due.map(async provider => {
       try {
         if (!provider.api_key) throw new Error('Provider credential is not configured in Vault.');
-        const response = await fetch(provider.api_base_url.replace(/\/+$/, '') + '/models', {
-          headers: provider.api_key ? { Authorization: 'Bearer ' + provider.api_key } : {},
+        const catalogueUrl = provider.provider === 'google_ai_studio'
+          ? 'https://generativelanguage.googleapis.com/v1beta/models'
+          : provider.api_base_url.replace(/\\/+$/, '') + '/models';
+        const catalogueHeaders = provider.provider === 'google_ai_studio'
+          ? { 'x-goog-api-key': provider.api_key }
+          : provider.api_key ? { Authorization: 'Bearer ' + provider.api_key } : {};
+        const response = await fetch(catalogueUrl, {
+          headers: catalogueHeaders,
           signal: AbortSignal.timeout(6_000)
         });
         if (!response.ok) throw new Error('Provider catalogue returned HTTP ' + response.status);
