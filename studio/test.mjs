@@ -576,4 +576,4 @@ const nvidiaCost = calculateModelCostInr({
   cached_input_inr_per_million: 4.678625, output_inr_per_million: 14.9716,
   gst_rate: 0, rate_includes_gst: false
 }, { prompt_tokens: 1000, completion_tokens: 500 });
-assert.equal(nvidiaCost.total_inr, 0.012164425);
+assert.equal(nvidiaCost.total_inr, 0.01216442); // Metering rounds INR to 8 decimal places.
