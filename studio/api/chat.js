@@ -284,9 +284,23 @@ async function connectMcpRegistry(deadline = Date.now() + 240_000) {
 
 function toolText(result) {
   const parts = Array.isArray(result?.content) ? result.content : [];
-  const text = parts.filter(part => part.type === 'text').map(part => part.text).join('\n');
+  const text = parts.filter(part => part.type === 'text').map(part => part.text).join('\\n');
   const images = parts.filter(part => part.type === 'image').length;
-  return [text, images ? '[' + images + ' screenshot image(s) captured by the browser; image payload omitted from the text-only investigation transcript.]' : ''].filter(Boolean).join('\n') || JSON.stringify(result);
+  const rendered = [text, images ? '[' + images + ' screenshot image(s) captured by the browser; image payload omitted from the text-only investigation transcript.]' : ''].filter(Boolean).join('\\n') || JSON.stringify(result);
+  return rendered.length > 12_000 ? rendered.slice(0, 12_000) + '\\n[Tool output truncated to protect the model context window.]' : rendered;
+}
+
+function boundToolTranscript(messages, maxChars) {
+  let total = messages.reduce((sum, message) => sum + String(message.content || '').length, 0);
+  for (const message of messages) {
+    if (total <= maxChars) break;
+    if (message.role !== 'tool' || typeof message.content !== 'string' || message.content.length <= 200) continue;
+    const excess = total - maxChars;
+    const keep = Math.max(200, message.content.length - excess);
+    const shortened = message.content.slice(0, keep) + '\\n[Earlier tool output truncated; request the specific evidence again if needed.]';
+    total -= message.content.length - shortened.length;
+    message.content = shortened;
+  }
 }
 
 function cardTool(name, args, validatedPlan = null) {
@@ -463,6 +477,7 @@ export default async function handler(req, res) {
     };
 
     for (let turn = 0; turn < 8; turn++) {
+      boundToolTranscript(chat, 75_000);
       progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
       const requestStarted = Date.now();
       const r = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
