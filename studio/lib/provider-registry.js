@@ -41,7 +41,7 @@ async function withReader(run) {
 }
 
 function parseModelRef(value) {
-  const match = /^(openrouter|sarvam|indierouter)::([a-z0-9][a-z0-9._-]{0,99})$/i.exec(String(value || ''));
+  const match = /^(openrouter|sarvam|indierouter|google_ai_studio|groq)::([a-z0-9][a-z0-9._-]{0,99})$/i.exec(String(value || ''));
   if (!match) throw new Error('Choose a valid provider and model from the Studio catalogue.');
   return { provider: match[1].toLowerCase(), model_key: match[2] };
 }
@@ -162,8 +162,14 @@ async function refreshProviderPricing() {
     await Promise.all(due.map(async provider => {
       try {
         if (!provider.api_key) throw new Error('Provider credential is not configured in Vault.');
-        const response = await fetch(provider.api_base_url.replace(/\/+$/, '') + '/models', {
-          headers: provider.api_key ? { Authorization: 'Bearer ' + provider.api_key } : {},
+        const catalogueUrl = provider.provider === 'google_ai_studio'
+          ? 'https://generativelanguage.googleapis.com/v1beta/models'
+          : provider.api_base_url.replace(/\/+$/, '') + '/models';
+        const catalogueHeaders = provider.provider === 'google_ai_studio'
+          ? { 'x-goog-api-key': provider.api_key }
+          : provider.api_key ? { Authorization: 'Bearer ' + provider.api_key } : {};
+        const response = await fetch(catalogueUrl, {
+          headers: catalogueHeaders,
           signal: AbortSignal.timeout(6_000)
         });
         if (!response.ok) throw new Error('Provider catalogue returned HTTP ' + response.status);
@@ -172,7 +178,7 @@ async function refreshProviderPricing() {
         if (!Array.isArray(entries)) throw new Error('Provider catalogue response has no model array.');
         const updates = [];
         for (const model of provider.models) {
-          const entry = entries.find(item => String(item.id ?? item.model_id ?? item.name ?? '') === model.provider_model_id);
+          const entry = entries.find(item => String(item.id ?? item.model_id ?? item.name ?? '').replace(/^models\//, '') === model.provider_model_id.replace(/^models\//, ''));
           if (!entry) continue;
           const rates = parseProviderModelPricing(provider.provider, entry, provider.fx_rate);
           if (rates) updates.push({ model_key: model.model_key, ...rates });

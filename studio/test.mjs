@@ -404,11 +404,11 @@ assert.ok(chatApiSource.includes('specialistCalls >= 4'), 'Specialist delegation
 assert.ok(chatApiSource.includes('search_project_documents'), 'Rules investigation is document-first');
 assert.ok(chatApiSource.includes('inspect_production_game'), 'Game Investigator has a real Production browser tool');
 assert.ok(chatApiSource.includes("game: ['inspect_production_game']"), 'Game Investigator is scoped to the browser inspection tool');
-assert.ok(chatApiSource.includes('browserInspectionEnabled = false'), 'Production browser inspection is disabled by default');
+assert.ok(chatApiSource.includes('browserInspectionEnabled = false'), 'Production browser inspection remains backend opt-in gated by the UI flag');
 assert.ok(chatApiSource.includes('browserInspectionEnabled !== true'), 'Game Investigator cannot start a Sandbox unless the owner explicitly enables browser inspection');
 const studioHtmlForBrowserToggle = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 assert.ok(studioHtmlForBrowserToggle.includes('id="browserToggle"'), 'Studio exposes an explicit Production browser on/off switch');
-assert.ok(studioHtmlForBrowserToggle.includes("store('browserInspectionEnabled') === 'true'"), 'Browser inspection switch defaults off and persists the owner preference locally');
+assert.ok(studioHtmlForBrowserToggle.includes("store('browserInspectionEnabledV2') !== 'false'"), 'Browser inspection switch defaults ON by owner request and persists opt-out locally');
 assert.ok(!chatApiSource.includes('STUDIO_CHILD_RECOVERY') && !chatApiSource.includes('resume_child'), 'Chat cannot resume or mutate an existing child build');
 const projectMcp = readFileSync(new URL('./lib/project-mcp.js', import.meta.url), 'utf8');
 assert.ok(!projectMcp.includes("registerTool('cancel_workflow_run'"), 'Chat MCP does not expose workflow cancellation');
@@ -547,3 +547,15 @@ assert.ok(!modelApi.includes('openrouter.ai/api/v1/models'), 'The model picker i
 const providerChatApi = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
 assert.ok(providerChatApi.includes('getStudioModel'), 'Chat resolves the selected provider/model from Supabase.');
 assert.ok(!providerChatApi.includes('process.env.OPENROUTER_API_KEY'), 'Chat does not read provider keys from Vercel environment variables.');
+
+const providerRegistryForNewProviders = readFileSync(new URL('./lib/provider-registry.js', import.meta.url), 'utf8');
+const buildApiForNewProviders = readFileSync(new URL('./api/build.js', import.meta.url), 'utf8');
+const chatApiForNewProviders = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
+assert.ok(providerRegistryForNewProviders.includes('google_ai_studio|groq'), 'Google AI Studio and Groq model references are accepted by the provider registry');
+assert.ok(buildApiForNewProviders.includes('google_ai_studio|groq'), 'Build model validation accepts Google AI Studio and Groq');
+assert.ok(chatApiForNewProviders.includes('providerRequestOptions'), 'Chat uses provider-compatible request parameters');
+
+const newProviderMigration = readFileSync(new URL('../supabase/migrations/0092_studio_google_groq_providers.sql', import.meta.url), 'utf8');
+assert.ok(newProviderMigration.includes('airline_studio_google_ai_studio_api_key') && newProviderMigration.includes('airline_studio_groq_api_key'), 'Migration adds dedicated Vault secret allowlist entries for both new providers');
+assert.ok(newProviderMigration.includes('https://generativelanguage.googleapis.com/v1beta/openai') && newProviderMigration.includes('https://api.groq.com/openai/v1'), 'Migration configures the correct OpenAI-compatible provider endpoints');
+assert.ok(providerRegistryForNewProviders.includes("'x-goog-api-key': provider.api_key"), 'Google model catalogue discovery uses the native Gemini API key header');
