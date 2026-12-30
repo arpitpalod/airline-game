@@ -72,11 +72,14 @@ async function snapshotRows(client, issueNumber, childKey) {
   `, [issueNumber, OWNER]);
   if (!runResult.rowCount) return { run: null, task: null, generations: [] };
   const run = runResult.rows[0];
+  run.master_cap_inr = Math.min(Number(run.master_cap_inr), BUILD_BUDGETS.master_hard_cap);
   const taskResult = await client.query(`
     SELECT id, child_key, child_cap_inr::float8, spent_inr::float8,
       reserved_inr::float8, provider_retry_count, status, created_at, updated_at
     FROM studio_private.build_tasks WHERE build_run_id=$1 AND child_key=$2
   `, [run.id, childKey]);
+  const task = taskResult.rows[0] || null;
+  if (task) task.child_cap_inr = Math.min(Number(task.child_cap_inr), BUILD_BUDGETS.child_hard_cap);
   const generations = await client.query(`
     SELECT request_id, generation_id, model, workflow_run_id, run_attempt,
       reserved_inr::float8, actual_inr::float8, tax_inr::float8, provider, status, prompt_tokens,
@@ -84,7 +87,7 @@ async function snapshotRows(client, issueNumber, childKey) {
     FROM studio_private.build_generations
     WHERE build_run_id=$1 ORDER BY started_at DESC LIMIT 50
   `, [run.id]);
-  return { run, task: taskResult.rows[0] || null, generations: generations.rows };
+  return { run, task, generations: generations.rows };
 }
 
 
@@ -96,11 +99,14 @@ export async function getBuildLedgerOverview(issueNumber) {
       [issueNumber, OWNER]
     );
     if (!runResult.rowCount) return { run: null, tasks: [] };
+    const run = runResult.rows[0];
+    run.master_cap_inr = Math.min(Number(run.master_cap_inr), BUILD_BUDGETS.master_hard_cap);
     const tasks = await client.query(
       "SELECT child_key, child_cap_inr::float8, spent_inr::float8, reserved_inr::float8, provider_retry_count, status, created_at, updated_at FROM studio_private.build_tasks WHERE build_run_id=$1 ORDER BY created_at",
-      [runResult.rows[0].id]
+      [run.id]
     );
-    return { run: runResult.rows[0], tasks: tasks.rows };
+    const taskRows = tasks.rows.map(task => ({ ...task, child_cap_inr: Math.min(Number(task.child_cap_inr), BUILD_BUDGETS.child_hard_cap) }));
+    return { run, tasks: taskRows };
   });
 }
 
@@ -126,8 +132,8 @@ export async function startBuildSession(input) {
   }
   const overview = await getBuildLedgerOverview(issueNumber);
   const existingTask = overview.tasks.find(item => item.child_key === childKey);
-  const childCap = Number(existingTask?.child_cap_inr ?? BUILD_BUDGETS.child_hard_cap);
-  const masterCap = Number(overview.run?.master_cap_inr ?? BUILD_BUDGETS.master_hard_cap);
+  const childCap = Math.min(Number(existingTask?.child_cap_inr ?? BUILD_BUDGETS.child_hard_cap), BUILD_BUDGETS.child_hard_cap);
+  const masterCap = Math.min(Number(overview.run?.master_cap_inr ?? BUILD_BUDGETS.master_hard_cap), BUILD_BUDGETS.master_hard_cap);
   const childUsed = Number(existingTask?.spent_inr || 0) + Number(existingTask?.reserved_inr || 0);
   const masterUsed = Number(overview.run?.master_spent_inr || 0) + Number(overview.run?.master_reserved_inr || 0);
   const remainingApprovedInr = Math.max(0, Math.min(childCap * 0.85 - childUsed, masterCap * 0.85 - masterUsed));
@@ -153,10 +159,12 @@ export async function startBuildSession(input) {
         (id, build_run_id, task_id, token_hash, model, provider, workflow_run_id, run_attempt, expires_at)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
     `, [sessionId, run.id, task.id, hash, modelConfig.model_ref, provider, runId, attempt, expires]);
+    const runCap = Math.min(Number(run.master_cap_inr), BUILD_BUDGETS.master_hard_cap);
+    const taskCap = Math.min(Number(task.child_cap_inr), BUILD_BUDGETS.child_hard_cap);
     const runUsed = Number(run.master_spent_inr) + Number(run.master_reserved_inr);
     const taskUsed = Number(task.spent_inr) + Number(task.reserved_inr);
-    const runStartStatus = runUsed >= Number(run.master_cap_inr) * 0.85 ? 'approval_required' : runUsed >= Number(run.master_cap_inr) * 0.70 ? 'warning' : 'active';
-    const taskStartStatus = taskUsed >= Number(task.child_cap_inr) * 0.85 ? 'approval_required' : taskUsed >= Number(task.child_cap_inr) * 0.70 ? 'warning' : 'active';
+    const runStartStatus = runUsed >= runCap * 0.85 ? 'approval_required' : runUsed >= runCap * 0.70 ? 'warning' : 'active';
+    const taskStartStatus = taskUsed >= taskCap * 0.85 ? 'approval_required' : taskUsed >= taskCap * 0.70 ? 'warning' : 'active';
     await client.query('UPDATE studio_private.build_runs SET status=$2, updated_at=now() WHERE id=$1', [run.id, runStartStatus]);
     await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [task.id, taskStartStatus]);
     return { session_id: sessionId, expires_at: expires.toISOString(), provider, model: modelConfig.model_ref, provider_model_id: modelConfig.provider_model_id, context_tokens: modelConfig.context_tokens, ...(await snapshotRows(client, issueNumber, childKey)) };
@@ -191,6 +199,8 @@ export async function getBuildSessionByToken(token) {
     if (!found.rowCount) return null;
     const row = found.rows[0];
     if (!row.provider_api_key) return null;
+    row.master_cap_inr = Math.min(Number(row.master_cap_inr), BUILD_BUDGETS.master_hard_cap);
+    row.child_cap_inr = Math.min(Number(row.child_cap_inr), BUILD_BUDGETS.child_hard_cap);
     return row;
   });
 }
@@ -210,6 +220,8 @@ export async function reserveBuildSpend(input) {
   return transaction(async client => {
     const run = await ensureRun(client, issueNumber);
     const task = await ensureTask(client, run.id, childKey);
+    const masterCap = Math.min(masterCap, BUILD_BUDGETS.master_hard_cap);
+    const childCap = Math.min(childCap, BUILD_BUDGETS.child_hard_cap);
     const session = await client.query(`
       SELECT id, model, provider, workflow_run_id, run_attempt FROM studio_private.build_gateway_sessions
       WHERE id=$1 AND build_run_id=$2 AND task_id=$3 AND status='active' AND expires_at>now()
@@ -238,16 +250,16 @@ export async function reserveBuildSpend(input) {
     }
     const masterUsed = Number(run.master_spent_inr) + Number(run.master_reserved_inr);
     const childUsed = Number(task.spent_inr) + Number(task.reserved_inr);
-    if (masterUsed >= Number(run.master_cap_inr) * 0.85 - 1e-8
-      || childUsed >= Number(task.child_cap_inr) * 0.85 - 1e-8
-      || masterUsed + amount > Number(run.master_cap_inr) * 0.85 + 1e-8
-      || childUsed + amount > Number(task.child_cap_inr) * 0.85 + 1e-8) {
+    if (masterUsed >= masterCap * 0.85 - 1e-8
+      || childUsed >= childCap * 0.85 - 1e-8
+      || masterUsed + amount > masterCap * 0.85 + 1e-8
+      || childUsed + amount > childCap * 0.85 + 1e-8) {
       throw new Error('The 85% budget approval threshold has been reached. No model request was authorised.');
     }
     const childProjected = childUsed + amount;
     const masterProjected = masterUsed + amount;
-    await client.query('UPDATE studio_private.build_tasks SET reserved_inr=reserved_inr+$2, status=$3, provider_retry_count=provider_retry_count+$4, updated_at=now() WHERE id=$1', [task.id, amount, childProjected >= Number(task.child_cap_inr) * 0.70 ? 'warning' : 'active', Number(input.attempt) > 1 ? 1 : 0]);
-    await client.query('UPDATE studio_private.build_runs SET master_reserved_inr=master_reserved_inr+$2, status=$3, updated_at=now() WHERE id=$1', [run.id, amount, masterProjected >= Number(run.master_cap_inr) * 0.70 ? 'warning' : 'active']);
+    await client.query('UPDATE studio_private.build_tasks SET reserved_inr=reserved_inr+$2, status=$3, provider_retry_count=provider_retry_count+$4, updated_at=now() WHERE id=$1', [task.id, amount, childProjected >= childCap * 0.70 ? 'warning' : 'active', Number(input.attempt) > 1 ? 1 : 0]);
+    await client.query('UPDATE studio_private.build_runs SET master_reserved_inr=master_reserved_inr+$2, status=$3, updated_at=now() WHERE id=$1', [run.id, amount, masterProjected >= masterCap * 0.70 ? 'warning' : 'active']);
     await client.query(`
       INSERT INTO studio_private.build_generations
         (build_run_id, task_id, session_id, request_id, request_hash, model, provider, workflow_run_id, run_attempt, reserved_inr, metadata)
@@ -321,14 +333,16 @@ export async function settleBuildSpend(input) {
       WHERE id=$1
     `, [generation.build_run_id, reserved, round(actual)]);
     const state = await snapshotRows(client, generation.issue_number, generation.child_key);
+    const masterCap = Math.min(Number(state.run.master_cap_inr), BUILD_BUDGETS.master_hard_cap);
+    const childCap = Math.min(Number(state.task.child_cap_inr), BUILD_BUDGETS.child_hard_cap);
     const runUsed = Number(state.run.master_spent_inr) + Number(state.run.master_reserved_inr);
     const taskUsed = Number(state.task.spent_inr) + Number(state.task.reserved_inr);
-    const runStatus = runUsed >= Number(state.run.master_cap_inr) ? 'over_budget'
-      : runUsed >= Number(state.run.master_cap_inr) * 0.85 ? 'approval_required'
-      : runUsed >= Number(state.run.master_cap_inr) * 0.70 ? 'warning' : 'active';
-    const taskStatus = taskUsed >= Number(state.task.child_cap_inr) ? 'over_budget'
-      : taskUsed >= Number(state.task.child_cap_inr) * 0.85 ? 'approval_required'
-      : taskUsed >= Number(state.task.child_cap_inr) * 0.70 ? 'warning' : 'active';
+    const runStatus = runUsed >= masterCap ? 'over_budget'
+      : runUsed >= masterCap * 0.85 ? 'approval_required'
+      : runUsed >= masterCap * 0.70 ? 'warning' : 'active';
+    const taskStatus = taskUsed >= childCap ? 'over_budget'
+      : taskUsed >= childCap * 0.85 ? 'approval_required'
+      : taskUsed >= childCap * 0.70 ? 'warning' : 'active';
     await client.query(`
       UPDATE studio_private.build_runs
       SET status=CASE WHEN status IN ('failed','completed','blocked_usage_unknown','over_budget','approval_required') THEN status ELSE $2 END,
