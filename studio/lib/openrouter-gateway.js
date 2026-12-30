@@ -149,7 +149,7 @@ async function proxyCompletion(req, res, session, body) {
       forwarded_output_tokens: reservation.output_token_limit, currency: 'INR'
     }));
     if (reservation.warning) console.warn('Build budget warning: this request takes usage above 70% of the child or master allowance.');
-    const requestBody = { ...reservation.forwardedBody, model: modelRef };
+    const requestBody = { ...reservation.forwardedBody, model: modelConfig.provider_model_id };
     try {
       await reserveBuildSpend({
         issue_number: Number(session.issue_number), child_key: session.child_key,
