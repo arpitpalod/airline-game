@@ -432,6 +432,8 @@ assert.ok(chatApiSource.includes('planValidatedBeforeThisTurn'), 'Card proposals
 assert.ok(chatApiSource.includes('message.tool_calls.length !== 1'), 'Questionnaires and card proposals cannot be bundled with other tool actions.');
 assert.ok(chatApiSource.includes('requestSignal(deadline)'), 'Provider inference is bounded by the Chat execution deadline.');
 assert.ok(chatApiSource.includes('normaliseMessages(messages.slice(-50))'), 'Client-supplied history is restricted to valid user/assistant messages before model context construction.');
+assert.ok(chatApiSource.includes('boundConversationMessages') && chatApiSource.includes('boundToolTranscript'), 'Long conversations and accumulated MCP evidence are bounded without another model call.');
+assert.ok(chatApiSource.includes('rendered.length > 12_000'), 'Individual MCP tool outputs cannot overwhelm the conversation context.');
 assert.ok(chatApiSource.includes('specialistCalls >= 4'), 'Specialist delegation is bounded per request');
 assert.ok(chatApiSource.includes('search_project_documents'), 'Rules investigation is document-first');
 assert.ok(chatApiSource.includes('inspect_production_game'), 'Game Investigator has a real Production browser tool');
