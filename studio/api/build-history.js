@@ -80,7 +80,7 @@ export default async function handler(req, res) {
     if (action === 'analyze') return res.json({ assessment: await assess(Number(issue_number)) });
     if (action === 'rollback') {
       if (confirmation !== 'CREATE_REVERT_PR') throw new Error('Explicit confirmation is required.');
-      if (!/^[\w.\-/]+$/.test(model || '')) throw new Error('Choose a build model.');
+      if (!/^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+$/.test(model || '')) throw new Error('Choose a build model.');
       const report = await assess(Number(issue_number));
       if (report.blocked) throw new Error(report.block_reason);
       const { card } = await findBuild(Number(issue_number));
