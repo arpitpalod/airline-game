@@ -284,10 +284,10 @@ async function connectMcpRegistry(deadline = Date.now() + 240_000) {
 
 function toolText(result) {
   const parts = Array.isArray(result?.content) ? result.content : [];
-  const text = parts.filter(part => part.type === 'text').map(part => part.text).join('\\n');
+  const text = parts.filter(part => part.type === 'text').map(part => part.text).join('\n');
   const images = parts.filter(part => part.type === 'image').length;
-  const rendered = [text, images ? '[' + images + ' screenshot image(s) captured by the browser; image payload omitted from the text-only investigation transcript.]' : ''].filter(Boolean).join('\\n') || JSON.stringify(result);
-  return rendered.length > 12_000 ? rendered.slice(0, 12_000) + '\\n[Tool output truncated to protect the model context window.]' : rendered;
+  const rendered = [text, images ? '[' + images + ' screenshot image(s) captured by the browser; image payload omitted from the text-only investigation transcript.]' : ''].filter(Boolean).join('\n') || JSON.stringify(result);
+  return rendered.length > 12_000 ? rendered.slice(0, 12_000) + '\n[Tool output truncated to protect the model context window.]' : rendered;
 }
 
 function boundToolTranscript(messages, maxChars) {
@@ -297,7 +297,7 @@ function boundToolTranscript(messages, maxChars) {
     if (message.role !== 'tool' || typeof message.content !== 'string' || message.content.length <= 200) continue;
     const excess = total - maxChars;
     const keep = Math.max(200, message.content.length - excess);
-    const shortened = message.content.slice(0, keep) + '\\n[Earlier tool output truncated; request the specific evidence again if needed.]';
+    const shortened = message.content.slice(0, keep) + '\n[Earlier tool output truncated; request the specific evidence again if needed.]';
     total -= message.content.length - shortened.length;
     message.content = shortened;
   }
