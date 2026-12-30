@@ -200,7 +200,31 @@ function add(text, cls = '') { const d = document.createElement('div'); d.classN
 async function api(url, body, method) { const options = body === undefined ? (method ? { method } : {}) : { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }; const r = await fetch(url, options); const d = await r.json().catch(() => ({ error: 'Server problem (' + r.status + ')' })); if (!r.ok) throw Error(d.error); return d }
 function renderMessages() { $('log').textContent = ''; msgs.forEach(m => add(m.content, m.role === 'user' ? 'u' : '')); }
 function titleFrom(text) { return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'New chat'; }
-async function openConversation(id) { const d = await api('/api/conversations/' + encodeURIComponent(id)); const c = d.conversation; activeConversationId = c.id; store('activeConversation', c.id); if (c.model && [...$('model').options].some(o => o.value === c.model)) { $('model').value = c.model; store('model', c.model); store('chatModel', c.model); } msgs = c.messages.map(m => ({ role: m.role, content: m.content })); renderMessages(); offer(c.drafts || []); $('board').hidden = true; $('log').hidden = false; $('foot').hidden = false; $('tab').textContent = '◈ Build board'; }
+async function openConversation(id) {
+  const d = await api('/api/conversations/' + encodeURIComponent(id));
+  const c = d.conversation;
+  activeConversationId = c.id; store('activeConversation', c.id);
+  if (c.model && [...$('model').options].some(o => o.value === c.model)) {
+    $('model').value = c.model; store('model', c.model); store('chatModel', c.model);
+  }
+  msgs = c.messages.map(m => ({ role: m.role, content: m.content }));
+  renderMessages(); offer(c.drafts || []);
+  $('board').hidden = true; $('log').hidden = false; $('foot').hidden = false; $('tab').textContent = '◈ Build board';
+  for (const request of (c.chatRequests || []).slice().reverse()) {
+    const wait = add(request.status === 'completed'
+      ? 'A previous Chat response is ready to recover.'
+      : request.status === 'uncertain'
+        ? 'A previous Chat request has an uncertain outcome.'
+        : 'A previous Chat request is still processing.');
+    showChatRequestStatus(wait, {
+      request_id: request.request_id,
+      conversation_id: c.id,
+      model: c.model || $('model').value,
+      messages: msgs.map(message => ({ ...message })),
+      browserInspectionEnabled
+    });
+  }
+}
 async function restoreHistory() {
   let legacy = []; try { legacy = JSON.parse(store('chat') || '[]') } catch {}
   if (Array.isArray(legacy) && legacy.length && !store('legacyChatImported')) {
