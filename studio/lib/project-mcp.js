@@ -6,6 +6,7 @@ import { searchProjectDocuments } from './project-documents.js';
 import { getDatabaseCatalogue, inspectDatabase, queryDatabase, searchDatabaseCatalogue, searchProjectMemory } from './database.js';
 import { searchDataDictionary, inspectDataDictionary } from './data-dictionary.js';
 import { buildGovernanceContext, validateBuildPlan } from './build-governance.js';
+import { inspectProductionGame } from './production-browser.js';
 
 const textResult = value => ({
   content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
@@ -240,6 +241,19 @@ export function createProjectMcpServer() {
     inputSchema: z.object({ plan: z.object({ estimated_cost: z.number().nonnegative(), children: z.array(z.object({ id: z.string(), objective: z.string(), deliverable: z.string(), acceptance_criteria: z.string(), allowed_files: z.array(z.string()), dependencies: z.array(z.string()).optional(), estimated_cost: z.number().nonnegative() })) }) })
   }, async ({ plan }) => {
     try { return textResult(validateBuildPlan(plan)); } catch (error) { return errorResult(error); }
+  });
+
+
+  server.registerTool('inspect_production_game', {
+    description: 'Open the live Production airline game in an isolated Playwright browser and inspect its rendered DOM, visible controls, console errors, failed requests and screenshot. Strictly read-only: only GET/HEAD/OPTIONS requests are allowed, no clicks or form submissions are performed, and outbound access is restricted to the game and its Supabase origin. Authentication is not bypassed; if the app requires sign-in, report the auth wall.',
+    inputSchema: z.object({ route: z.string().max(180).optional() })
+  }, async ({ route }) => {
+    try {
+      const result = await inspectProductionGame({ route });
+      const content = [{ type: 'text', text: JSON.stringify(result.observation, null, 2) }];
+      if (result.screenshot) content.push(result.screenshot);
+      return { content };
+    } catch (error) { return errorResult(error); }
   });
 
   return server;
