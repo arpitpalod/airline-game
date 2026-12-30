@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { calculateRequestReservation, extractGenerationId, isDefinitiveProviderRejection, requestFingerprint } from './build-meter.js';
-import { calculateModelCostInr } from './provider-registry.js';
+import { calculateModelCostInr, recordStudioModelHealth } from './provider-registry.js';
 import { getBuildSessionByToken, reserveBuildSpend, settleBuildSpend } from './build-ledger-store.js';
 
 async function readBody(req, limit = 20 * 1024 * 1024) {
@@ -133,6 +133,7 @@ async function proxyCompletion(req, res, session, body) {
   });
 
   let upstream;
+  const requestStarted = Date.now();
   try {
     upstream = await fetch(session.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
       method: 'POST',
@@ -144,11 +145,13 @@ async function proxyCompletion(req, res, session, body) {
       signal: AbortSignal.timeout(250_000)
     });
   } catch (error) {
+    await recordStudioModelHealth(session, false, null, Date.now() - requestStarted).catch(() => {});
     await settle(requestId, null, null, null, session.provider);
     throw new Error('Provider request outcome is unknown. Its INR reservation remains locked and this build is blocked: ' + String(error?.message || error));
   }
 
   if (!upstream.ok) {
+    await recordStudioModelHealth(session, false, upstream.status, Date.now() - requestStarted).catch(() => {});
     const text = await upstream.text();
     let payload; try { payload = JSON.parse(text); } catch {}
     const generationId = extractGenerationId(payload);
@@ -166,6 +169,7 @@ async function proxyCompletion(req, res, session, body) {
   }
 
   if (!body.stream) {
+    await recordStudioModelHealth(session, true, upstream.status, Date.now() - requestStarted).catch(() => {});
     const text = await upstream.text();
     let payload; try { payload = JSON.parse(text); } catch { payload = null; }
     const generationId = extractGenerationId(payload);
@@ -213,10 +217,12 @@ async function proxyCompletion(req, res, session, body) {
     if (tail) { consume(tail); if (!res.destroyed) res.write(tail); }
     if (buffer.trim()) { const last = buffer; buffer = ''; consume(last + '\n\n'); }
   } catch (error) {
+    await recordStudioModelHealth(session, false, upstream.status, Date.now() - requestStarted).catch(() => {});
     await settle(requestId, null, generationId, usage, session.provider);
     if (!res.destroyed) res.end();
     throw error;
   }
+  await recordStudioModelHealth(session, true, upstream.status, Date.now() - requestStarted).catch(() => {});
   const cost = await reconcileCost(session, { usage }, generationId);
   await settle(requestId, cost, generationId, usage, session.provider);
   if (!res.destroyed) res.end();
