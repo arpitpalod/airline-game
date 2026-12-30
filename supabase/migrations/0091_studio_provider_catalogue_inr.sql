@@ -153,7 +153,7 @@ RETURNS text
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, studio_private
+SET search_path = ''
 AS $$
 DECLARE
  v_secret text;
@@ -177,8 +177,8 @@ CREATE OR REPLACE FUNCTION studio_private.claim_due_provider_pricing()
 RETURNS TABLE(provider text, api_base_url text, api_key_secret_name text)
 LANGUAGE plpgsql
 VOLATILE
-SECURITY DEFINER
-SET search_path = pg_catalog, studio_private
+SECURITY INVOKER
+SET search_path = ''
 AS $fn$
 DECLARE
  v_row record;
@@ -209,8 +209,8 @@ CREATE OR REPLACE FUNCTION studio_private.apply_provider_model_pricing(
 RETURNS void
 LANGUAGE plpgsql
 VOLATILE
-SECURITY DEFINER
-SET search_path = pg_catalog, studio_private
+SECURITY INVOKER
+SET search_path = ''
 AS $fn$
 BEGIN
  IF p_provider NOT IN ('openrouter','sarvam','indierouter')
@@ -233,8 +233,8 @@ CREATE OR REPLACE FUNCTION studio_private.finish_provider_pricing_sync(p_provide
 RETURNS void
 LANGUAGE sql
 VOLATILE
-SECURITY DEFINER
-SET search_path = pg_catalog, studio_private
+SECURITY INVOKER
+SET search_path = ''
 AS $fn$
  UPDATE studio_private.studio_provider_settings p
  SET pricing_stale=EXISTS (
@@ -248,8 +248,8 @@ CREATE OR REPLACE FUNCTION studio_private.mark_provider_pricing_stale(p_provider
 RETURNS void
 LANGUAGE plpgsql
 VOLATILE
-SECURITY DEFINER
-SET search_path = pg_catalog, studio_private
+SECURITY INVOKER
+SET search_path = ''
 AS $fn$
 BEGIN
  UPDATE studio_private.studio_model_catalogue
@@ -272,6 +272,11 @@ GRANT EXECUTE ON FUNCTION studio_private.mark_provider_pricing_stale(text) TO st
 REVOKE ALL ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue,studio_private.studio_cost_settings,studio_private.studio_chat_usage FROM PUBLIC;
 GRANT SELECT ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue TO studio_history_access;
 REVOKE INSERT,UPDATE,DELETE ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue FROM studio_history_access;
+GRANT UPDATE (pricing_last_synced_at, pricing_stale, updated_at)
+ ON studio_private.studio_provider_settings TO studio_history_access;
+GRANT UPDATE (input_inr_per_million, cached_input_inr_per_million, output_inr_per_million,
+              context_tokens, pricing_updated_at, pricing_stale, updated_at)
+ ON studio_private.studio_model_catalogue TO studio_history_access;
 GRANT SELECT ON studio_private.studio_cost_settings TO studio_history_access;
 GRANT SELECT,INSERT ON studio_private.studio_chat_usage TO studio_history_access;
 GRANT SELECT,INSERT ON studio_private.studio_model_health TO studio_history_access;
