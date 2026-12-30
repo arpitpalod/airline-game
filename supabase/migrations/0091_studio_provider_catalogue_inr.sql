@@ -180,7 +180,7 @@ LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
 SET search_path = pg_catalog, studio_private
-AS $
+AS $fn$
 DECLARE
  v_row record;
 BEGIN
@@ -201,7 +201,7 @@ BEGIN
   RETURN NEXT;
  END LOOP;
 END;
-$;
+$fn$;
 
 CREATE OR REPLACE FUNCTION studio_private.apply_provider_model_pricing(
  p_provider text, p_model_key text, p_input numeric, p_cached numeric,
@@ -212,7 +212,7 @@ LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
 SET search_path = pg_catalog, studio_private
-AS $
+AS $fn$
 BEGIN
  IF p_provider NOT IN ('openrouter','sarvam','indierouter')
    OR p_input IS NULL OR p_input < 0 OR p_output IS NULL OR p_output < 0
@@ -228,7 +228,7 @@ BEGIN
  WHERE provider=p_provider AND model_key=p_model_key AND enabled=true;
  IF NOT FOUND THEN RAISE EXCEPTION 'Unknown provider/model pricing target.'; END IF;
 END;
-$;
+$fn$;
 
 CREATE OR REPLACE FUNCTION studio_private.finish_provider_pricing_sync(p_provider text)
 RETURNS void
@@ -236,29 +236,31 @@ LANGUAGE sql
 VOLATILE
 SECURITY DEFINER
 SET search_path = pg_catalog, studio_private
-AS $
+AS $fn$
  UPDATE studio_private.studio_provider_settings p
  SET pricing_stale=EXISTS (
    SELECT 1 FROM studio_private.studio_model_catalogue m
    WHERE m.provider=p_provider AND m.enabled=true AND m.pricing_stale=true
  ), updated_at=now()
  WHERE p.provider=p_provider
-$;
+$fn$;
 
 CREATE OR REPLACE FUNCTION studio_private.mark_provider_pricing_stale(p_provider text)
 RETURNS void
-LANGUAGE sql
+LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
 SET search_path = pg_catalog, studio_private
-AS $
+AS $fn$
+BEGIN
  UPDATE studio_private.studio_model_catalogue
  SET pricing_stale=true, updated_at=now()
  WHERE provider=p_provider AND enabled=true;
  UPDATE studio_private.studio_provider_settings
  SET pricing_stale=true, updated_at=now()
- WHERE provider=p_provider
-$;
+ WHERE provider=p_provider;
+END;
+$fn$;
 
 REVOKE ALL ON FUNCTION studio_private.claim_due_provider_pricing() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION studio_private.apply_provider_model_pricing(text,text,numeric,numeric,numeric,integer) FROM PUBLIC, anon, authenticated;
