@@ -544,6 +544,13 @@ const chatRequestMigration = readFileSync(new URL('../supabase/migrations/0095_s
 assert.ok(chatRequestMigration.includes('studio_private.chat_requests'));
 assert.ok(chatRequestMigration.includes("'processing', 'completed', 'uncertain'"));
 assert.ok(chatRequestMigration.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON studio_private.chat_requests TO studio_history_access'));
+const migrationRunner = readFileSync(new URL('../tools/pgtest/run.mjs', import.meta.url), 'utf8');
+const checksWorkflow = readFileSync(new URL('../.github/workflows/checks.yml', import.meta.url), 'utf8');
+const migrationsOnlyAt = migrationRunner.indexOf("if (process.argv.includes('--migrations-only'))");
+assert.ok(migrationsOnlyAt > 0 && migrationsOnlyAt < migrationRunner.indexOf('const freshTestWorld'),
+  'Migration-only mode exits before any gameplay test setup.');
+assert.ok(checksWorkflow.includes('--migrations-only') && !checksWorkflow.includes('part: [1, 2, 3]'),
+  'Studio PR validation applies SQL migrations once without running partitioned gameplay suites.');
 const historyLib = readFileSync(new URL('./lib/history.js', import.meta.url), 'utf8');
 assert.ok(historyLib.includes('claimStudioChatRequest') && historyLib.includes('completeStudioChatRequest'));
 assert.ok(historyLib.includes("if (inserted.rowCount) return { status: 'claimed' }"), 'The first request atomically claims execution; later calls only inspect status.');
