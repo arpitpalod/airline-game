@@ -559,3 +559,21 @@ const newProviderMigration = readFileSync(new URL('../supabase/migrations/0092_s
 assert.ok(newProviderMigration.includes('airline_studio_google_ai_studio_api_key') && newProviderMigration.includes('airline_studio_groq_api_key'), 'Migration adds dedicated Vault secret allowlist entries for both new providers');
 assert.ok(newProviderMigration.includes('https://generativelanguage.googleapis.com/v1beta/openai') && newProviderMigration.includes('https://api.groq.com/openai/v1'), 'Migration configures the correct OpenAI-compatible provider endpoints');
 assert.ok(providerRegistryForNewProviders.includes("'x-goog-api-key': provider.api_key"), 'Google model catalogue discovery uses the native Gemini API key header');
+
+
+// NVIDIA NIM uses the common INR metering path with explicitly labelled
+// partner-price shadow rates; free trial credit consumption is separate.
+const nvidiaRate = parseProviderModelPricing('nvidia_nim', {
+  id: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  context_length: 1048576,
+  pricing: { input_inr_per_million: 4.678625, output_inr_per_million: 14.9716 }
+});
+assert.equal(nvidiaRate.input_inr_per_million, 4.678625);
+assert.equal(nvidiaRate.output_inr_per_million, 14.9716);
+assert.equal(nvidiaRate.context_tokens, 1048576);
+const nvidiaCost = calculateModelCostInr({
+  provider: 'nvidia_nim', input_inr_per_million: 4.678625,
+  cached_input_inr_per_million: 4.678625, output_inr_per_million: 14.9716,
+  gst_rate: 0, rate_includes_gst: false
+}, { prompt_tokens: 1000, completion_tokens: 500 });
+assert.equal(nvidiaCost.total_inr, 0.012164425);
