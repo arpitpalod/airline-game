@@ -1,4 +1,4 @@
--- Provider-neutral INR cost governance and curated inference catalogue.
+-- Provider-neutral INR cost governance and Supabase-managed inference catalogue.
 -- One frozen conversion preserves the existing USD-denominated purchasing-power limits.
 -- Legacy USD columns remain for audit/history; application runtime moves to INR columns.
 CREATE TABLE IF NOT EXISTS studio_private.studio_provider_settings (
@@ -7,8 +7,6 @@ CREATE TABLE IF NOT EXISTS studio_private.studio_provider_settings (
   api_base_url text NOT NULL,
   api_key_secret_name text NOT NULL,
   gst_rate numeric(6,5) NOT NULL DEFAULT 0 CHECK (gst_rate >= 0 AND gst_rate <= 1),
-  default_chat_model text,
-  default_build_model text,
   pricing_last_synced_at timestamptz,
   pricing_stale boolean NOT NULL DEFAULT true,
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -53,25 +51,13 @@ INSERT INTO studio_private.studio_cost_settings(setting_key,setting_value,locked
  ('default_build_model_ref','"openrouter::deepseek-v4.1-flash"'::jsonb,true)
 ON CONFLICT (setting_key) DO NOTHING;
 INSERT INTO studio_private.studio_provider_settings
-(provider,enabled,api_base_url,api_key_secret_name,gst_rate,default_chat_model,default_build_model) VALUES
- ('openrouter',true,'https://openrouter.ai/api/v1','airline_studio_openrouter_api_key',0,'deepseek/deepseek-v4.1-flash-1214','deepseek/deepseek-v4.1-flash-1214'),
- ('sarvam',true,'https://api.sarvam.ai/v2','airline_studio_sarvam_api_key',0.18,'deepseekv4.1-flash-1214','deepseekv4.1-flash-1214'),
- ('indierouter',true,'https://api.indierouter.ai/v1','airline_studio_indierouter_api_key',0.18,'deepseek-v4.1-flash','deepseek-v4.1-flash')
+(provider,enabled,api_base_url,api_key_secret_name,gst_rate) VALUES
+ ('openrouter',true,'https://openrouter.ai/api/v1','airline_studio_openrouter_api_key',0),
+ ('sarvam',true,'https://api.sarvam.ai/v2','airline_studio_sarvam_api_key',0.18),
+ ('indierouter',true,'https://api.indierouter.ai/v1','airline_studio_indierouter_api_key',0.18)
 ON CONFLICT (provider) DO NOTHING;
--- Rates are INR per million tokens. OpenRouter rates use the frozen ₹93.5725/USD conversion.
--- Sarvam and IndieRouter publish ex-GST rates; configured GST is applied by the metering layer.
-INSERT INTO studio_private.studio_model_catalogue
-(provider,model_key,provider_model_id,display_name,context_tokens,input_inr_per_million,cached_input_inr_per_million,output_inr_per_million,gst_rate,rate_includes_gst,pricing_updated_at,pricing_stale,metadata) VALUES
- ('openrouter','deepseek-v4.1-flash','deepseek/deepseek-v4.1-flash-1214','DeepSeek V4.1 Flash 1214',1048576,1.40358750,0.02807175,5.61435000,0,false,now(),false,'{"source":"OpenRouter model pricing","tool_calling":true}'),
- ('openrouter','glm-5.3-flash','z-ai/glm-5.3-flash','GLM 5.3 Flash',1048576,3.93004500,0,17.21734000,0,false,now(),false,'{"source":"OpenRouter model pricing","tool_calling":true}'),
- ('openrouter','qwen4-35b-a3b','qwen/qwen4-35b-a3b','Qwen4 35B-A3B',262144,1.87145000,0,14.03587500,0,false,now(),false,'{"source":"OpenRouter model pricing","tool_calling":true}'),
- ('sarvam','deepseek-v4.1-flash','deepseekv4.1-flash-1214','DeepSeek V4.1 Flash 1214',1048576,14,0.25,55,0.18,false,now(),false,'{"source":"Sarvam Token Factory rate card","tool_calling":true}'),
- ('sarvam','glm-5.3-flash','glm5.3-flash','GLM 5.3 Flash',1048576,13.5,2.5,45,0.18,false,now(),false,'{"source":"Sarvam Token Factory rate card","tool_calling":true}'),
- ('sarvam','sarvam-105b','sarvam-105b','Sarvam 105B',131072,10,0,25,0.18,false,now(),false,'{"source":"Sarvam Token Factory rate card","tool_calling":true}'),
- ('indierouter','deepseek-v4.1-flash','deepseek-v4.1-flash','DeepSeek V4.1 Flash 1214',262144,7.5,0.3,52,0.18,false,now(),false,'{"source":"IndieRouter rate card","tool_calling":true}'),
- ('indierouter','glm-5.3-flash','glm-5.3-flash','GLM 5.3 Flash',262144,8.5,1.7,28,0.18,false,now(),false,'{"source":"IndieRouter rate card","tool_calling":true}'),
- ('indierouter','qwen4-35b-a3b','qwen4-35b-a3b','Qwen4 35B-A3B',262144,6,1,25,0.18,false,now(),false,'{"source":"IndieRouter rate card","tool_calling":true}')
-ON CONFLICT (provider,model_key) DO NOTHING;
+-- The curated model catalogue and all live rates are intentionally NOT seeded here.
+-- They are managed directly in Supabase Table Editor; Git contains schema and code only.
 ALTER TABLE studio_private.build_runs
  ADD COLUMN IF NOT EXISTS master_cap_inr numeric(18,8),
  ADD COLUMN IF NOT EXISTS master_spent_inr numeric(18,8),
