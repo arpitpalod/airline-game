@@ -3,7 +3,7 @@ import { guard } from '../lib/core.js';
 import { tidy, isExplicitBuildIntent } from '../lib/cards.js';
 import { validateBuildPlan, validateBuildCardHandoff } from '../lib/build-governance.js';
 import { isSuccessfulBuildPlanValidation } from '../lib/build-plan-recovery.js';
-import { getStudioModel, calculateModelCostInr, recordStudioChatUsage, recordStudioModelHealth } from '../lib/provider-registry.js';
+import { getStudioModel, resolveStudioModelRef, calculateModelCostInr, recordStudioChatUsage, recordStudioModelHealth } from '../lib/provider-registry.js';
 
 const SYSTEM = `You advise the owner of an airline business game (repo arpitpalod/airline-game). He is not a programmer: use short, plain English.
 You have a unified MCP tool registry. Project tools are namespaced under airline_project; any additional registered MCP services appear alongside them and can be combined in the same investigation. Use airline_project__project_map to orient yourself and airline_project__search_project to investigate a feature across documentation, source code, live schema, business definitions and foreign-key dependencies. Before proposing any build cards, read docs/ENGINEERING-STANDARDS.md using airline_project__read_file and apply it as the canonical repository-wide engineering policy; do not copy its generic rules into feature cards. Read exact source files and inspect relevant database tables before making implementation claims.
@@ -249,7 +249,8 @@ export default async function handler(req, res) {
   try {
     const { model, messages } = req.body || {};
     if (!model || !Array.isArray(messages)) throw new Error('A model and conversation messages are required.');
-    const modelConfig = await getStudioModel(model);
+    const resolvedModelRef = await resolveStudioModelRef(model || 'default', 'chat');
+    const modelConfig = await getStudioModel(resolvedModelRef, { mode: 'chat' });
     if (!process.env.STUDIO_KEY) throw new Error('Studio MCP authentication is not configured.');
 
     progress('Connecting to project tools', 'Opening the shared Airline Project MCP connection.');
