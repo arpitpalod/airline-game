@@ -11,7 +11,7 @@ let browserSetupPromise;
 export function validateProductionGameRoute(value) {
   const route = String(value || '').trim();
   if (!route) return '';
-  if (route.length > 180 || !/^#\\/[A-Za-z0-9/_?=&%-]*$/.test(route) || route.includes('..')) {
+  if (route.length > 180 || !/^#\/[A-Za-z0-9/_?=&%-]*$/.test(route) || route.includes('..')) {
     throw new Error('Pass only an in-app hash route such as #/fleet. External URLs and path traversal are not allowed.');
   }
   return route;
