@@ -132,15 +132,21 @@ async function proxyCompletion(req, res, session, body) {
       throw error;
     }
     const pricing = providerPricing(modelConfig);
-    const reservation = calculateRequestReservation({
-      body, pricing,
-      childSpent: Number(session.spent_inr || 0),
-      childReserved: Number(session.reserved_inr || 0),
-      masterSpent: Number(session.master_spent_inr || 0),
-      masterReserved: Number(session.master_reserved_inr || 0),
-      childCap: Number(session.child_cap_inr),
-      masterCap: Number(session.master_cap_inr)
-    });
+    let reservation;
+    try {
+      reservation = calculateRequestReservation({
+        body, pricing,
+        childSpent: Number(session.spent_inr || 0),
+        childReserved: Number(session.reserved_inr || 0),
+        masterSpent: Number(session.master_spent_inr || 0),
+        masterReserved: Number(session.master_reserved_inr || 0),
+        childCap: Number(session.child_cap_inr),
+        masterCap: Number(session.master_cap_inr)
+      });
+    } catch (error) {
+      if (attempt < candidates.length - 1 && /85% budget approval threshold|remaining approved INR budget/i.test(String(error?.message || error))) continue;
+      throw error;
+    }
     const requestId = randomUUID();
     console.info('Build model request limits', JSON.stringify({
       issue_number: session.issue_number, provider: modelConfig.provider, model: modelRef,
