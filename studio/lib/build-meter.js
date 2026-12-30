@@ -19,9 +19,11 @@ export function extractSettledCost(payload) {
   return number(value);
 }
 
-export function isDefinitiveProviderRejection({ status, payload } = {}) {
-  if (Number(status) !== 402) return false;
-  if (extractGenerationId(payload) || extractSettledCost(payload) !== null) return false;
+export function isDefinitiveProviderRejection({ status, payload, usage } = {}) {
+  const code = Number(status);
+  if (![400, 401, 402, 403, 404, 422, 429].includes(code)) return false;
+  if (extractGenerationId(payload) || extractSettledCost(payload) !== null || usage || payload?.usage) return false;
+  if (code !== 402) return true;
   const message = String(payload?.error?.message || payload?.message || '').toLowerCase();
   return /insufficient|more credits|fewer max_tokens|cannot afford|credit limit|key.{0,30}limit/.test(message);
 }
