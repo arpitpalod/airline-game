@@ -543,6 +543,7 @@ assert.ok(chatRequestMigration.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON
 const historyLib = readFileSync(new URL('./lib/history.js', import.meta.url), 'utf8');
 assert.ok(historyLib.includes('claimStudioChatRequest') && historyLib.includes('completeStudioChatRequest'));
 assert.ok(historyLib.includes("if (inserted.rowCount) return { status: 'claimed' }"), 'The first request atomically claims execution; later calls only inspect status.');
+assert.ok(historyLib.includes('A Chat request must reference its already-saved user message.'), 'Chat request IDs must belong to a persisted user message in the same conversation.');
 assert.ok(historyLib.includes('chatRequests: chatRequests.rows'), 'Conversation restore exposes unanswered Chat requests for safe recovery.');
 assert.ok(historyLib.includes('CHAT_REQUEST_STALE_MS'), 'Abandoned requests become uncertain instead of being resubmitted.');
 assert.ok(historyLib.includes("archived_at IS NOT NULL"), 'Archived chats are queried separately from active chats');
