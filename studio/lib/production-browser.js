@@ -33,7 +33,7 @@ async function getBrowserSandbox() {
         name: SANDBOX_NAME,
         resume: true,
         persistent: true,
-        timeout: 120_000,
+        timeout: 240_000,
         resources: { vcpus: 1 },
         networkPolicy: 'allow-all'
       });
@@ -45,6 +45,7 @@ async function getBrowserSandbox() {
       if (check.exitCode !== 0) {
         const mkdir = await sandbox.runCommand({ cmd: 'mkdir', args: ['-p', RUNTIME_DIR] });
         if (mkdir.exitCode !== 0) throw new Error('Could not prepare the browser runtime directory.');
+        await runChecked(sandbox, 'npm', ['init', '-y']);
         await runChecked(sandbox, 'npm', ['install', '--no-audit', '--no-fund', 'playwright@' + PLAYWRIGHT_VERSION]);
         await runChecked(sandbox, 'apt-get', ['update'], { sudo: true });
         await runChecked(sandbox, './node_modules/.bin/playwright', ['install-deps', 'chromium'], { sudo: true });
