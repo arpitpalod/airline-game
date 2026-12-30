@@ -683,7 +683,9 @@ async function streamChat(payload, wait) {
     }
   }
   if (!result) throw new Error('The connection ended before Studio returned a final answer.');
-  wait.classList.remove('activity'); return result;
+  wait.classList.remove('activity');
+  if (result.cost_unknown) notice('The provider did not return billable usage. This chat response could not be reconciled to an INR cost.', true);
+  return result;
 }
 window.addEventListener('offline', () => notice('You are offline. Your current chat remains on screen; reconnect before retrying.', true));
 window.addEventListener('online', () => notice('Connection restored. Retry the last request if it did not finish.', false));
