@@ -156,6 +156,7 @@ async function proxyCompletion(req, res, session, body) {
     }));
     if (reservation.warning) console.warn('Build budget warning: this request takes usage above 70% of the child or master allowance.');
     const requestBody = { ...reservation.forwardedBody, model: modelConfig.provider_model_id };
+    if (body.stream) requestBody.stream_options = { ...(body.stream_options || {}), include_usage: true };
     try {
       await reserveBuildSpend({
         issue_number: Number(session.issue_number), child_key: session.child_key,
