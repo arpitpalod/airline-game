@@ -56,7 +56,7 @@ const masterCard = {
     tidy({ kind: 'child', title: 'Second child', task: 'Build second part', child_key: 'child-2', order: 1, files: ['studio/ui/'] })
   ]
 };
-const masterIssueBody = body(masterCard, 'z-ai/glm-5.3-flash');
+const masterIssueBody = body(masterCard, 'openrouter::glm-5.3-flash');
 const restoredMaster = read({ body: masterIssueBody, number: 180, title: 'Master feature', state: 'open' });
 assert.equal(restoredMaster.kind, 'master');
 assert.equal(restoredMaster.children.length, 2);
@@ -71,7 +71,7 @@ assert.equal(restoredChild.child_key, 'child-1');
 assert.equal(restoredChild.order, 0);
 const estimatedCard = tidy({ title: 'Estimate', task: 'Implement', acceptance_criteria: 'Checks pass', estimated_cost: 0.12, files: ['studio/'] });
 assert.equal(estimatedCard.estimated_cost, 0.12);
-assert.match(body(estimatedCard), /Estimated model cost.*\$0\.120/);
+assert.match(body(estimatedCard), /Estimated model cost.*₹0\.120000/);
 assert.equal(stage({ kind: 'child' }, null, Date.parse('2027-01-01T12:00:00Z'), { state: 'completed' }), 'done');
 assert.equal(stage({ kind: 'child' }, null, Date.parse('2027-01-01T12:00:00Z'), { state: 'failed' }), 'failed');
 assert.equal(stage({ kind: 'child' }, null, Date.parse('2027-01-01T12:00:00Z'), { state: 'building' }), 'building');
