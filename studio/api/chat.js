@@ -190,7 +190,7 @@ function cardTool(name, args, validatedPlan = null) {
 
 
 async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, instruction = null) {
-  const response = await fetch(modelConfig.api_base_url.replace(/\\/+$/, '') + '/chat/completions', {
+  const response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -253,7 +253,7 @@ export default async function handler(req, res) {
     let cost = 0, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0;
     for (let turn = 0; turn < 8; turn++) {
       progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
-      const r = await fetch(modelConfig.api_base_url.replace(/\\/+$/, '') + '/chat/completions', {
+      const r = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
         body: JSON.stringify({
