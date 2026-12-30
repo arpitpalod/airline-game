@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { calculateRequestReservation, extractGenerationId, isDefinitiveProviderRejection, requestFingerprint } from './build-meter.js';
-import { calculateModelCostInr, recordStudioModelHealth } from './provider-registry.js';
+import { calculateModelCostInr, recordStudioModelHealth, getStudioModel, selectStudioModel } from './provider-registry.js';
 import { getBuildSessionByToken, reserveBuildSpend, settleBuildSpend } from './build-ledger-store.js';
 
 async function readBody(req, limit = 20 * 1024 * 1024) {
@@ -107,125 +107,172 @@ async function proxyModels(req, res, session) {
 }
 async function proxyCompletion(req, res, session, body) {
   rejectUnsupported(body, session);
-  const pricing = providerPricing(session);
-  const reservation = calculateRequestReservation({
-    body, pricing,
-    childSpent: Number(session.spent_inr || 0),
-    childReserved: Number(session.reserved_inr || 0),
-    masterSpent: Number(session.master_spent_inr || 0),
-    masterReserved: Number(session.master_reserved_inr || 0),
-    childCap: Number(session.child_cap_inr),
-    masterCap: Number(session.master_cap_inr)
-  });
-  const requestId = randomUUID();
-  console.info('Build model request limits', JSON.stringify({
-    issue_number: session.issue_number, provider: session.provider, model: session.model,
-    requested_output_tokens: reservation.requested_output_tokens,
-    forwarded_output_tokens: reservation.output_token_limit, currency: 'INR'
-  }));
-  if (reservation.warning) console.warn('Build budget warning: this request takes usage above 70% of the child or master allowance.');
-  const requestBody = { ...reservation.forwardedBody, model: session.provider_model_id };
-  await reserveBuildSpend({
-    issue_number: Number(session.issue_number), child_key: session.child_key,
-    session_id: session.session_id, request_id: requestId, request_hash: requestFingerprint(body),
-    reserved_inr: reservation.reservation, model: session.model,
-    workflow_run_id: session.workflow_run_id, run_attempt: session.run_attempt
-  });
+  const remainingApprovedInr = Math.max(0, Math.min(
+    Number(session.child_cap_inr) * 0.85 - Number(session.spent_inr || 0) - Number(session.reserved_inr || 0),
+    Number(session.master_cap_inr) * 0.85 - Number(session.master_spent_inr || 0) - Number(session.master_reserved_inr || 0)
+  ));
+  const candidates = [session.model];
+  const excluded = [session.model];
+  for (let retry = 0; retry < 2; retry++) {
+    try {
+      const alternative = await selectStudioModel({ mode: 'build', maxBudgetInr: remainingApprovedInr, exclude: excluded });
+      candidates.push(alternative.model_ref);
+      excluded.push(alternative.model_ref);
+    } catch { break; }
+  }
 
-  let upstream;
-  const requestStarted = Date.now();
-  try {
-    upstream = await fetch(session.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + session.provider_api_key, 'Content-Type': 'application/json',
-        Accept: body.stream ? 'text/event-stream' : 'application/json'
-      },
-      body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(250_000)
+  let lastDefinitiveFailure = null;
+  for (let attempt = 0; attempt < candidates.length && attempt < 3; attempt++) {
+    const modelRef = candidates[attempt];
+    let modelConfig;
+    try {
+      modelConfig = modelRef === session.model ? session : { ...session, ...(await getStudioModel(modelRef)), model: modelRef };
+    } catch (error) {
+      if (attempt < candidates.length - 1) continue;
+      throw error;
+    }
+    const pricing = providerPricing(modelConfig);
+    const reservation = calculateRequestReservation({
+      body, pricing,
+      childSpent: Number(session.spent_inr || 0),
+      childReserved: Number(session.reserved_inr || 0),
+      masterSpent: Number(session.master_spent_inr || 0),
+      masterReserved: Number(session.master_reserved_inr || 0),
+      childCap: Number(session.child_cap_inr),
+      masterCap: Number(session.master_cap_inr)
     });
-  } catch (error) {
-    await recordStudioModelHealth(session, false, null, Date.now() - requestStarted).catch(() => {});
-    await settle(requestId, null, null, null, session.provider);
-    throw new Error('Provider request outcome is unknown. Its INR reservation remains locked and this build is blocked: ' + String(error?.message || error));
-  }
-
-  if (!upstream.ok) {
-    await recordStudioModelHealth(session, false, upstream.status, Date.now() - requestStarted).catch(() => {});
-    const text = await upstream.text();
-    let payload; try { payload = JSON.parse(text); } catch {}
-    const generationId = extractGenerationId(payload);
-    const cost = await reconcileCost(session, payload, generationId);
-    if (!cost && isDefinitiveProviderRejection({ status: upstream.status, payload })) {
-      const rejection = { status: upstream.status, message: String(payload?.error?.message || payload?.message || 'Provider rejected request before generation.').slice(0, 500) };
-      await settle(requestId, { total_inr: 0, tax_inr: 0 }, null, null, session.provider, rejection);
-    } else {
-      await settle(requestId, cost, generationId, payload?.usage, session.provider);
+    const requestId = randomUUID();
+    console.info('Build model request limits', JSON.stringify({
+      issue_number: session.issue_number, provider: modelConfig.provider, model: modelRef,
+      attempt: attempt + 1, max_attempts: 3,
+      requested_output_tokens: reservation.requested_output_tokens,
+      forwarded_output_tokens: reservation.output_token_limit, currency: 'INR'
+    }));
+    if (reservation.warning) console.warn('Build budget warning: this request takes usage above 70% of the child or master allowance.');
+    const requestBody = { ...reservation.forwardedBody, model: modelRef };
+    try {
+      await reserveBuildSpend({
+        issue_number: Number(session.issue_number), child_key: session.child_key,
+        session_id: session.session_id, request_id: requestId,
+        request_hash: requestFingerprint({ ...body, model: modelRef }),
+        reserved_inr: reservation.reservation, model: modelRef,
+        workflow_run_id: session.workflow_run_id, run_attempt: session.run_attempt,
+        attempt: attempt + 1
+      });
+    } catch (error) {
+      const message = String(error?.message || error);
+      if (attempt < candidates.length - 1 && /85% budget approval threshold|remaining approved INR budget/i.test(message)) continue;
+      throw error;
     }
+
+    let upstream;
+    const requestStarted = Date.now();
+    try {
+      upstream = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + modelConfig.provider_api_key, 'Content-Type': 'application/json',
+          Accept: body.stream ? 'text/event-stream' : 'application/json'
+        },
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(250_000)
+      });
+    } catch (error) {
+      await recordStudioModelHealth(modelConfig, false, null, Date.now() - requestStarted).catch(() => {});
+      await settle(requestId, null, null, null, modelConfig.provider);
+      throw new Error('Provider request outcome is unknown. Its INR reservation remains locked and this build is blocked: ' + String(error?.message || error));
+    }
+
+    if (!upstream.ok) {
+      await recordStudioModelHealth(modelConfig, false, upstream.status, Date.now() - requestStarted).catch(() => {});
+      const text = await upstream.text();
+      let payload; try { payload = JSON.parse(text); } catch {}
+      const generationId = extractGenerationId(payload);
+      const usage = payload?.usage || null;
+      const cost = await reconcileCost(modelConfig, payload, generationId);
+      if (!cost && isDefinitiveProviderRejection({ status: upstream.status, payload, usage })) {
+        const rejection = { status: upstream.status, message: String(payload?.error?.message || payload?.message || 'Provider rejected request before generation.').slice(0, 500) };
+        await settle(requestId, { total_inr: 0, tax_inr: 0 }, null, null, modelConfig.provider, rejection);
+        lastDefinitiveFailure = { status: upstream.status, contentType: upstream.headers.get('content-type') || 'application/json', text };
+        if (attempt < candidates.length - 1 && attempt < 2) continue;
+      } else {
+        await settle(requestId, cost, generationId, usage, modelConfig.provider);
+        res.statusCode = upstream.status;
+        res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
+        res.end(text);
+        return;
+      }
+      continue;
+    }
+
+    if (!body.stream) {
+      await recordStudioModelHealth(modelConfig, true, upstream.status, Date.now() - requestStarted).catch(() => {});
+      const text = await upstream.text();
+      let payload; try { payload = JSON.parse(text); } catch { payload = null; }
+      const generationId = extractGenerationId(payload);
+      const cost = await reconcileCost(modelConfig, payload, generationId);
+      await settle(requestId, cost, generationId, payload?.usage, modelConfig.provider);
+      res.statusCode = upstream.status;
+      res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.end(text);
+      return;
+    }
+
+    await recordStudioModelHealth(modelConfig, true, upstream.status, Date.now() - requestStarted).catch(() => {});
     res.statusCode = upstream.status;
-    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
-    res.end(text);
-    return;
-  }
-
-  if (!body.stream) {
-    await recordStudioModelHealth(session, true, upstream.status, Date.now() - requestStarted).catch(() => {});
-    const text = await upstream.text();
-    let payload; try { payload = JSON.parse(text); } catch { payload = null; }
-    const generationId = extractGenerationId(payload);
-    const cost = await reconcileCost(session, payload, generationId);
-    await settle(requestId, cost, generationId, payload?.usage, session.provider);
-    res.statusCode = upstream.status;
-    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.end(text);
-    return;
-  }
-
-  res.statusCode = upstream.status;
-  res.setHeader('Content-Type', upstream.headers.get('content-type') || 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders?.();
-  const reader = upstream.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '', generationId = null, usage = null;
-  const consume = chunk => {
-    buffer += chunk.replace(/\r\n/g, '\n');
-    const events = buffer.split('\n\n');
-    buffer = events.pop() || '';
-    for (const event of events) for (const line of event.split('\n')) {
-      if (!line.startsWith('data:')) continue;
-      const value = line.slice(5).trim();
-      if (!value || value === '[DONE]') continue;
-      try {
-        const payload = JSON.parse(value);
-        generationId = extractGenerationId(payload) || generationId;
-        if (payload.usage) usage = { ...(usage || {}), ...payload.usage };
-      } catch {}
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+    const reader = upstream.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '', generationId = null, usage = null;
+    const consume = chunk => {
+      buffer += chunk.replace(/\r\n/g, '\n');
+      const events = buffer.split('\n\n');
+      buffer = events.pop() || '';
+      for (const event of events) for (const line of event.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        const value = line.slice(5).trim();
+        if (!value || value === '[DONE]') continue;
+        try {
+          const payload = JSON.parse(value);
+          generationId = extractGenerationId(payload) || generationId;
+          if (payload.usage) usage = { ...(usage || {}), ...payload.usage };
+        } catch {}
+      }
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        consume(chunk);
+        if (!res.destroyed) res.write(Buffer.from(chunk));
+      }
+      const tail = decoder.decode();
+      if (tail) { consume(tail); if (!res.destroyed) res.write(tail); }
+      if (buffer.trim()) { const last = buffer; buffer = ''; consume(last + '\n\n'); }
+    } catch (error) {
+      await recordStudioModelHealth(modelConfig, false, upstream.status, Date.now() - requestStarted).catch(() => {});
+      await settle(requestId, null, generationId, usage, modelConfig.provider);
+      if (!res.destroyed) res.end();
+      throw error;
     }
-  };
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      const chunk = decoder.decode(value, { stream: true });
-      consume(chunk);
-      if (!res.destroyed) res.write(Buffer.from(chunk));
-    }
-    const tail = decoder.decode();
-    if (tail) { consume(tail); if (!res.destroyed) res.write(tail); }
-    if (buffer.trim()) { const last = buffer; buffer = ''; consume(last + '\n\n'); }
-  } catch (error) {
-    await recordStudioModelHealth(session, false, upstream.status, Date.now() - requestStarted).catch(() => {});
-    await settle(requestId, null, generationId, usage, session.provider);
+    const cost = await reconcileCost(modelConfig, { usage }, generationId);
+    await settle(requestId, cost, generationId, usage, modelConfig.provider);
     if (!res.destroyed) res.end();
-    throw error;
+    return;
   }
-  await recordStudioModelHealth(session, true, upstream.status, Date.now() - requestStarted).catch(() => {});
-  const cost = await reconcileCost(session, { usage }, generationId);
-  await settle(requestId, cost, generationId, usage, session.provider);
-  if (!res.destroyed) res.end();
+
+  if (lastDefinitiveFailure) {
+    res.statusCode = lastDefinitiveFailure.status;
+    res.setHeader('Content-Type', lastDefinitiveFailure.contentType);
+    res.end(lastDefinitiveFailure.text);
+    return;
+  }
+  throw new Error('No eligible provider/model remains within the approved INR budget.');
 }
 
 export async function handleOpenRouterGateway(req, res, route) {
