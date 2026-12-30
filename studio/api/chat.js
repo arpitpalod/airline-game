@@ -149,7 +149,7 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
   for (let round = 0; round < maxRounds; round++) {
     progress('Specialist investigating', investigator + ' · pass ' + (round + 1) + '/' + maxRounds);
     const started = Date.now();
-    const response = await fetch(modelConfig.api_base_url.replace(/\\/+$/, '') + '/chat/completions', {
+    const response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -417,7 +417,7 @@ export default async function handler(req, res) {
           }
           return res.end();
         }
-        if (!cards.length && !questions && /(?:create|make|draft|propose) (?:a )?build card|add (?:this|it|the card) (?:to|into) (?:the )?backlog|build card:/i.test(String([...messages].reverse().find(m => m?.role === 'user')?.content || '')))) {
+        if (!cards.length && !questions && /(?:create|make|draft|propose) (?:a )?build card|add (?:this|it|the card) (?:to|into) (?:the )?backlog|build card:/i.test(String([...messages].reverse().find(m => m?.role === 'user')?.content || ''))) {
           const recovered = await recoverExplicitCardProposal(modelConfig, chat, message);
           cards = recovered.cards;
           cost += recovered.cost;
