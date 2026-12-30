@@ -607,7 +607,7 @@ $('send').onclick = () => busy($('send'), async () => {
     requestPayload = { request_id: userMessage.id, conversation_id: activeConversationId, model: $('model').value, messages: null, browserInspectionEnabled };
     await api('/api/conversations/' + activeConversationId + '/messages', { messages: [userMessage] });
     msgs.push({ role: 'user', content: text }); add(text, 'u'); wait = add('Thinking…');
-    requestPayload.messages = msgs;
+    requestPayload.messages = msgs.map(message => ({ ...message }));
     const result = await streamChat(requestPayload, wait);
     await applyChatResult(result, wait, requestPayload);
   } catch (error) {
@@ -635,7 +635,7 @@ async function applyChatResult(result, wait, payload) {
     return;
   }
   const assistantContent = result.reply + questionnaireTranscript(result.questions);
-  msgs.push({ role: 'assistant', content: assistantContent });
+  if (activeConversationId === payload.conversation_id) msgs.push({ role: 'assistant', content: assistantContent });
   spent += result.cost || 0; store('spent', spent);
   wait.textContent = result.reply;
   renderQuestionnaire(wait, result.questions);
