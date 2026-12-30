@@ -646,6 +646,7 @@ $('send').onclick = () => busy($('send'), async () => {
     if (wait) {
       wait.classList.remove('activity');
       if (error.serverFailure) {
+        markChatRequestPending(requestPayload, false);
         wait.textContent = 'Studio could not complete this request. ' + error.message + '\nNo automatic model retry was made.';
       } else {
         markChatRequestPending(requestPayload, true);
@@ -696,6 +697,7 @@ function showChatRequestStatus(wait, payload) {
     } catch (error) {
       wait.classList.remove('activity');
       if (error.serverFailure) {
+        markChatRequestPending(payload, false);
         wait.textContent = 'Studio could not complete this request. ' + error.message + '\nNo automatic model retry was made.';
       } else {
         markChatRequestPending(payload, true);
