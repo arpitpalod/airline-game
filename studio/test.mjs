@@ -502,7 +502,9 @@ assert.ok(providerRegistry.includes('calculateModelCostInr'), 'Provider token us
 assert.ok(providerRegistry.includes('selectStudioModel') && providerRegistry.includes('health_successes'), 'Auto selection balances cost, capability and observed reliability.');
 assert.ok(providerRegistry.includes('resolveStudioModelRef') && providerRegistry.includes('default_build_model_ref') && providerRegistry.includes('provider_model_id=$1'), 'Default and legacy model references resolve from the Supabase catalogue.');
 assert.ok(providerRegistry.includes('BUILD_BUDGETS.usd_inr_fixed_rate'), 'Provider metering fails closed if the frozen FX rate changes.');
-assert.ok(providerRegistry.includes("interval '24 hours'") && providerRegistry.includes('pricing_stale=true'), 'Pricing refresh is daily and retains last-known rates on failure.');
+const providerMigration = readFileSync(new URL('../supabase/migrations/0091_studio_provider_catalogue_inr.sql', import.meta.url), 'utf8');
+assert.ok(providerMigration.includes("interval '24 hours'") && providerMigration.includes('pricing_stale=true'), 'Supabase pricing claims are daily and mark last-known rates stale before refresh.');
+assert.ok(providerRegistry.includes('mark_provider_pricing_stale') && providerRegistry.includes('retained last-known rates'), 'A failed provider refresh retains its previous INR rates and marks them stale.');
 assert.ok(!providerRegistry.includes('UPDATE studio_private.studio_model_catalogue'), 'Runtime pricing writes use narrow SECURITY DEFINER functions, not table-wide UPDATE grants.');
 assert.ok(!modelApi.includes('openrouter.ai/api/v1/models'), 'The model picker is not hard-wired to OpenRouter.');
 const providerChatApi = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
