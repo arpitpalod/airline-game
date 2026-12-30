@@ -381,7 +381,7 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
   const systemMessage = chat[0]?.role === 'system' ? chat[0] : { role: 'system', content: SYSTEM };
   let response;
   try {
-    response = await fetch(modelConfig.api_base_url.replace(/\\/+$/, '') + '/chat/completions', {
+    response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
     method: 'POST',
     signal: requestSignal(deadline),
     headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
