@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { createHash, randomUUID } from 'node:crypto';
 import { getStudioModel } from './provider-registry.js';
+import { BUILD_BUDGETS } from './build-governance.js';
 
 const { Pool } = pg;
 const OWNER = 'studio-owner';
@@ -123,7 +124,14 @@ export async function startBuildSession(input) {
     || typeof input.model !== 'string' || !input.model.trim() || input.model.length > 200) {
     throw new Error('Invalid build gateway session request.');
   }
-  const modelConfig = await getStudioModel(input.model);
+  const overview = await getBuildLedgerOverview(issueNumber);
+  const existingTask = overview.tasks.find(item => item.child_key === childKey);
+  const childCap = Number(existingTask?.child_cap_inr ?? BUILD_BUDGETS.child_hard_cap);
+  const masterCap = Number(overview.run?.master_cap_inr ?? BUILD_BUDGETS.master_hard_cap);
+  const childUsed = Number(existingTask?.spent_inr || 0) + Number(existingTask?.reserved_inr || 0);
+  const masterUsed = Number(overview.run?.master_spent_inr || 0) + Number(overview.run?.master_reserved_inr || 0);
+  const remainingApprovedInr = Math.max(0, Math.min(childCap * 0.85 - childUsed, masterCap * 0.85 - masterUsed));
+  const modelConfig = await getStudioModel(input.model, { mode: 'build', maxBudgetInr: remainingApprovedInr });
   if (!modelConfig.supports_tools) throw new Error('The selected model does not support the tool calling required by OpenCode builds.');
   const provider = modelConfig.provider;
   return transaction(async client => {
@@ -144,14 +152,14 @@ export async function startBuildSession(input) {
       INSERT INTO studio_private.build_gateway_sessions
         (id, build_run_id, task_id, token_hash, model, provider, workflow_run_id, run_attempt, expires_at)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-    `, [sessionId, run.id, task.id, hash, input.model, provider, runId, attempt, expires]);
+    `, [sessionId, run.id, task.id, hash, modelConfig.model_ref, provider, runId, attempt, expires]);
     const runUsed = Number(run.master_spent_inr) + Number(run.master_reserved_inr);
     const taskUsed = Number(task.spent_inr) + Number(task.reserved_inr);
     const runStartStatus = runUsed >= Number(run.master_cap_inr) * 0.85 ? 'approval_required' : runUsed >= Number(run.master_cap_inr) * 0.70 ? 'warning' : 'active';
     const taskStartStatus = taskUsed >= Number(task.child_cap_inr) * 0.85 ? 'approval_required' : taskUsed >= Number(task.child_cap_inr) * 0.70 ? 'warning' : 'active';
     await client.query('UPDATE studio_private.build_runs SET status=$2, updated_at=now() WHERE id=$1', [run.id, runStartStatus]);
     await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [task.id, taskStartStatus]);
-    return { session_id: sessionId, expires_at: expires.toISOString(), provider, model: input.model, provider_model_id: modelConfig.provider_model_id, context_tokens: modelConfig.context_tokens, ...(await snapshotRows(client, issueNumber, childKey)) };
+    return { session_id: sessionId, expires_at: expires.toISOString(), provider, model: modelConfig.model_ref, provider_model_id: modelConfig.provider_model_id, context_tokens: modelConfig.context_tokens, ...(await snapshotRows(client, issueNumber, childKey)) };
   });
 }
 
