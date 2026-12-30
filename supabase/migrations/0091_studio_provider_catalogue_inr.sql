@@ -23,7 +23,6 @@ CREATE TABLE IF NOT EXISTS studio_private.studio_model_catalogue (
   input_inr_per_million numeric(18,8) NOT NULL CHECK (input_inr_per_million >= 0),
   cached_input_inr_per_million numeric(18,8) NOT NULL DEFAULT 0 CHECK (cached_input_inr_per_million >= 0),
   output_inr_per_million numeric(18,8) NOT NULL CHECK (output_inr_per_million >= 0),
-  gst_rate numeric(6,5) NOT NULL CHECK (gst_rate >= 0 AND gst_rate <= 1),
   rate_includes_gst boolean NOT NULL DEFAULT false,
   pricing_updated_at timestamptz,
   pricing_stale boolean NOT NULL DEFAULT true,
