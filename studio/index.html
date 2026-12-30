@@ -754,9 +754,9 @@ function tone(c) {
   if (c.number) return 'orange';
   return 'dark';
 }
-function money(value) { return '$' + Number(value || 0).toFixed(3); }
+function money(value) { return '₹' + Number(value || 0).toFixed(2); }
 function costLabel(c) {
-  const cost = c.cost || { spent: 0, reserved: 0, cap: c.kind === 'master' ? 0.50 : 0.25 };
+  const cost = c.cost || { spent: 0, reserved: 0, cap: c.kind === 'master' ? 46.78625 : 23.393125 };
   const estimate = typeof c.estimated_cost === 'number' ? 'Est. ' + money(c.estimated_cost) + ' · ' : '';
   return estimate + 'Spent ' + money(cost.spent) + ' · reserved ' + money(cost.reserved) + ' · cap ' + money(cost.cap);
 }
@@ -862,7 +862,7 @@ function open_(c) {
   if (c.pr?.url) { const link = el('a', 'Open Pull Request'); link.href = c.pr.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; sheet.append(link, el('br')); }
   if (c.progress?.run_url) { const run = el('a', 'View workflow run'); run.href = c.progress.run_url; run.target = '_blank'; run.rel = 'noopener noreferrer'; sheet.append(run, el('br')); }
   if (c.kind === 'master' && c.stage === 'backlog') {
-    const build = button(c.wait ? 'Blocked by overlapping build' : 'Build master', () => act({ action: 'build', number: c.number }, 'Start this master build? Model usage is metered against its $0.50 budget.'));
+    const build = button(c.wait ? 'Blocked by overlapping build' : 'Build master', () => act({ action: 'build', number: c.number }, 'Start this master build? Model usage is metered against its ₹46.79 budget.'));
     build.disabled = !!c.wait; sheet.append(build);
   }
   if (c.kind === 'master' && c.stage === 'failed') {
@@ -928,7 +928,7 @@ function masterPanel(c) {
   panel.append(summary);
   const actions = el('div', '', 'master-actions');
   if (c.stage === 'backlog') {
-    const build = button(c.wait ? 'Blocked by overlapping build' : 'Build master', () => act({ action: 'build', number: c.number }, 'Start this master build? Model usage is metered against its $0.50 budget.'));
+    const build = button(c.wait ? 'Blocked by overlapping build' : 'Build master', () => act({ action: 'build', number: c.number }, 'Start this master build? Model usage is metered against its ₹46.79 budget.'));
     build.disabled = !!c.wait; actions.append(build);
   }
   if (c.stage === 'failed') {
