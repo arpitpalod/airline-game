@@ -395,6 +395,7 @@ assert.ok(!buildWorkflow.includes('secrets.OPENROUTER_API_KEY'), 'The real OpenR
 assert.ok(!buildWorkflow.includes('OPENROUTER_API_KEY'), 'The build runner must not receive any provider credential.');
 assert.ok(buildWorkflow.includes('STUDIO_GATEWAY_TOKEN') && buildWorkflow.includes('@opencode/ai/providers/openai-compatible'), 'OpenCode uses the provider-neutral Studio gateway.');
 assert.ok(buildWorkflow.includes('MODEL_REF=$RESOLVED_MODEL_REF'), 'The model selected by Auto is resolved before OpenCode starts.');
+assert.ok(buildWorkflow.includes('MODEL_REF="${MODEL_REF:-default}"'), 'The workflow delegates its default model choice to Supabase.');
 assert.ok(!buildWorkflow.includes('OPENROUTER_MANAGEMENT_KEY'));
 assert.ok(!buildWorkflow.includes('8766'), 'No runner-local gateway may share the OpenCode runner account.');
 
@@ -491,6 +492,7 @@ assert.ok(providerRegistry.includes('read_studio_provider_secret'), 'Provider cr
 assert.ok(providerRegistry.includes('default_chat_model_ref') && providerRegistry.includes('default_build_model_ref'), 'Chat and build defaults are independently configurable.');
 assert.ok(providerRegistry.includes('calculateModelCostInr'), 'Provider token usage is accounted for in INR.');
 assert.ok(providerRegistry.includes('selectStudioModel') && providerRegistry.includes('health_successes'), 'Auto selection balances cost, capability and observed reliability.');
+assert.ok(providerRegistry.includes('resolveStudioModelRef') && providerRegistry.includes('default_build_model_ref') && providerRegistry.includes('provider_model_id=$1'), 'Default and legacy model references resolve from the Supabase catalogue.');
 assert.ok(providerRegistry.includes('BUILD_BUDGETS.usd_inr_fixed_rate'), 'Provider metering fails closed if the frozen FX rate changes.');
 assert.ok(providerRegistry.includes("interval '24 hours'") && providerRegistry.includes('pricing_stale=true'), 'Pricing refresh is daily and retains last-known rates on failure.');
 assert.ok(!providerRegistry.includes('UPDATE studio_private.studio_model_catalogue'), 'Runtime pricing writes use narrow SECURITY DEFINER functions, not table-wide UPDATE grants.');
