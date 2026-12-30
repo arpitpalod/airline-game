@@ -151,7 +151,7 @@ export async function startBuildSession(input) {
     const taskStartStatus = taskUsed >= Number(task.child_cap_inr) * 0.85 ? 'approval_required' : taskUsed >= Number(task.child_cap_inr) * 0.70 ? 'warning' : 'active';
     await client.query('UPDATE studio_private.build_runs SET status=$2, updated_at=now() WHERE id=$1', [run.id, runStartStatus]);
     await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [task.id, taskStartStatus]);
-    return { session_id: sessionId, expires_at: expires.toISOString(), ...(await snapshotRows(client, issueNumber, childKey)) };
+    return { session_id: sessionId, expires_at: expires.toISOString(), provider, model: input.model, provider_model_id: modelConfig.provider_model_id, context_tokens: modelConfig.context_tokens, ...(await snapshotRows(client, issueNumber, childKey)) };
   });
 }
 
