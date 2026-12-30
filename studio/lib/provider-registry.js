@@ -112,7 +112,7 @@ export async function listStudioModels() {
       const taxLabel = Number(row.gst_rate) > 0 && !row.rate_includes_gst ? ' + GST' : '';
       return {
         id: row.provider + '::' + row.model_key,
-        name: row.display_name + ' · ₹' + input + '/₹' + output + ' per 1M' + taxLabel
+        name: row.provider[0].toUpperCase() + row.provider.slice(1) + ' · ' + row.display_name + ' · ₹' + input + '/₹' + output + ' per 1M' + taxLabel
           + (row.pricing_stale ? ' · last-known rate' : ''),
         provider: row.provider,
         context_tokens: row.context_tokens,
