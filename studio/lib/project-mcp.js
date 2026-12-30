@@ -215,6 +215,19 @@ export function createProjectMcpServer() {
     try { return textResult(await searchProjectMemory(query, category || null)); } catch (error) { return errorResult(error); }
   });
 
+  server.registerTool('inspect_project_workflow_run', {
+    description: 'Inspect one GitHub Actions run and its jobs, including step-level status. Read-only; does not rerun or cancel workflows.',
+    inputSchema: z.object({ run_id: z.number().int().positive() })
+  }, async ({ run_id }) => {
+    try {
+      const [run, jobs] = await Promise.all([gh('/actions/runs/' + run_id), gh('/actions/runs/' + run_id + '/jobs?per_page=100')]);
+      return textResult({
+        run: { id: run.id, name: run.name, event: run.event, status: run.status, conclusion: run.conclusion, branch: run.head_branch, head_sha: run.head_sha, url: run.html_url, created_at: run.created_at, updated_at: run.updated_at },
+        jobs: (jobs.jobs || []).map(job => ({ id: job.id, name: job.name, status: job.status, conclusion: job.conclusion, started_at: job.started_at, completed_at: job.completed_at, steps: (job.steps || []).map(step => ({ name: step.name, status: step.status, conclusion: step.conclusion })) }))
+      });
+    } catch (error) { return errorResult(error); }
+  });
+
   server.registerTool('get_build_governance', {
     description: 'Return the shared versioned build budget policy, task phases, checkpoints and enforcement status. Use before planning or implementing any Studio build. This is policy metadata; do not claim runtime hard-stop enforcement unless enforcement_status says enforced.',
     inputSchema: z.object({})
