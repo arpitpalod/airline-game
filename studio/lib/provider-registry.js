@@ -90,7 +90,9 @@ function priceNumber(value) {
   if (typeof value === 'object') {
     value = value.per_million_tokens ?? value.per_million ?? value.amount ?? value.value;
   }
-  const parsed = Number(String(value).replace(/[^0-9.eE+-]/g, ''));
+  const cleaned = String(value).replace(/[^0-9.eE+-]/g, '');
+  if (!cleaned) return null;
+  const parsed = Number(cleaned);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 function pickPrice(pricing, names) {
@@ -273,9 +275,11 @@ export async function selectStudioModel({ mode = 'chat', maxBudgetInr = null, ex
     ) / 1_000_000;
     const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
     const capabilityDefault = row.context_tokens ? Math.min(1, Number(row.context_tokens) / 1_048_576) : 0.5;
-    const capability = Math.max(0, Math.min(1, Number(metadata.capability_score ?? capabilityDefault)));
+    const capabilityValue = Number(metadata.capability_score ?? capabilityDefault);
+    const capability = Number.isFinite(capabilityValue) ? Math.max(0, Math.min(1, capabilityValue)) : capabilityDefault;
     const observedReliability = (Number(row.health_successes) + 2.5) / (Number(row.health_total) + 5);
-    const reliability = Math.max(0, Math.min(1, Number(row.health_total) ? observedReliability : (metadata.reliability_score ?? 0.5)));
+    const reliabilityValue = Number(Number(row.health_total) ? observedReliability : (metadata.reliability_score ?? 0.5));
+    const reliability = Number.isFinite(reliabilityValue) ? Math.max(0, Math.min(1, reliabilityValue)) : 0.5;
     return { row, estimated, capability, reliability };
   }).filter(item => Number.isFinite(item.estimated)
     && !exclude.includes(item.row.provider + '::' + item.row.model_key)
