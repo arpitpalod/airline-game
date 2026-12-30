@@ -363,16 +363,18 @@ function cardTool(name, args, validatedPlan = null) {
 
 async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, instruction = null, validatedPlan = null, deadline = Date.now() + 240_000) {
   const requestStarted = Date.now();
-  const response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
+  const recoveryInstruction = instruction || 'The owner explicitly supplied a build request, but you did not return a structured card. Convert the owner request into one or more complete build cards now. Preserve the stated scope, constraints, risks, files and database caveats. Do not invent extra requirements. You MUST call propose_cards; do not answer in prose.';
+  const systemMessage = chat[0]?.role === 'system' ? chat[0] : { role: 'system', content: SYSTEM };
+  const response = await fetch(modelConfig.api_base_url.replace(/\\/+$/, '') + '/chat/completions', {
     method: 'POST',
     signal: requestSignal(deadline),
     headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: modelConfig.provider_model_id,
       messages: [
-        ...chat,
-        finalMessage,
-        { role: 'system', content: instruction || 'The owner explicitly supplied a build request, but you did not return a structured card. Convert the owner request into one or more complete build cards now. Preserve the stated scope, constraints, risks, files and database caveats. Do not invent extra requirements. You MUST call propose_cards; do not answer in prose.' }
+        { ...systemMessage, content: String(systemMessage.content || SYSTEM) + '\n\n' + recoveryInstruction },
+        ...chat.slice(systemMessage === chat[0] ? 1 : 0),
+        finalMessage
       ],
       tools: [proposeCardsTool],
       tool_choice: { type: 'function', function: { name: 'propose_cards' } },
