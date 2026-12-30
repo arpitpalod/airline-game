@@ -31,7 +31,7 @@ try {
   const names = new Set(tools.map(tool => tool.name));
   for (const name of [
     'project_map', 'search_project', 'search_project_documents', 'search_project_memory', 'list_files', 'search_file',
-    'read_file', 'get_database_catalogue', 'inspect_database', 'search_database_context', 'search_business_dictionary', 'inspect_business_dictionary', 'query_database', 'list_project_issues', 'inspect_project_issue', 'list_project_pull_requests', 'inspect_project_pull_request', 'list_project_workflow_runs', 'inspect_project_workflow_run'
+    'read_file', 'get_database_catalogue', 'inspect_database', 'search_database_context', 'search_business_dictionary', 'inspect_business_dictionary', 'query_database', 'list_project_issues', 'inspect_project_issue', 'list_project_pull_requests', 'inspect_project_pull_request', 'list_project_workflow_runs', 'inspect_project_workflow_run', 'inspect_production_game'
   ]) assert.ok(names.has(name), 'MCP server exposes ' + name);
   assert.ok(tools.find(tool => tool.name === 'query_database').description.includes('READ ONLY'));
   assert.ok(!names.has('cancel_workflow_run'), 'Chat MCP does not expose workflow cancellation');

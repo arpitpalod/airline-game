@@ -7,7 +7,7 @@ button,select,textarea{font:inherit;color:inherit}button{cursor:pointer;border:1
 .app{height:100dvh;display:grid;grid-template-columns:248px minmax(0,1fr);grid-template-rows:58px minmax(0,1fr)}
 header{grid-column:1/3;grid-row:1;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid #ffffff10;background:#212121;z-index:3}
 .brand{display:flex;align-items:center;gap:10px;min-width:0}.brandmark{width:30px;height:30px;display:grid;place-items:center;border-radius:9px;background:#343434;font-size:16px}.brandname{font-size:14px;font-weight:700;letter-spacing:-.25px}.brandname span{color:#aaa}.brandtag{display:none}
-.controls{display:flex;align-items:center;gap:8px;margin-left:auto}select{background:#292929;border:1px solid #454545;border-radius:9px;padding:8px 30px 8px 11px;max-width:220px;min-width:0;outline:none;color:#ddd}select:focus,textarea:focus{border-color:#777;outline:none}
+.controls{display:flex;align-items:center;gap:8px;margin-left:auto}#browserToggle{display:inline-flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid #454545;border-radius:9px;background:#292929;color:#aaa;font-size:11px;white-space:nowrap}#browserToggle[aria-pressed="true"]{border-color:#547a66;color:#b7dec9}#browserToggle .switch-dot{width:7px;height:7px;border-radius:50%;background:#777}#browserToggle[aria-pressed="true"] .switch-dot{background:#69b99a}select{background:#292929;border:1px solid #454545;border-radius:9px;padding:8px 30px 8px 11px;max-width:220px;min-width:0;outline:none;color:#ddd}select:focus,textarea:focus{border-color:#777;outline:none}
 #tab{background:#303030;border:1px solid #484848;color:#eee}#tab:hover{background:#3a3a3a}#clear{background:#262626;border:1px solid #3d3d3d;color:#e5e5e5}
 .sidebar{grid-column:1;grid-row:2;min-height:0;background:#171717;border-right:1px solid #ffffff0d;padding:14px 12px;display:flex;flex-direction:column;gap:8px}
 .sidebar button{width:100%;text-align:left;display:flex;align-items:center;gap:10px;padding:11px 12px;color:#d4d4d4}.sidebar button:hover{background:#292929}.sidebar button.active{background:#303030;border:1px solid #4a4a4a;color:#fff}.historybuild{display:flex;flex-direction:column;gap:9px}.historybuild .historyitem{width:100%;text-align:left;padding:13px;border:1px solid #3d3d3d;border-radius:11px;background:#292929;white-space:pre-line;line-height:1.45}.historybuild .muted{color:var(--muted);font-size:12px}.historybuild .assessment{margin:12px 0;padding:13px;border:1px solid #444;border-radius:11px;background:#292929;white-space:pre-wrap;line-height:1.6}.historybuild .danger{color:#f0b3b7}.side-label{margin:19px 10px 5px;color:#858585;font-size:11px;font-weight:600;letter-spacing:.5px}.side-foot{margin-top:auto;padding:12px 10px;color:#777;font-size:11px;line-height:1.5}
@@ -169,7 +169,7 @@ dialog{width:min(92vw,520px);max-height:85dvh;overflow:auto;padding:22px;border:
 @media(min-width:701px){.sidebar #clear{background:#272727;border:1px solid #3d3d3d}.sidebar #historyBtn{border:1px solid #383838}}
 </style>
 <div class="app">
-<header><div class="brand"><div class="brandmark">✈</div><div><div class="brandname">Airline Studio</div></div></div><div class="controls"><select id="model" aria-label="AI model"></select><button id="tab">Build board</button></div></header>
+<header><div class="brand"><div class="brandmark">✈</div><div><div class="brandname">Airline Studio</div></div></div><div class="controls"><button id="browserToggle" type="button" aria-pressed="false" title="Enable or disable billable Production browser sessions"><span class="switch-dot"></span><span id="browserToggleLabel">Browser OFF</span></button><select id="model" aria-label="AI model"></select><button id="tab">Build board</button></div></header>
 <aside class="sidebar"><button id="clear">＋ &nbsp; New chat</button><button id="historyBtn">◷ &nbsp; Chat history</button><button id="buildHistoryBtn">▤ &nbsp; Build history</button><button id="docsBtn">⌕ &nbsp; Knowledge</button><div class="side-label">YOUR WORKSPACE</div><div class="side-foot">Private airline development workspace<br>Ideas → reviewed changes → releases</div></aside>
 <section class="workspace"><div id="notice" role="status" aria-live="polite" hidden></div><main id="log"></main><section id="board" hidden></section><footer id="foot"><div class="composer"><textarea id="box" rows="1" placeholder="Message Airline Studio…"></textarea><button id="send" aria-label="Send message">↑</button></div></footer></section>
 <dialog id="sheet"></dialog><dialog id="history"></dialog><section id="buildHistoryView" hidden aria-label="Build history"></section><section id="projectDocsView" hidden aria-label="Project knowledge"></section>
@@ -180,6 +180,21 @@ let msgs = [];
 let defaultChatModel = null, defaultBuildModel = null;
 let activeConversationId = store('activeConversation') || '';
 let spent = +store('spent') || 0;
+let browserInspectionEnabled = store('browserInspectionEnabled') === 'true';
+function renderBrowserToggle() {
+  const toggle = $('browserToggle');
+  if (!toggle) return;
+  toggle.setAttribute('aria-pressed', browserInspectionEnabled ? 'true' : 'false');
+  $('browserToggleLabel').textContent = 'Browser ' + (browserInspectionEnabled ? 'ON' : 'OFF');
+  toggle.title = browserInspectionEnabled ? 'Production browser inspection is enabled and may incur Vercel Sandbox usage.' : 'Production browser inspection is disabled. No browser Sandbox will be created.';
+}
+renderBrowserToggle();
+$('browserToggle').onclick = () => {
+  browserInspectionEnabled = !browserInspectionEnabled;
+  store('browserInspectionEnabled', String(browserInspectionEnabled));
+  renderBrowserToggle();
+  notice(browserInspectionEnabled ? 'Production browser inspection enabled. Game investigations may create a billable Vercel Sandbox.' : 'Production browser inspection disabled. Game investigations will not create a Sandbox.', false);
+};
 function notice(message, error = false) { const n = $('notice'); n.hidden = false; n.textContent = message; n.className = error ? 'error' : 'info' }
 function add(text, cls = '') { const d = document.createElement('div'); d.className = 'm ' + cls; d.textContent = text; $('log').append(d); d.scrollIntoView(); return d }
 async function api(url, body, method) { const options = body === undefined ? (method ? { method } : {}) : { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }; const r = await fetch(url, options); const d = await r.json().catch(() => ({ error: 'Server problem (' + r.status + ')' })); if (!r.ok) throw Error(d.error); return d }
@@ -591,7 +606,7 @@ $('send').onclick = () => busy($('send'), async () => {
     const userMessage = { id: crypto.randomUUID(), role: 'user', content: text, model: $('model').value };
     await api('/api/conversations/' + activeConversationId + '/messages', { messages: [userMessage] });
     msgs.push({ role: 'user', content: text }); add(text, 'u'); wait = add('Thinking…');
-    const d = await streamChat({ model: $('model').value, messages: msgs }, wait);
+    const d = await streamChat({ model: $('model').value, messages: msgs, browserInspectionEnabled }, wait);
     const assistantContent = d.reply + questionnaireTranscript(d.questions);
     msgs.push({ role: 'assistant', content: assistantContent }); spent += d.cost; store('spent', spent);
     wait.textContent = d.reply;
@@ -611,7 +626,7 @@ $('send').onclick = () => busy($('send'), async () => {
       wait.textContent = (navigator.onLine ? 'Connection interrupted or server unavailable. ' : 'You are offline. ') + e.message + '\nYour question is saved. Retrying may repeat model work if the server already processed it.';
       const retry = button('Retry request', async () => {
         if (!navigator.onLine) { notice('Still offline. Reconnect, then retry.', true); return; }
-        const again = await streamChat({ model: $('model').value, messages: msgs }, wait);
+        const again = await streamChat({ model: $('model').value, messages: msgs, browserInspectionEnabled }, wait);
         const assistantContent = again.reply + questionnaireTranscript(again.questions);
         msgs.push({ role: 'assistant', content: assistantContent });
         spent += again.cost || 0; store('spent', spent);

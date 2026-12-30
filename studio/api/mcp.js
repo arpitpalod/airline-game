@@ -2,6 +2,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { createProjectMcpServer } from '../lib/project-mcp.js';
 
+export const config = { maxDuration: 300 };
+
 function authorised(req) {
   const match = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
   const supplied = match?.[1] || '';

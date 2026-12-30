@@ -5,13 +5,15 @@ import { validateBuildPlan, validateBuildCardHandoff } from '../lib/build-govern
 import { isSuccessfulBuildPlanValidation } from '../lib/build-plan-recovery.js';
 import { getStudioModel, resolveStudioModelRef, calculateModelCostInr, recordStudioChatUsage, recordStudioModelHealth } from '../lib/provider-registry.js';
 
+export const config = { maxDuration: 300 };
+
 const SYSTEM = `You are the Manager / Architect for the Airline Game Studio. The owner expects technical, evidence-led investigation and concise synthesis.
 
 You orchestrate specialist investigators as tools. Delegate selectively:
 - rules: authoritative game rules, engineering standards, owner decisions, and project documentation.
 - data: live PostgreSQL schema, business dictionary, relationships, and bounded live records.
 - project: GitHub issues, pull requests, repository structure, build artefacts and workflow history.
-- game: observable behaviour in the running Production game. If no browser inspection capability is available, explicitly report this limitation; never pretend a browser inspection occurred.
+- game: observable behaviour in the running Production game, verified through the isolated read-only browser investigator.
 
 Start document-first and rules-first. Then inspect relevant data and project artefacts. Use source code only for targeted verification when the evidence requires it. Ask specialists for specific questions, not broad dumps. Invoke only the specialists needed for the request. Synthesise their evidence, cite exact paths/sections, table names/records, issue/PR identifiers, and distinguish verified findings from hypotheses. Identify contradictions between specification, live database and observable runtime.
 
@@ -111,14 +113,14 @@ const SPECIALIST_PROMPTS = {
   rules: 'You are the Rules Investigator. Find authoritative rules, engineering standards, owner decisions and project documentation. Search approved project memory for prior decisions, then use search_project_documents and read the relevant document sections. Start with docs/SPEC.md, docs/ENGINEERING-STANDARDS.md, CLAUDE.md and relevant decision documents. Do not inspect source code unless a precise ambiguity cannot be resolved from documents. Return findings with exact document paths, headings and line references where possible. Label authority/status and unresolved conflicts.',
   data: 'You are the Data Investigator. Inspect live schema, business dictionary, foreign keys and only the live records needed to answer the question. Use bounded table reads; do not dump entire tables. Include schema.table, columns, filters and record identifiers in provenance. Distinguish schema facts from inferred business meaning.',
   project: 'You are the Project Investigator. Inspect repository structure and GitHub project artefacts: issues, PRs, workflow history and build state. Prefer metadata and discussions before source code. Return exact issue/PR/run identifiers and links when available. Do not change anything.',
-  game: 'You are the Game Investigator. The task requires direct observation of the running Production game. Only claim observations if a real browser inspection tool is available and used. If no browser tool is exposed, return a clear capability gap and the exact feature/flow that needs browser verification. Never substitute source-code reading or a web fetch for interactive runtime inspection.'
+  game: 'You are the Game Investigator. Inspect the live Production airline game using inspect_production_game. Use the rendered DOM, visible controls, browser console and failed-request evidence. A screenshot is captured as an artefact, but the text-only model transcript receives its capture metadata rather than image pixels. The browser is strictly read-only: do not click, submit forms, or attempt state changes. If sign-in is required, report the authentication wall and do not try to bypass it. Distinguish directly observed runtime facts from hypotheses; never substitute source-code reading for browser observation.'
 };
 
 const SPECIALIST_TOOL_ALLOWLIST = {
   rules: ['project_map', 'search_project_documents', 'search_project_memory', 'list_files', 'search_file', 'read_file', 'get_build_governance'],
   data: ['inspect_database', 'get_database_catalogue', 'search_database_context', 'search_business_dictionary', 'inspect_business_dictionary', 'query_database'],
   project: ['project_map', 'list_files', 'search_file', 'read_file', 'list_project_issues', 'inspect_project_issue', 'list_project_pull_requests', 'inspect_project_pull_request', 'list_project_workflow_runs', 'inspect_project_workflow_run'],
-  game: []
+  game: ['inspect_production_game']
 };
 
 function modelToolFromMcp(server, tool) {
@@ -132,7 +134,10 @@ function modelToolFromMcp(server, tool) {
   };
 }
 
-async function runSpecialistInvestigation({ investigator, question, modelConfig, registry, recordUsage, progress }) {
+async function runSpecialistInvestigation({ investigator, question, modelConfig, registry, recordUsage, progress, browserInspectionEnabled = false }) {
+  if (investigator === 'game' && browserInspectionEnabled !== true) {
+    return 'DISABLED: Production browser inspection is OFF in the Studio toolbar. No browser session was created and no Vercel Sandbox was started. Turn Browser ON only when you explicitly want a live Production inspection.';
+  }
   const allowed = new Set(SPECIALIST_TOOL_ALLOWLIST[investigator] || []);
   const tools = registry.discovered
     .filter(item => allowed.has(item.tool.name))
@@ -267,8 +272,9 @@ async function connectMcpRegistry() {
 
 function toolText(result) {
   const parts = Array.isArray(result?.content) ? result.content : [];
-  const text = parts.map(part => part.type === 'text' ? part.text : JSON.stringify(part)).join('\n');
-  return text || JSON.stringify(result);
+  const text = parts.filter(part => part.type === 'text').map(part => part.text).join('\n');
+  const images = parts.filter(part => part.type === 'image').length;
+  return [text, images ? '[' + images + ' screenshot image(s) captured by the browser; image payload omitted from the text-only investigation transcript.]' : ''].filter(Boolean).join('\n') || JSON.stringify(result);
 }
 
 function cardTool(name, args, validatedPlan = null) {
@@ -355,7 +361,7 @@ export default async function handler(req, res) {
   const progress = (label, detail = '') => sendEvent(res, 'activity', { label, detail, at: Date.now() });
   let mcpClients = [];
   try {
-    const { model, messages } = req.body || {};
+    const { model, messages, browserInspectionEnabled = false } = req.body || {};
     if (!model || !Array.isArray(messages)) throw new Error('A model and conversation messages are required.');
     const resolvedModelRef = await resolveStudioModelRef(model || 'default', 'chat');
     const modelConfig = await getStudioModel(resolvedModelRef, { mode: 'chat' });
@@ -449,7 +455,7 @@ export default async function handler(req, res) {
             if (call.function.name === 'investigate_specialist') {
               if (specialistCalls >= 4) throw new Error('This request has reached the four-investigation delegation limit. Synthesize the evidence already collected or ask the owner to narrow the next question.');
               specialistCalls++;
-              output = await runSpecialistInvestigation({ ...args, modelConfig, registry, recordUsage, progress });
+              output = await runSpecialistInvestigation({ ...args, modelConfig, registry, recordUsage, progress, browserInspectionEnabled: args.investigator === 'game' && browserInspectionEnabled === true });
               chat.push({ role: 'tool', tool_call_id: call.id, content: String(output) });
               continue;
             }
