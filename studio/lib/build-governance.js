@@ -3,15 +3,15 @@
  * Dependency-free so Studio, GitHub Actions and OpenCode share one policy.
  * Policy/validation only: it does not itself meter or block API traffic.
  */
-export const BUILD_GOVERNANCE_VERSION = 1;
+export const BUILD_GOVERNANCE_VERSION = 2;
 export const BUILD_BUDGETS = Object.freeze({
-  currency: 'USD', child_hard_cap: 0.25, master_hard_cap: 0.50,
+  currency: 'INR', usd_inr_fixed_rate: 93.5725, child_hard_cap: 23.393125, master_hard_cap: 46.78625,
   warning_at: 0.70, approval_required_at: 0.85, hard_stop_at: 1
 });
 export const BUILD_PHASES = Object.freeze(['analysis', 'decomposition', 'implementation', 'validation', 'delivery']);
 export const BUILD_CHECKPOINTS = Object.freeze(['plan_approved', 'scope_verified', 'implementation_complete', 'tests_complete', 'pull_request_ready']);
 const finiteNonNegative = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-const roundMoney = value => Math.round((Number(value) + Number.EPSILON) * 10000) / 10000;
+const roundMoney = value => Math.round((Number(value) + Number.EPSILON) * 1e8) / 1e8;
 
 export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
   const errors = [];
@@ -19,8 +19,8 @@ export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
   const children = Array.isArray(plan.children) ? plan.children : [];
   if (!Array.isArray(plan.children) || children.length < 1) errors.push('A plan must contain at least one child task. The budget, dependencies and acceptance criteria—not an arbitrary task-count ceiling—constrain decomposition.');
   const masterEstimate = plan.estimated_cost;
-  if (!finiteNonNegative(masterEstimate)) errors.push('Master estimated_cost must be a non-negative USD amount.');
-  else if (masterEstimate > budgets.master_hard_cap) errors.push('Master estimate exceeds the $' + budgets.master_hard_cap.toFixed(2) + ' hard cap.');
+  if (!finiteNonNegative(masterEstimate)) errors.push('Master estimated_cost must be a non-negative INR amount.');
+  else if (masterEstimate > budgets.master_hard_cap) errors.push('Master estimate exceeds ₹' + budgets.master_hard_cap.toFixed(6) + ' hard cap.');
   const ids = new Set();
   for (const child of children) {
     if (!child || typeof child !== 'object') { errors.push('Every child task must be an object.'); continue; }
@@ -41,14 +41,14 @@ export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
     }
     if (!Array.isArray(child.allowed_files) || child.allowed_files.length === 0 || child.allowed_files.some(path => typeof path !== 'string' || !path.trim() || path.startsWith('/') || path.split(/[\\/]/).includes('..'))) errors.push('Child ' + child.id + ' needs an explicit non-empty allowed_files scope of path strings.');
     if (!finiteNonNegative(child.estimated_cost)) errors.push('Child ' + child.id + ' needs a non-negative estimated_cost.');
-    else if (Number(child.estimated_cost) > budgets.child_hard_cap) errors.push('Child ' + child.id + ' estimate exceeds the $' + budgets.child_hard_cap.toFixed(2) + ' hard cap.');
+    else if (Number(child.estimated_cost) > budgets.child_hard_cap) errors.push('Child ' + child.id + ' estimate exceeds ₹' + budgets.child_hard_cap.toFixed(6) + ' hard cap.');
   }
   for (const child of children) for (const dependency of (Array.isArray(child?.dependencies) ? child.dependencies : [])) {
     if (!ids.has(dependency)) errors.push('Child ' + child.id + ' depends on unknown child ' + dependency + '. Use the exact id of a child declared in this same plan; the id must later be copied unchanged into that child card’s child_key.');
     if (dependency === child.id) errors.push('A child task cannot depend on itself: ' + child.id + '.');
   }
   const total = children.reduce((sum, child) => sum + (finiteNonNegative(child?.estimated_cost) ? Number(child.estimated_cost) : 0), 0);
-  if (total > budgets.master_hard_cap) errors.push('Combined child estimates exceed the $' + budgets.master_hard_cap.toFixed(2) + ' master hard cap.');
+  if (total > budgets.master_hard_cap) errors.push('Combined child estimates exceed ₹' + budgets.master_hard_cap.toFixed(6) + ' master hard cap.');
   if (finiteNonNegative(masterEstimate) && total > masterEstimate + 0.0001) errors.push('Combined child estimates exceed the master estimate.');
   const byId = new Map(children.filter(child => child && typeof child === 'object').map(child => [child.id, Array.isArray(child.dependencies) ? child.dependencies : []]));
   const visiting = new Set(), visited = new Set();
@@ -104,10 +104,10 @@ export function buildGovernanceContext() {
   return {
     version: BUILD_GOVERNANCE_VERSION, budgets: { ...BUILD_BUDGETS }, phases: [...BUILD_PHASES],
     required_checkpoints: [...BUILD_CHECKPOINTS], enforcement_status: 'build_workflow_enforced',
-    enforcement_note: 'GitHub Actions OpenCode builds use a server-side Vercel gateway, short-lived provider keys capped at $0.25 per child, encrypted at rest, a private issue-level Supabase ledger capped at $0.50, pre-request reservations and actual OpenRouter generation reconciliation. The 70% warning and 85% owner-approval threshold are enforced before the next request. Normal Studio chat inference is outside these build budgets; a provider request already in flight may finish before its actual charge is reconciled.',
+    enforcement_note: 'GitHub Actions OpenCode builds use a provider-neutral server-side gateway, provider credentials resolved only from Supabase Vault, and a private Supabase ledger denominated exclusively in INR. The frozen conversion is ₹93.5725 per USD; child and master hard caps are ₹23.393125 and ₹46.78625. Reservations, GST-inclusive actual-cost reconciliation, the 70% warning, 85% owner-approval threshold and 100% hard stop apply before every subsequent request. Normal Studio chat is separately accounted for in INR.',
     rules: [
-      'The target master cap includes planning, decomposition, every child task, implementation, validation and recovery. Ordinary Studio chat before Build It is not metered against a build; the dedicated OpenCode planning/decomposition stage must use this same gateway when Stage3 orchestration is active.',
-      'No child may exceed its own hard cap; no child may borrow another child budget.',
+      'The target master cap is ₹46.78625 and includes planning, decomposition, every child task, implementation, validation and recovery. Ordinary Studio chat before Build It is separately accounted for; dedicated OpenCode planning/decomposition uses this same metered gateway.',
+      'No child may exceed its ₹23.393125 hard cap; no child may borrow another child budget.',
       'Do not start a child unless its estimate fits both its child cap and the remaining master budget.',
       'At 70% emit a warning; at 85% stop before the next model request and require explicit owner approval; at 100% hard stop.',
       'Every build, including recovery and resumed builds, is subject to predictive pre-request reservations, the 70% warning, the 85% owner-approval stop and the 100% hard stop. No issue-specific trial bypass exists.',
@@ -117,7 +117,7 @@ export function buildGovernanceContext() {
       'Reuse the same versioned policy and project context in Studio, Actions and OpenCode; retrieve only task-relevant knowledge.',
       'Each child needs an objective, explicit file scope, dependencies, deliverable, acceptance criteria, estimate and hard cap.',
       'Stop and post a blocker when scope, source requirements or dependencies conflict; do not guess missing requirements.',
-      'The OpenCode Build workflow is metered through the server-side gateway; normal Studio chat calls are separate and not included in the per-build budgets.'
+      'All model charges, taxes, reservations, reconciliation and reporting are recorded in INR; no USD ledger or per-issue exception exists.'
     ]
   };
 }
