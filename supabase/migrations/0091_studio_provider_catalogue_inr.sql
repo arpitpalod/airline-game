@@ -79,7 +79,8 @@ ALTER TABLE studio_private.build_runs
 ALTER TABLE studio_private.build_tasks
  ADD COLUMN IF NOT EXISTS child_cap_inr numeric(18,8),
  ADD COLUMN IF NOT EXISTS spent_inr numeric(18,8),
- ADD COLUMN IF NOT EXISTS reserved_inr numeric(18,8);
+ ADD COLUMN IF NOT EXISTS reserved_inr numeric(18,8),
+ ADD COLUMN IF NOT EXISTS provider_retry_count smallint NOT NULL DEFAULT 0 CHECK (provider_retry_count BETWEEN 0 AND 2);
 ALTER TABLE studio_private.build_generations
  ADD COLUMN IF NOT EXISTS reserved_inr numeric(18,8),
  ADD COLUMN IF NOT EXISTS actual_inr numeric(18,8),
