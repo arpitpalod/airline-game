@@ -163,7 +163,7 @@ async function refreshProviderPricing() {
     for (const provider of due) {
       try {
         if (provider.provider !== 'sarvam' && !provider.api_key) throw new Error('Provider credential is not configured in Vault.');
-        const response = await fetch(provider.api_base_url.replace(/\\/+$/, '') + '/models', {
+        const response = await fetch(provider.api_base_url.replace(/\/+$/, '') + '/models', {
           headers: provider.api_key ? { Authorization: 'Bearer ' + provider.api_key } : {},
           signal: AbortSignal.timeout(12_000)
         });
