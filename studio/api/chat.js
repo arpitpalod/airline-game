@@ -1,6 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { guard } from '../lib/core.js';
-import { tidy, isExplicitBuildIntent } from '../lib/cards.js';
+import { tidy } from '../lib/cards.js';
 import { validateBuildPlan, validateBuildCardHandoff } from '../lib/build-governance.js';
 import { getStudioModel, resolveStudioModelRef, calculateModelCostInr, recordStudioChatUsage, recordStudioModelHealth } from '../lib/provider-registry.js';
 
