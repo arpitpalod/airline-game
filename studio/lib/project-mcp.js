@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { gh } from './core.js';
 import { projectMap, searchProject } from './knowledge.js';
+import { searchProjectDocuments } from './project-documents.js';
 import { getDatabaseCatalogue, inspectDatabase, queryDatabase, searchDatabaseCatalogue, searchProjectMemory } from './database.js';
 import { searchDataDictionary, inspectDataDictionary } from './data-dictionary.js';
 import { buildGovernanceContext, validateBuildPlan } from './build-governance.js';
@@ -52,6 +53,13 @@ export function createProjectMcpServer() {
     inputSchema: z.object({})
   }, async () => {
     try { return textResult(await projectMap()); } catch (error) { return errorResult(error); }
+  });
+
+  server.registerTool('search_project_documents', {
+    description: 'Search project documentation only, including the game specification, engineering standards, owner decisions, plans and build notes. Does not search source code or live database schema.',
+    inputSchema: z.object({ query: z.string().min(2).max(3000), limit: z.number().int().min(1).max(48).optional() })
+  }, async ({ query, limit = 24 }) => {
+    try { return textResult(await searchProjectDocuments(query, limit)); } catch (error) { return errorResult(error); }
   });
 
   server.registerTool('search_project', {
