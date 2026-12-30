@@ -626,7 +626,7 @@ $('send').onclick = () => busy($('send'), async () => {
       wait.textContent = (navigator.onLine ? 'Connection interrupted or server unavailable. ' : 'You are offline. ') + e.message + '\nYour question is saved. Retrying may repeat model work if the server already processed it.';
       const retry = button('Retry request', async () => {
         if (!navigator.onLine) { notice('Still offline. Reconnect, then retry.', true); return; }
-        const again = await streamChat({ model: $('model').value, messages: msgs }, wait);
+        const again = await streamChat({ model: $('model').value, messages: msgs, browserInspectionEnabled }, wait);
         const assistantContent = again.reply + questionnaireTranscript(again.questions);
         msgs.push({ role: 'assistant', content: assistantContent });
         spent += again.cost || 0; store('spent', spent);
