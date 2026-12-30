@@ -133,7 +133,7 @@ export async function getStudioModel(modelRef) {
   return withReader(async client => {
     const result = await client.query(`
       SELECT p.provider, p.api_base_url, p.api_key_secret_name, p.gst_rate AS provider_gst_rate,
-        m.model_key, m.provider_model_id, m.display_name, m.input_inr_per_million,
+        m.model_key, m.provider_model_id, m.display_name, m.context_tokens, m.input_inr_per_million,
         m.cached_input_inr_per_million, m.output_inr_per_million, p.gst_rate AS gst_rate,
         m.rate_includes_gst, m.supports_tools, m.supports_streaming, m.pricing_stale,
         studio_private.read_studio_provider_secret(p.api_key_secret_name) AS api_key,
