@@ -180,6 +180,10 @@ let msgs = [];
 let defaultChatModel = null, defaultBuildModel = null;
 let activeConversationId = store('activeConversation') || '';
 let spent = +store('spent') || 0;
+const unresolvedChatRequests = new Set();
+function chatRequestKey(payload) { return payload?.conversation_id && payload?.request_id ? payload.conversation_id + ':' + payload.request_id : ''; }
+function markChatRequestPending(payload, pending) { const key = chatRequestKey(payload); if (!key) return; if (pending) unresolvedChatRequests.add(key); else unresolvedChatRequests.delete(key); }
+function hasUnresolvedChatRequest(conversationId) { const prefix = conversationId + ':'; return [...unresolvedChatRequests].some(key => key.startsWith(prefix)); }
 let browserInspectionEnabled = store('browserInspectionEnabledV2') !== 'false';
 function renderBrowserToggle() {
   const toggle = $('browserToggle');
@@ -216,13 +220,15 @@ async function openConversation(id) {
       : request.status === 'uncertain'
         ? 'A previous Chat request has an uncertain outcome.'
         : 'A previous Chat request is still processing.');
-    showChatRequestStatus(wait, {
+    const recoveryPayload = {
       request_id: request.request_id,
       conversation_id: c.id,
       model: c.model || $('model').value,
       messages: msgs.map(message => ({ ...message })),
       browserInspectionEnabled
-    });
+    };
+    markChatRequestPending(recoveryPayload, true);
+    showChatRequestStatus(wait, recoveryPayload);
   }
 }
 async function restoreHistory() {
@@ -621,7 +627,9 @@ $('historyBtn').onclick = () => busy($('historyBtn'), showHistory);
 $('buildHistoryBtn').onclick = () => busy($('buildHistoryBtn'), showBuildHistory);
 $('docsBtn').onclick = () => busy($('docsBtn'), showProjectKnowledge);
 $('send').onclick = () => busy($('send'), async () => {
-  const text = $('box').value.trim(); if (!text) return; $('box').value = ''; let wait, requestPayload;
+  const text = $('box').value.trim(); if (!text) return;
+  if (activeConversationId && hasUnresolvedChatRequest(activeConversationId)) { notice('Check the previous interrupted request before sending another message in this conversation.', true); return; }
+  $('box').value = ''; let wait, requestPayload;
   try {
     if (!activeConversationId) {
       const made = await api('/api/conversations', { title: titleFrom(text), model: $('model').value });
@@ -640,6 +648,7 @@ $('send').onclick = () => busy($('send'), async () => {
       if (error.serverFailure) {
         wait.textContent = 'Studio could not complete this request. ' + error.message + '\nNo automatic model retry was made.';
       } else {
+        markChatRequestPending(requestPayload, true);
         wait.textContent = (navigator.onLine ? 'The connection ended before Studio confirmed the result. ' : 'You are offline. ')
           + error.message + '\nThe request ID is preserved. Checking its status will not start duplicate model work.';
         showChatRequestStatus(wait, requestPayload);
@@ -653,11 +662,13 @@ $('send').onclick = () => busy($('send'), async () => {
 
 async function applyChatResult(result, wait, payload) {
   if (result?.pending) {
+    markChatRequestPending(payload, true);
     wait.classList.remove('activity');
     wait.textContent = result.message || 'Studio is still processing this request.';
     showChatRequestStatus(wait, payload);
     return;
   }
+  markChatRequestPending(payload, false);
   const assistantContent = result.reply + questionnaireTranscript(result.questions);
   if (activeConversationId === payload.conversation_id) msgs.push({ role: 'assistant', content: assistantContent });
   const costKey = 'chatCostApplied:' + payload.request_id;
@@ -687,6 +698,7 @@ function showChatRequestStatus(wait, payload) {
       if (error.serverFailure) {
         wait.textContent = 'Studio could not complete this request. ' + error.message + '\nNo automatic model retry was made.';
       } else {
+        markChatRequestPending(payload, true);
         wait.textContent = 'Studio has not confirmed the result yet. ' + error.message
           + '\nCheck again using the same request ID; no duplicate model request will be started.';
         showChatRequestStatus(wait, payload);
