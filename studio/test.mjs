@@ -404,6 +404,10 @@ assert.ok(chatApiSource.includes('specialistCalls >= 4'), 'Specialist delegation
 assert.ok(chatApiSource.includes('search_project_documents'), 'Rules investigation is document-first');
 assert.ok(chatApiSource.includes('inspect_production_game'), 'Game Investigator has a real Production browser tool');
 assert.ok(chatApiSource.includes("game: ['inspect_production_game']"), 'Game Investigator is scoped to the browser inspection tool');
+assert.ok(chatApiSource.includes('browserInspectionEnabled = false'), 'Production browser inspection is disabled by default');
+assert.ok(chatApiSource.includes('browserInspectionEnabled !== true'), 'Game Investigator cannot start a Sandbox unless the owner explicitly enables browser inspection');
+assert.ok(html.includes('id="browserToggle"'), 'Studio exposes an explicit Production browser on/off switch');
+assert.ok(html.includes("store('browserInspectionEnabled') === 'true'"), 'Browser inspection switch defaults off and persists the owner preference locally');
 assert.ok(!chatApiSource.includes('STUDIO_CHILD_RECOVERY') && !chatApiSource.includes('resume_child'), 'Chat cannot resume or mutate an existing child build');
 const projectMcp = readFileSync(new URL('./lib/project-mcp.js', import.meta.url), 'utf8');
 assert.ok(!projectMcp.includes("registerTool('cancel_workflow_run'"), 'Chat MCP does not expose workflow cancellation');
