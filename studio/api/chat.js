@@ -478,7 +478,7 @@ export default async function handler(req, res) {
     const safeMessages = normaliseMessages(messages.slice(-50)).map(({ role, content }) => ({ role, content }));
     const boundedHistory = boundConversationMessages(safeMessages);
     const chat = [{ role: 'system', content: SYSTEM }, ...boundedHistory.messages];
-    if (boundedHistory.truncated) chat[0].content += '\\n\\nOlder conversation text was truncated to protect the model context window. Do not infer omitted details; ask the owner to restate any critical requirement.';
+    if (boundedHistory.truncated) chat[0].content += '\n\nOlder conversation text was truncated to protect the model context window. Do not infer omitted details; ask the owner to restate any critical requirement.';
     if (registry.unavailable.length) {
       chat[0].content += '\\n\\nSome optional MCP services are unavailable: ' + registry.unavailable.join('; ');
     }
