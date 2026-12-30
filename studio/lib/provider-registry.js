@@ -84,7 +84,139 @@ export function calculateModelCostInr(model, usage = {}, fxRate = 93.5725) {
   };
 }
 
+
+function priceNumber(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'object') {
+    value = value.per_million_tokens ?? value.per_million ?? value.amount ?? value.value;
+  }
+  const parsed = Number(String(value).replace(/[^0-9.eE+-]/g, ''));
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+function pickPrice(pricing, names) {
+  for (const name of names) {
+    const value = priceNumber(pricing?.[name]);
+    if (value !== null) return value;
+  }
+  return null;
+}
+export function parseProviderModelPricing(provider, item, fxRate = 93.5725) {
+  const pricing = item?.pricing || item?.prices || item?.rate_card || item?.cost || {};
+  let input, output, cached;
+  if (provider === 'openrouter') {
+    const prompt = pickPrice(pricing, ['prompt','input','input_price']);
+    const completion = pickPrice(pricing, ['completion','output','output_price']);
+    const cacheRead = pickPrice(pricing, ['input_cache_read','cache_read','cached_input']);
+    if (prompt === null || completion === null) return null;
+    input = prompt * 1_000_000 * Number(fxRate);
+    output = completion * 1_000_000 * Number(fxRate);
+    cached = cacheRead === null ? null : cacheRead * 1_000_000 * Number(fxRate);
+  } else {
+    input = pickPrice(pricing, ['input_inr_per_million','input_per_million_tokens','input_per_million','prompt_per_million','input','prompt']);
+    output = pickPrice(pricing, ['output_inr_per_million','output_per_million_tokens','output_per_million','completion_per_million','output','completion']);
+    cached = pickPrice(pricing, ['cached_input_inr_per_million','cached_input_per_million_tokens','cached_input_per_million','input_cache_read_per_million','cached_input','cache_read']);
+    if (input === null || output === null) return null;
+  }
+  const context = Number(item.context_length ?? item.context_tokens ?? item.context_window);
+  return {
+    input_inr_per_million: round(input),
+    output_inr_per_million: round(output),
+    ...(cached === null ? {} : { cached_input_inr_per_million: round(cached) }),
+    ...(Number.isFinite(context) && context > 0 ? { context_tokens: Math.round(context) } : {})
+  };
+}
+
+let pricingRefreshPromise = null;
+async function refreshProviderPricing() {
+  if (pricingRefreshPromise) return pricingRefreshPromise;
+  pricingRefreshPromise = (async () => {
+    const due = await withReader(async client => {
+      const claimed = await client.query(`
+        UPDATE studio_private.studio_provider_settings
+        SET pricing_last_synced_at=now(), pricing_stale=true, updated_at=now()
+        WHERE enabled=true AND (pricing_last_synced_at IS NULL OR pricing_last_synced_at < now() - interval '24 hours')
+        RETURNING provider, api_base_url, api_key_secret_name
+      `);
+      if (!claimed.rowCount) return [];
+      const fxResult = await client.query(`
+        SELECT setting_value #>> '{}' AS rate FROM studio_private.studio_cost_settings
+        WHERE setting_key='usd_inr_fixed_rate'
+      `);
+      const fxRate = Number(fxResult.rows[0]?.rate);
+      const work = [];
+      for (const provider of claimed.rows) {
+        const [secret, models] = await Promise.all([
+          client.query('SELECT studio_private.read_studio_provider_secret($1) AS api_key', [provider.api_key_secret_name]),
+          client.query(`
+            SELECT model_key, provider_model_id FROM studio_private.studio_model_catalogue
+            WHERE provider=$1 AND enabled=true
+          `, [provider.provider])
+        ]);
+        work.push({
+          ...provider, api_key: secret.rows[0]?.api_key || null,
+          models: models.rows, fx_rate: fxRate
+        });
+      }
+      return work;
+    });
+
+    for (const provider of due) {
+      try {
+        if (provider.provider !== 'sarvam' && !provider.api_key) throw new Error('Provider credential is not configured in Vault.');
+        const response = await fetch(provider.api_base_url.replace(/\\/+$/, '') + '/models', {
+          headers: provider.api_key ? { Authorization: 'Bearer ' + provider.api_key } : {},
+          signal: AbortSignal.timeout(12_000)
+        });
+        if (!response.ok) throw new Error('Provider catalogue returned HTTP ' + response.status);
+        const payload = await response.json();
+        const entries = Array.isArray(payload) ? payload : payload.data || payload.models || payload.items || [];
+        if (!Array.isArray(entries)) throw new Error('Provider catalogue response has no model array.');
+        const updates = [];
+        for (const model of provider.models) {
+          const entry = entries.find(item => String(item.id ?? item.model_id ?? item.name ?? '') === model.provider_model_id);
+          if (!entry) continue;
+          const rates = parseProviderModelPricing(provider.provider, entry, provider.fx_rate);
+          if (rates) updates.push({ model_key: model.model_key, ...rates });
+        }
+        await withReader(async client => {
+          for (const rates of updates) {
+            await client.query(`
+              UPDATE studio_private.studio_model_catalogue
+              SET input_inr_per_million=$3, output_inr_per_million=$4,
+                cached_input_inr_per_million=COALESCE($5,cached_input_inr_per_million),
+                context_tokens=COALESCE($6,context_tokens), pricing_updated_at=now(),
+                pricing_stale=false, updated_at=now()
+              WHERE provider=$1 AND model_key=$2
+            `, [provider.provider, rates.model_key, rates.input_inr_per_million,
+              rates.output_inr_per_million, rates.cached_input_inr_per_million ?? null, rates.context_tokens ?? null]);
+          }
+          const count = await client.query(`
+            SELECT count(*) AS total, count(*) FILTER (WHERE pricing_stale) AS stale
+            FROM studio_private.studio_model_catalogue WHERE provider=$1 AND enabled=true
+          `, [provider.provider]);
+          await client.query(`
+            UPDATE studio_private.studio_provider_settings
+            SET pricing_stale=($2::int > 0), updated_at=now() WHERE provider=$1
+          `, [provider.provider, Number(count.rows[0]?.stale || 0)]);
+        });
+      } catch (error) {
+        console.warn('Provider pricing refresh retained last-known rates:', provider.provider, String(error?.message || error));
+        await withReader(client => client.query(`
+          UPDATE studio_private.studio_model_catalogue SET pricing_stale=true, updated_at=now()
+          WHERE provider=$1 AND enabled=true
+        `, [provider.provider])).catch(() => {});
+        await withReader(client => client.query(`
+          UPDATE studio_private.studio_provider_settings SET pricing_stale=true, updated_at=now()
+          WHERE provider=$1
+        `, [provider.provider])).catch(() => {});
+      }
+    }
+  })().finally(() => { pricingRefreshPromise = null; });
+  return pricingRefreshPromise;
+}
+
 export async function listStudioModels() {
+  await refreshProviderPricing().catch(error => console.warn('Provider pricing refresh unavailable; using last-known INR rates:', String(error?.message || error)));
   return withReader(async client => {
     const [models, settings] = await Promise.all([
       client.query(`
