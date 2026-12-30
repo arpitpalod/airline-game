@@ -260,10 +260,11 @@ export async function claimStudioChatRequest(requestId, conversationId) {
     `, [conversationId, OWNER]);
     if (!conversation.rowCount) throw new Error('Conversation not found. Refresh History.');
 
-    await client.query(`
+    const inserted = await client.query(`
       INSERT INTO studio_private.chat_requests (request_id, conversation_id)
       VALUES ($1, $2)
       ON CONFLICT (request_id) DO NOTHING
+      RETURNING request_id
     `, [requestId, conversationId]);
 
     const result = await client.query(`
@@ -276,6 +277,7 @@ export async function claimStudioChatRequest(requestId, conversationId) {
     if (!request || request.conversation_id !== conversationId) {
       throw new Error('This request id is already associated with another conversation.');
     }
+    if (inserted.rowCount) return { status: 'claimed' };
     if (request.status === 'completed') return { status: 'completed', response: request.response };
     if (request.status === 'uncertain') return { status: 'uncertain' };
 
@@ -309,11 +311,10 @@ export async function completeStudioChatRequest(requestId, conversationId, respo
     if (result.rowCount) return true;
 
     const existing = await client.query(`
-      SELECT status, response FROM studio_private.chat_requests
+      SELECT status FROM studio_private.chat_requests
       WHERE request_id = $1 AND conversation_id = $2
     `, [requestId, conversationId]);
-    if (existing.rows[0]?.status === 'completed'
-      && JSON.stringify(existing.rows[0].response) === serialised) return true;
+    if (existing.rows[0]?.status === 'completed') return true;
     throw new Error('Studio Chat request could not be marked complete; its inference will not be repeated automatically.');
   });
 }
