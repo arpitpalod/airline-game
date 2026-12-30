@@ -146,20 +146,6 @@ export function createProjectMcpServer() {
     try { return textResult(await queryDatabase(args)); } catch (error) { return errorResult(error); }
   });
 
-  /* REMOVED: Chat must not cancel or otherwise control Build workflows. */
-  /* server.registerTool('cancel_workflow_run', {
-    description: 'Cancel one queued or in-progress GitHub Actions run in this repository. DESTRUCTIVE / BILLABLE-WORKFLOW CONTROL: use only when the project owner explicitly asks to stop a specific run. Never cancel a run merely because it looks redundant or expensive without the owner\'s explicit instruction. Requires confirmation="CANCEL" and a short reason. This tool cannot cancel runs in other repositories.',
-    inputSchema: z.object({
-      run_id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-      confirmation: z.literal('CANCEL'),
-      reason: z.string().trim().min(5).max(300)
-    })
-  }, async args => {
-    try { return textResult(await cancelWorkflowRun(args)); } catch (error) { return errorResult(error); }
-  });
-
-  */
-
   server.registerTool('list_project_issues', {
     description: 'Read recent GitHub Issues for this project, including state, labels, assignees and milestone. Read-only; excludes pull-request pseudo-issues.',
     inputSchema: z.object({ state: z.enum(['open', 'closed', 'all']).optional(), limit: z.number().int().min(1).max(50).optional() })
