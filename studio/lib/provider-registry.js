@@ -305,6 +305,40 @@ export async function selectStudioModel({ mode = 'chat', maxBudgetInr = null, ex
   };
 }
 
+export async function resolveStudioModelRef(modelRef, mode = 'build') {
+  const requested = String(modelRef || 'default').trim();
+  if (requested === 'auto') return 'auto';
+  if (requested === 'default') {
+    const settingKey = mode === 'chat' ? 'default_chat_model_ref' : 'default_build_model_ref';
+    return withReader(async client => {
+      const result = await client.query(
+        "SELECT setting_value #>> '{}' AS value FROM studio_private.studio_cost_settings WHERE setting_key=$1",
+        [settingKey]
+      );
+      const value = result.rows[0]?.value;
+      if (!value) throw new Error('The default ' + mode + ' model is not configured in Supabase.');
+      if (value === 'auto') return value;
+      parseModelRef(value);
+      return value;
+    });
+  }
+  if (requested.includes('::')) {
+    parseModelRef(requested);
+    return requested;
+  }
+  return withReader(async client => {
+    const result = await client.query(`
+      SELECT provider || '::' || model_key AS model_ref
+      FROM studio_private.studio_model_catalogue
+      WHERE enabled=true AND (provider_model_id=$1 OR model_key=$1)
+      ORDER BY CASE WHEN provider='openrouter' THEN 0 ELSE 1 END
+      LIMIT 1
+    `, [requested]);
+    if (!result.rows[0]?.model_ref) throw new Error('The requested legacy model ID is not present in the Supabase-managed catalogue.');
+    return result.rows[0].model_ref;
+  });
+}
+
 export async function getStudioModel(modelRef, options = {}) {
   if (modelRef === 'auto') {
     const selected = await selectStudioModel(options);
