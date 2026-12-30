@@ -1,5 +1,3 @@
-export const config = { maxDuration: 300 };
-
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { guard } from '../lib/core.js';
 import { tidy } from '../lib/cards.js';
@@ -7,13 +5,15 @@ import { validateBuildPlan, validateBuildCardHandoff } from '../lib/build-govern
 import { isSuccessfulBuildPlanValidation } from '../lib/build-plan-recovery.js';
 import { getStudioModel, resolveStudioModelRef, calculateModelCostInr, recordStudioChatUsage, recordStudioModelHealth } from '../lib/provider-registry.js';
 
+export const config = { maxDuration: 300 };
+
 const SYSTEM = `You are the Manager / Architect for the Airline Game Studio. The owner expects technical, evidence-led investigation and concise synthesis.
 
 You orchestrate specialist investigators as tools. Delegate selectively:
 - rules: authoritative game rules, engineering standards, owner decisions, and project documentation.
 - data: live PostgreSQL schema, business dictionary, relationships, and bounded live records.
 - project: GitHub issues, pull requests, repository structure, build artefacts and workflow history.
-- game: observable behaviour in the running Production game. If no browser inspection capability is available, explicitly report this limitation; never pretend a browser inspection occurred.
+- game: observable behaviour in the running Production game, verified through the isolated read-only browser investigator.
 
 Start document-first and rules-first. Then inspect relevant data and project artefacts. Use source code only for targeted verification when the evidence requires it. Ask specialists for specific questions, not broad dumps. Invoke only the specialists needed for the request. Synthesise their evidence, cite exact paths/sections, table names/records, issue/PR identifiers, and distinguish verified findings from hypotheses. Identify contradictions between specification, live database and observable runtime.
 
