@@ -88,12 +88,14 @@ jobs:
             PR_NUMBER=""
           fi
 
-          MODEL_ID="$(printf '%s' "$CARD_BODY" | grep -oE '<!-- model:[A-Za-z0-9._/-]+ -->' | tail -1 | sed 's/<!-- model://; s/ -->//' || true)"
-          MODEL_ID="${MODEL_ID:-z-ai/glm-5.3-flash}"
-          if ! printf '%s' "$MODEL_ID" | grep -qE '^[A-Za-z0-9._/-]+$'; then
-            echo "Invalid model ID in build card." >&2
+          MODEL_REF="$(printf '%s' "$CARD_BODY" | grep -oE '<!-- model:[A-Za-z0-9._:-]+ -->' | tail -1 | sed 's/<!-- model://; s/ -->//' || true)"
+          MODEL_REF="${MODEL_REF:-openrouter::deepseek-v4.1-flash}"
+          if ! printf '%s' "$MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+$'; then
+            echo "Invalid provider/model reference in build card." >&2
             exit 1
           fi
+          PROVIDER="${MODEL_REF%%::*}"
+          MODEL_KEY="${MODEL_REF#*::}"
 
           # Reuse an earlier attempt's branch, or create it from the current default branch.
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
@@ -115,7 +117,8 @@ jobs:
           echo "card_body_b64=$(printf '%s' "$CARD_BODY" | base64 -w0)" >> "$GITHUB_OUTPUT"
           echo "comment_b64=$(jq -r '.comment.body // ""' "$EVENT_PATH" | base64 -w0)" >> "$GITHUB_OUTPUT"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
-          echo "model=openrouter/$MODEL_ID" >> "$GITHUB_OUTPUT"
+          echo "model=studio-$PROVIDER/$MODEL_KEY" >> "$GITHUB_OUTPUT"
+          echo "model_ref=$MODEL_REF" >> "$GITHUB_OUTPUT"
           echo "is_pr=$IS_PR" >> "$GITHUB_OUTPUT"
           echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
           echo "base_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -223,16 +226,16 @@ jobs:
           MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
           CHILD_KEY: ${{ steps.task.outputs.child_key }}
           IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
-          MODEL: ${{ steps.task.outputs.model }}
+          MODEL_REF: ${{ steps.task.outputs.model_ref }}
         run: |
           set -euo pipefail
-          MODEL_ID="${MODEL#openrouter/}"
+          MODEL_REF="$MODEL_REF"
           GATEWAY_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$GATEWAY_TOKEN"
           LEDGER_ISSUE="$CARD_NUMBER"
           LEDGER_CHILD="execution"
           if [ "$IS_MASTER_CHILD" = "true" ]; then LEDGER_ISSUE="$MASTER_NUMBER"; LEDGER_CHILD="$CHILD_KEY"; fi
-          PAYLOAD="$(jq -n --arg token "$GATEWAY_TOKEN" --arg model "$MODEL_ID" --arg child "$LEDGER_CHILD" --argjson issue "$LEDGER_ISSUE" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" '{action:"start",issue_number:$issue,child_key:$child,gateway_token:$token,model:$model,workflow_run_id:$run,run_attempt:$attempt}')"
+          PAYLOAD="$(jq -n --arg token "$GATEWAY_TOKEN" --arg model "$MODEL_REF" --arg child "$LEDGER_CHILD" --argjson issue "$LEDGER_ISSUE" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" '{action:"start",issue_number:$issue,child_key:$child,gateway_token:$token,model:$model,workflow_run_id:$run,run_attempt:$attempt}')"
           RESPONSE="$(curl -sS https://airline-dev-studio.vercel.app/api/build-ledger -H "X-Studio-Build-Key: $STUDIO_BUILD_SIGNING_KEY" -H 'Content-Type: application/json' -d "$PAYLOAD")"
           SESSION_ID="$(printf '%s' "$RESPONSE" | jq -r '.session_id // empty')"
           if [ -z "$SESSION_ID" ]; then
@@ -240,9 +243,11 @@ jobs:
             echo "Studio refused to create the budget session: $ERROR" >&2
             exit 1
           fi
-          echo "OPENROUTER_API_KEY=$GATEWAY_TOKEN" >> "$GITHUB_ENV"
+          echo "STUDIO_GATEWAY_TOKEN=$GATEWAY_TOKEN" >> "$GITHUB_ENV"
           echo "BUILD_GATEWAY_SESSION_ID=$SESSION_ID" >> "$GITHUB_ENV"
-          echo "Build-scoped gateway session created; the real OpenRouter credential remains on the Studio server."
+          MODEL_CONTEXT="$(printf '%s' "$RESPONSE" | jq -r '.context_tokens // 131072')"
+          echo "MODEL_CONTEXT=$MODEL_CONTEXT" >> "$GITHUB_ENV"
+          echo "Build-scoped gateway session created; provider credentials remain in Supabase Vault."
 
       - name: Run OpenCode v2
         env:
@@ -254,6 +259,7 @@ jobs:
           COMMENT_B64: ${{ steps.task.outputs.comment_b64 }}
           BRANCH: ${{ steps.task.outputs.branch }}
           MODEL: ${{ steps.task.outputs.model }}
+          MODEL_REF: ${{ steps.task.outputs.model_ref }}
           IS_PR: ${{ steps.task.outputs.is_pr }}
           PR_NUMBER: ${{ steps.task.outputs.pr_number }}
           PROJECT_CONTEXT_FILE: ${{ steps.context.outputs.path }}
@@ -264,8 +270,8 @@ jobs:
           CHILD_COUNT: ${{ steps.task.outputs.child_count }}
         run: |
           set -euo pipefail
-          if [ -z "${OPENROUTER_API_KEY:-}" ]; then
-            echo "The temporary build-scoped gateway token was not provisioned." >&2
+          if [ -z "${STUDIO_GATEWAY_TOKEN:-}" ]; then
+            echo "The build-scoped Studio gateway token was not provisioned." >&2
             exit 1
           fi
 
@@ -285,11 +291,22 @@ jobs:
           PROJECT_CONTEXT="$(cat "$PROJECT_CONTEXT_FILE")"
           export PROJECT_CONTEXT
 
-          # Keep OpenCode's native OpenRouter provider, but route every request
-          # through the server-side Studio gateway. The API key is session-scoped,
-          # not an OpenRouter credential, and cannot be used against OpenRouter.
+          # Use a custom OpenAI-compatible provider. The modelID is the signed
+          # provider::model reference; the gateway maps it to the real upstream ID.
+          PROVIDER_ID="studio-${MODEL_REF%%::*}"
+          MODEL_KEY="${MODEL_REF#*::}"
+          MODEL_CONTEXT="${MODEL_CONTEXT:-131072}"
           TMP_CONFIG="$(mktemp)"
-          jq '.providers = (.providers // {}) | .providers.openrouter = ((.providers.openrouter // {}) + {settings: ((.providers.openrouter.settings // {}) + {baseURL: "https://airline-dev-studio.vercel.app/api/openrouter-gateway/v1"})})' opencode.json > "$TMP_CONFIG"
+          jq --arg provider "$PROVIDER_ID" --arg model "$MODEL_KEY" --arg model_id "$MODEL_REF" --argjson context "$MODEL_CONTEXT" '
+            .providers = (.providers // {}) |
+            .providers[$provider] = {
+              name: "Studio budget gateway",
+              env: ["STUDIO_GATEWAY_TOKEN"],
+              package: "@opencode/ai/providers/openai-compatible",
+              settings: { baseURL: "https://airline-dev-studio.vercel.app/api/openrouter-gateway/v1" },
+              models: { ($model): { name: $model, modelID: $model_id, limit: { context: $context, output: 16384 } } }
+            }
+          ' opencode.json > "$TMP_CONFIG"
           mv "$TMP_CONFIG" opencode.json
           grep -q 'https://airline-dev-studio.vercel.app/api/openrouter-gateway' opencode.json
 
@@ -298,7 +315,7 @@ jobs:
           You are the implementation agent for the airline-game repository.
 
           Follow canonical engineering standards, game rules and build governance. Read only relevant sections/files; inspect exact source before changing it and verify any reported defect. Do not repeat broad repository discovery.
-          Every model request must use the server-side Studio OpenRouter gateway. OPENROUTER_API_KEY is a short-lived session token, never a provider credential. Do not bypass the gateway or change providers. The gateway enforces $0.25 per child and $0.50 per master, pre-request reservations, the 70% warning, 85% approval stop, one in-flight request per build, the 16,384 output-token ceiling and actual-cost reconciliation. Unknown usage blocks further requests. Never reset spend, retry billable requests automatically, or raise a cap.
+          Every model request must use the provider-neutral server-side Studio gateway. STUDIO_GATEWAY_TOKEN is a short-lived session token, never a provider credential. Do not bypass the gateway or change providers. The gateway enforces ₹23.393125 per child and ₹46.78625 per master, GST-inclusive INR reservations and reconciliation, the 70% warning, 85% approval stop, one in-flight request per build and the 16,384 output-token ceiling. Unknown usage blocks further requests. Never reset spend, retry billable requests automatically, or raise a cap.
 
           Build card #$CARD_NUMBER — $CARD_TITLE
 
@@ -345,7 +362,7 @@ jobs:
               echo "::warning::Could not finalize the private build gateway session."
             fi
           fi
-          echo "OPENROUTER_API_KEY=" >> "$GITHUB_ENV"
+          echo "STUDIO_GATEWAY_TOKEN=" >> "$GITHUB_ENV"
           echo "BUILD_GATEWAY_SESSION_ID=" >> "$GITHUB_ENV"
 
       - name: Report implementation complete
