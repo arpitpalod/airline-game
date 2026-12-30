@@ -9,7 +9,7 @@ concurrency:
   group: checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  rules-part:
+  migration-part:
     strategy:
       fail-fast: false
       matrix:
@@ -30,14 +30,16 @@ jobs:
       - if: steps.changed.outputs.rules == 'true'
         working-directory: tools/pgtest
         run: npm i --no-save @electric-sql/pglite@0.6.4 && node run.mjs ../../supabase/migrations --part ${{ matrix.part }}
-  # One aggregate status for database migration validation; it does not run gameplay or game-rules tests.
+  # Database migration validation only; this job does not run gameplay or game-rules tests.
   migration-validation:
-    needs: rules-part
+    name: Database migration validation
+    needs: migration-part
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.rules-part.result }}" = "success"
-  app:
+      - run: test "${{ needs.migration-part.result }}" = "success"
+  studio:
+    name: Studio checks (app build only when app/ changes)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -51,7 +53,7 @@ jobs:
       - if: steps.app-changed.outputs.changed == 'true'
         working-directory: app
         run: npm ci && npm run build
-      - name: Studio checks
+      - name: Studio unit, MCP and JavaScript syntax checks
         run: |
           npm install --prefix studio --no-package-lock --no-audit --no-fund
           node studio/test.mjs
