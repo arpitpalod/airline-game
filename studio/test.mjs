@@ -10,6 +10,7 @@ import { calculateRequestReservation, extractGenerationId, extractSettledCost, i
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
 import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib/project-documents.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent, buildProgress, aggregateBuildProgress } from './lib/cards.js';
+import { validateProductionGameRoute } from './lib/production-browser.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
 
 // a card survives being written to and read back from GitHub, even with tricky text
@@ -416,6 +417,10 @@ assert.ok(browserSource.includes("['GET', 'HEAD', 'OPTIONS']"), 'Production brow
 assert.ok(browserSource.includes("'arpitpalod.github.io'"), 'Production browser is pinned to the GitHub Pages game origin');
 assert.ok(browserSource.includes("'ptdqbzwxvhkrwoneqptr.supabase.co'"), 'Production browser egress is restricted to the game Supabase origin');
 assert.ok(browserSource.includes('networkPolicy'), 'Production browser runs behind a restricted sandbox egress policy');
+assert.equal(validateProductionGameRoute('#/fleet'), '#/fleet');
+assert.equal(validateProductionGameRoute(''), '');
+assert.throws(() => validateProductionGameRoute('https://evil.example'), /in-app hash route/);
+assert.throws(() => validateProductionGameRoute('#/..\\/admin'), /in-app hash route/);
 assert.ok(projectMcp.includes('searchProjectMemory(query, category || null)'));
 const databaseSource = readFileSync(new URL('./lib/database.js', import.meta.url), 'utf8');
 assert.ok(databaseSource.includes('memory.search($1, $2, false)'), 'Memory retrieval is limited to approved current entries');
