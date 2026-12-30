@@ -160,7 +160,6 @@ DECLARE
 BEGIN
  IF p_name NOT IN (
   'airline_studio_openrouter_api_key',
-  'airline_studio_openrouter_management_key',
   'airline_studio_sarvam_api_key',
   'airline_studio_indierouter_api_key'
  ) THEN
