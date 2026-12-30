@@ -196,7 +196,6 @@ async function proxyCompletion(req, res, session, body) {
       let payload; try { payload = JSON.parse(text); } catch {}
       const generationId = extractGenerationId(payload);
       const usage = payload?.usage || null;
-      await recordStudioModelHealth(modelConfig, true, upstream.status, Date.now() - requestStarted).catch(() => {});
       const cost = await reconcileCost(modelConfig, payload, generationId);
       if (!cost && isDefinitiveProviderRejection({ status: upstream.status, payload, usage })) {
         const rejection = { status: upstream.status, message: String(payload?.error?.message || payload?.message || 'Provider rejected request before generation.').slice(0, 500) };
