@@ -212,7 +212,7 @@ export async function getStudioModel(modelRef, options = {}) {
     if (!model) throw new Error('That provider/model is not enabled in the curated Studio catalogue.');
     if (!model.api_key) throw new Error('The selected provider is not configured yet. Add its API key to Supabase Vault.');
     const { api_key, ...safe } = model;
-    return { ...safe, api_key, model_ref: modelRef };
+    return { ...safe, api_key, provider_api_key: api_key, model_ref: modelRef };
   });
 }
 
