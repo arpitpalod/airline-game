@@ -768,7 +768,7 @@ async function streamChat(payload, wait) {
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     const error = new Error(body.error || ('Studio returned HTTP ' + response.status + '.'));
-    error.serverFailure = true;
+    error.serverFailure = response.status < 500;
     throw error;
   }
   if (!response.body) throw new Error('This browser cannot read the live activity stream.');
