@@ -213,7 +213,7 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
   if (!response.ok || !data.choices?.length) throw new Error(data.error?.message || 'The model could not convert this build request into a card.');
   const call = data.choices[0].message?.tool_calls?.find(c => c.function?.name === 'propose_cards');
   if (!call) throw new Error('The model did not return a structured build card. Please retry once.');
-  const usageCost = data.usage ? calculateModelCostInr(modelConfig, data.usage, Number(modelConfig.usd_inr_fixed_rate)) : null;
+  const usageCost = calculateKnownUsageCost(modelConfig, data.usage);
   if (usageCost) {
     try { await recordStudioChatUsage(modelConfig, data.usage, data.id || data.response?.id, usageCost); }
     catch (error) { console.error('Could not persist Studio chat usage:', String(error?.message || error)); }
@@ -221,6 +221,16 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
   const proposed = cardTool('propose_cards', JSON.parse(call.function.arguments || '{}'));
   if (!proposed.length || proposed.some(c => !c.title || !c.task)) throw new Error('The model returned an incomplete build card. Please retry.');
   return { cards: proposed, cost: usageCost?.total_inr || 0, cost_unknown: !usageCost };
+}
+
+function hasBillableUsage(provider, usage) {
+  if (!usage || typeof usage !== 'object') return false;
+  if (provider === 'openrouter' && usage.cost !== null && usage.cost !== undefined) return true;
+  return ['prompt_tokens','input_tokens','completion_tokens','output_tokens'].some(key => usage[key] !== null && usage[key] !== undefined);
+}
+function calculateKnownUsageCost(modelConfig, usage) {
+  if (!hasBillableUsage(modelConfig.provider, usage)) return null;
+  return calculateModelCostInr(modelConfig, usage, Number(modelConfig.usd_inr_fixed_rate));
 }
 
 function sendEvent(res, event, data) {
@@ -252,7 +262,7 @@ export default async function handler(req, res) {
     if (registry.unavailable.length) {
       chat.push({ role: 'system', content: 'Some optional MCP services are unavailable: ' + registry.unavailable.join('; ') });
     }
-    let cost = 0, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0;
+    let cost = 0, costUnknown = false, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0;
     for (let turn = 0; turn < 8; turn++) {
       progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
       const requestStarted = Date.now();
@@ -268,7 +278,8 @@ export default async function handler(req, res) {
       await recordStudioModelHealth(modelConfig, r.ok, r.status, Date.now() - requestStarted).catch(() => {});
       const d = await r.json();
       if (!r.ok || !d.choices) throw new Error(d.error?.message || 'The model did not answer.');
-      const usageCost = d.usage ? calculateModelCostInr(modelConfig, d.usage, Number(modelConfig.usd_inr_fixed_rate)) : null;
+      const usageCost = calculateKnownUsageCost(modelConfig, d.usage);
+      if (!usageCost) costUnknown = true;
       if (usageCost) {
         cost += usageCost.total_inr;
         try { await recordStudioChatUsage(modelConfig, d.usage, d.id || d.response?.id, usageCost); }
