@@ -203,6 +203,7 @@ export async function reserveBuildSpend(input) {
   const sessionId = input?.session_id;
   const amount = Number(input?.reserved_inr);
   const model = String(input?.model || '').slice(0, 200);
+  const modelConfig = await getStudioModel(model);
   if (!validIssue(issueNumber) || !validChild(childKey) || !validUuid(requestId) || !validUuid(sessionId)
     || typeof requestHash !== 'string' || !/^[a-f0-9]{64}$/i.test(requestHash)
     || !Number.isFinite(amount) || amount < 0 || amount > 46.78625 || !model) throw new Error('Invalid model-cost reservation.');
@@ -215,7 +216,6 @@ export async function reserveBuildSpend(input) {
       FOR UPDATE
     `, [sessionId, run.id, task.id]);
     if (!session.rowCount) throw new Error('Build gateway session has expired or been revoked.');
-    if (session.rows[0].model !== model) throw new Error('This session is authorised for model ' + session.rows[0].model + ' only.');
     const duplicate = await client.query(`
       SELECT status FROM studio_private.build_generations
       WHERE build_run_id=$1 AND request_hash=$2 AND started_at > now() - interval '15 minutes'
@@ -249,8 +249,8 @@ export async function reserveBuildSpend(input) {
       INSERT INTO studio_private.build_generations
         (build_run_id, task_id, session_id, request_id, request_hash, model, provider, workflow_run_id, run_attempt, reserved_inr, metadata)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
-    `, [run.id, task.id, sessionId, requestId, requestHash, model, session.rows[0].provider, session.rows[0].workflow_run_id,
-      session.rows[0].run_attempt, amount, JSON.stringify({ source: 'studio-provider-neutral-inr-gateway' })]);
+    `, [run.id, task.id, sessionId, requestId, requestHash, model, modelConfig.provider, session.rows[0].workflow_run_id,
+      session.rows[0].run_attempt, amount, JSON.stringify({ source: 'studio-provider-neutral-inr-gateway', fallback_attempt: Number(input.attempt) || 1 })]);
     return snapshotRows(client, issueNumber, childKey);
   });
 }
