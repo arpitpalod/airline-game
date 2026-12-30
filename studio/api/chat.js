@@ -304,8 +304,7 @@ function cardTool(name, args, validatedPlan = null) {
 
 function providerRequestOptions(modelConfig) {
   if (modelConfig.provider === 'openrouter') return { reasoning: { effort: 'low' }, usage: { include: true } };
-  if (modelConfig.provider === 'googleai') return { reasoning_effort: 'low' };
-  // Groq's OpenAI-compatible API uses its own reasoning defaults for GPT-OSS.
+  if (modelConfig.provider === 'googleai' || modelConfig.provider === 'groq') return { reasoning_effort: 'low' };
   return {};
 }
 
