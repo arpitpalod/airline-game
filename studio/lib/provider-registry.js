@@ -58,7 +58,7 @@ export function calculateModelCostInr(model, usage = {}, fxRate = 93.5725) {
   ) || 0));
 
   let base;
-  if (model.provider === 'openrouter' && finite(usage.cost)) {
+  if (model.provider === 'openrouter' && usage.cost !== null && usage.cost !== undefined && finite(usage.cost)) {
     base = Number(usage.cost) * rate;
   } else {
     if (!finite(model.input_inr_per_million) || !finite(model.cached_input_inr_per_million)
@@ -91,7 +91,7 @@ export async function listStudioModels() {
         SELECT p.provider, p.api_base_url, p.default_chat_model, p.default_build_model,
           m.model_key, m.provider_model_id, m.display_name, m.context_tokens,
           m.input_inr_per_million, m.cached_input_inr_per_million, m.output_inr_per_million,
-          m.gst_rate, m.rate_includes_gst, m.supports_tools, m.supports_streaming,
+          p.gst_rate AS gst_rate, m.rate_includes_gst, m.supports_tools, m.supports_streaming,
           m.pricing_stale, m.enabled AS model_enabled,
           studio_private.read_studio_provider_secret(p.api_key_secret_name) IS NOT NULL AS credential_ready
         FROM studio_private.studio_provider_settings p
@@ -123,7 +123,7 @@ export async function listStudioModels() {
     const available = new Set(list.map(item => item.id));
     const defaultChatModel = available.has(config.default_chat_model_ref)
       ? config.default_chat_model_ref : list[0]?.id || null;
-    const defaultBuildModel = config.default_build_model_ref || defaultChatModel;
+    const defaultBuildModel = available.has(config.default_build_model_ref) ? config.default_build_model_ref : defaultChatModel;
     return { list, defaultChatModel, defaultBuildModel };
   });
 }
@@ -134,7 +134,7 @@ export async function getStudioModel(modelRef) {
     const result = await client.query(`
       SELECT p.provider, p.api_base_url, p.api_key_secret_name, p.gst_rate AS provider_gst_rate,
         m.model_key, m.provider_model_id, m.display_name, m.input_inr_per_million,
-        m.cached_input_inr_per_million, m.output_inr_per_million, m.gst_rate,
+        m.cached_input_inr_per_million, m.output_inr_per_million, p.gst_rate AS gst_rate,
         m.rate_includes_gst, m.supports_tools, m.supports_streaming, m.pricing_stale,
         studio_private.read_studio_provider_secret(p.api_key_secret_name) AS api_key,
         (SELECT setting_value #>> '{}' FROM studio_private.studio_cost_settings
