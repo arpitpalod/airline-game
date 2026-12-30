@@ -276,3 +276,4 @@ REVOKE INSERT,UPDATE,DELETE ON studio_private.studio_provider_settings,studio_pr
 GRANT SELECT ON studio_private.studio_cost_settings TO studio_history_access;
 GRANT SELECT,INSERT ON studio_private.studio_chat_usage TO studio_history_access;
 GRANT SELECT,INSERT ON studio_private.studio_model_health TO studio_history_access;
+GRANT USAGE,SELECT ON SEQUENCE studio_private.studio_model_health_id_seq TO studio_history_access;
