@@ -323,6 +323,7 @@ assert.ok(openRouterGateway.includes('calculateModelCostInr'));
 assert.ok(openRouterGateway.includes('reserved_inr'));
 assert.ok(openRouterGateway.includes('selectStudioModel'));
 assert.ok(openRouterGateway.includes('attempt < 3'), 'Provider fallback is limited to three total attempts per request.');
+assert.ok(openRouterGateway.includes('include_usage: true'), 'Streaming provider responses request usage for INR reconciliation.');
 assert.ok(openRouterGateway.includes('requestFingerprint(body)'));
 assert.ok(openRouterGateway.includes('calculateRequestReservation'));
 assert.ok(!buildLedgerStore.includes('isTemporaryBuildTrial'), 'No issue-scoped trial bypass may remain in the ledger.');
