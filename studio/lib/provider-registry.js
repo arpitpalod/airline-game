@@ -164,7 +164,7 @@ async function refreshProviderPricing() {
         if (!provider.api_key) throw new Error('Provider credential is not configured in Vault.');
         const catalogueUrl = provider.provider === 'google_ai_studio'
           ? 'https://generativelanguage.googleapis.com/v1beta/models'
-          : provider.api_base_url.replace(/\\/+$/, '') + '/models';
+          : provider.api_base_url.replace(/\/+$/, '') + '/models';
         const catalogueHeaders = provider.provider === 'google_ai_studio'
           ? { 'x-goog-api-key': provider.api_key }
           : provider.api_key ? { Authorization: 'Bearer ' + provider.api_key } : {};
