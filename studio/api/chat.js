@@ -303,6 +303,22 @@ function boundToolTranscript(messages, maxChars) {
   }
 }
 
+function boundConversationMessages(messages, maxChars = 40_000) {
+  let remaining = maxChars, truncated = false;
+  const selected = messages.slice(-12);
+  const bounded = [];
+  for (let index = selected.length - 1; index >= 0; index--) {
+    const message = selected[index];
+    const content = String(message.content || '');
+    const kept = content.length <= remaining ? content
+      : message.role === 'user' ? content.slice(0, remaining) : content.slice(-remaining);
+    if (kept.length !== content.length) truncated = true;
+    if (kept) bounded.unshift({ role: message.role, content: kept });
+    remaining = Math.max(0, remaining - kept.length);
+  }
+  return { messages: bounded, truncated };
+}
+
 function cardTool(name, args, validatedPlan = null) {
   if (name !== 'propose_cards') return null;
   if (!Array.isArray(args.cards) || !args.cards.length) throw new Error('The model supplied an invalid child task list.');
@@ -460,7 +476,9 @@ export default async function handler(req, res) {
     progress('Project tools ready', registry.tools.length + ' tools discovered.');
 
     const safeMessages = normaliseMessages(messages.slice(-50)).map(({ role, content }) => ({ role, content }));
-    const chat = [{ role: 'system', content: SYSTEM }, ...safeMessages.slice(-12)];
+    const boundedHistory = boundConversationMessages(safeMessages);
+    const chat = [{ role: 'system', content: SYSTEM }, ...boundedHistory.messages];
+    if (boundedHistory.truncated) chat.push({ role: 'system', content: 'Older conversation text was truncated to protect the model context window. Do not infer omitted details; ask the owner to restate any critical requirement.' });
     if (registry.unavailable.length) {
       chat.push({ role: 'system', content: 'Some optional MCP services are unavailable: ' + registry.unavailable.join('; ') });
     }
