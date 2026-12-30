@@ -224,7 +224,7 @@ export async function listStudioModels() {
     const list = models.rows.filter(row => row.credential_ready).map(row => {
       const input = Number(row.input_inr_per_million);
       const output = Number(row.output_inr_per_million);
-      const taxLabel = Number(row.gst_rate) > 0 && !row.rate_includes_gst ? ' + GST' : '';
+      const taxLabel = Number(row.gst_rate) > 0 && !row.rate_includes_gst ? ' + ' + (Number(row.gst_rate) * 100) + '% GST' : row.rate_includes_gst ? ' · GST included' : '';
       return {
         id: row.provider + '::' + row.model_key,
         name: row.provider[0].toUpperCase() + row.provider.slice(1) + ' · ' + row.display_name + ' · ₹' + input + '/₹' + output + ' per 1M' + taxLabel
