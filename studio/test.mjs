@@ -337,7 +337,7 @@ assert.ok(openRouterGateway.includes('reserved_inr'));
 assert.ok(openRouterGateway.includes('selectStudioModel'));
 assert.ok(openRouterGateway.includes('attempt < 3'), 'Provider fallback is limited to three total attempts per request.');
 assert.ok(openRouterGateway.includes('include_usage: true'), 'Streaming provider responses request usage for INR reconciliation.');
-assert.ok(openRouterGateway.includes('requestFingerprint(body)'));
+assert.ok(openRouterGateway.includes('requestFingerprint({ ...body, model: modelRef })'), 'Duplicate-request fingerprints must include the resolved provider/model so a retry on a different model is independently accounted for.');
 assert.ok(openRouterGateway.includes('calculateRequestReservation'));
 assert.ok(!buildLedgerStore.includes('isTemporaryBuildTrial'), 'No issue-scoped trial bypass may remain in the ledger.');
 assert.ok(buildLedgerStore.includes("status IN ('failed','completed','blocked_usage_unknown','over_budget','approval_required')"), 'Late usage reconciliation must not overwrite terminal or blocked ledger states');
