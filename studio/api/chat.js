@@ -370,7 +370,14 @@ export default async function handler(req, res) {
     if (registry.unavailable.length) {
       chat.push({ role: 'system', content: 'Some optional MCP services are unavailable: ' + registry.unavailable.join('; ') });
     }
-    let cost = 0, costUnknown = false, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0;\n    const recordUsage = async data => {\n      const usageCost = calculateKnownUsageCost(modelConfig, data?.usage);\n      if (!usageCost) { costUnknown = true; return; }\n      cost += usageCost.total_inr;\n      try { await recordStudioChatUsage(modelConfig, data.usage, data.id || data.response?.id, usageCost); }\n      catch (error) { console.error('Could not persist Studio chat usage:', String(error?.message || error)); }\n    };
+    let cost = 0, costUnknown = false, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0;
+    const recordUsage = async data => {
+      const usageCost = calculateKnownUsageCost(modelConfig, data?.usage);
+      if (!usageCost) { costUnknown = true; return; }
+      cost += usageCost.total_inr;
+      try { await recordStudioChatUsage(modelConfig, data.usage, data.id || data.response?.id, usageCost); }
+      catch (error) { console.error('Could not persist Studio chat usage:', String(error?.message || error)); }
+    };
     for (let turn = 0; turn < 8; turn++) {
       progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
       const requestStarted = Date.now();
@@ -386,13 +393,7 @@ export default async function handler(req, res) {
       await recordStudioModelHealth(modelConfig, r.ok, r.status, Date.now() - requestStarted).catch(() => {});
       const d = await r.json();
       if (!r.ok || !d.choices) throw new Error(d.error?.message || 'The model did not answer.');
-      const usageCost = calculateKnownUsageCost(modelConfig, d.usage);
-      if (!usageCost) costUnknown = true;
-      if (usageCost) {
-        cost += usageCost.total_inr;
-        try { await recordStudioChatUsage(modelConfig, d.usage, d.id || d.response?.id, usageCost); }
-        catch (error) { console.error('Could not persist Studio chat usage:', String(error?.message || error)); }
-      }
+      await recordUsage(d);
       const message = d.choices[0].message;
       if (!message.tool_calls?.length) {
         if (!cards.length && !questions && validatedBuildPlan) {
@@ -416,7 +417,7 @@ export default async function handler(req, res) {
           }
           return res.end();
         }
-        if (!cards.length && !questions && (messages.some(m => m?.role === 'user' && typeof m.content === 'string' && m.content.includes('STUDIO_CHILD_RECOVERY')) && isExplicitBuildIntent(messages) || /(?:create|make|draft|propose) (?:a )?build card|add (?:this|it|the card) (?:to|into) (?:the )?backlog|build card:/i.test(String([...messages].reverse().find(m => m?.role === 'user')?.content || '')))) {
+        if (!cards.length && !questions && /(?:create|make|draft|propose) (?:a )?build card|add (?:this|it|the card) (?:to|into) (?:the )?backlog|build card:/i.test(String([...messages].reverse().find(m => m?.role === 'user')?.content || '')))) {
           const recovered = await recoverExplicitCardProposal(modelConfig, chat, message);
           cards = recovered.cards;
           cost += recovered.cost;
@@ -443,7 +444,12 @@ export default async function handler(req, res) {
             questions = validateQuestionnaire(args);
             output = 'The complete feature questionnaire has been presented. Wait for the owner answers before proposing build cards.';
           } else {
-            if (call.function.name === 'investigate_specialist') {\n              output = await runSpecialistInvestigation({ ...args, modelConfig, registry, recordUsage, progress });\n              chat.push({ role: 'tool', tool_call_id: call.id, content: String(output) });\n              continue;\n            }\n            const proposed = cardTool(call.function.name, args, validatedBuildPlan);
+            if (call.function.name === 'investigate_specialist') {
+              output = await runSpecialistInvestigation({ ...args, modelConfig, registry, recordUsage, progress });
+              chat.push({ role: 'tool', tool_call_id: call.id, content: String(output) });
+              continue;
+            }
+            const proposed = cardTool(call.function.name, args, validatedBuildPlan);
             if (proposed) {
               cards = proposed;
               output = 'Build cards have been presented to the owner for review. Nothing has been saved yet.';
