@@ -196,6 +196,7 @@ async function proxyCompletion(req, res, session, body) {
       let payload; try { payload = JSON.parse(text); } catch {}
       const generationId = extractGenerationId(payload);
       const usage = payload?.usage || null;
+      await recordStudioModelHealth(modelConfig, true, upstream.status, Date.now() - requestStarted).catch(() => {});
       const cost = await reconcileCost(modelConfig, payload, generationId);
       if (!cost && isDefinitiveProviderRejection({ status: upstream.status, payload, usage })) {
         const rejection = { status: upstream.status, message: String(payload?.error?.message || payload?.message || 'Provider rejected request before generation.').slice(0, 500) };
@@ -213,10 +214,10 @@ async function proxyCompletion(req, res, session, body) {
     }
 
     if (!body.stream) {
-      await recordStudioModelHealth(modelConfig, true, upstream.status, Date.now() - requestStarted).catch(() => {});
       const text = await upstream.text();
       let payload; try { payload = JSON.parse(text); } catch { payload = null; }
       const generationId = extractGenerationId(payload);
+      await recordStudioModelHealth(modelConfig, true, upstream.status, Date.now() - requestStarted).catch(() => {});
       const cost = await reconcileCost(modelConfig, payload, generationId);
       await settle(requestId, cost, generationId, payload?.usage, modelConfig.provider);
       res.statusCode = upstream.status;
@@ -226,7 +227,6 @@ async function proxyCompletion(req, res, session, body) {
       return;
     }
 
-    await recordStudioModelHealth(modelConfig, true, upstream.status, Date.now() - requestStarted).catch(() => {});
     res.statusCode = upstream.status;
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -267,6 +267,7 @@ async function proxyCompletion(req, res, session, body) {
       if (!res.destroyed) res.end();
       throw error;
     }
+    await recordStudioModelHealth(modelConfig, true, upstream.status, Date.now() - requestStarted).catch(() => {});
     const cost = await reconcileCost(modelConfig, { usage }, generationId);
     await settle(requestId, cost, generationId, usage, modelConfig.provider);
     if (!res.destroyed) res.end();
