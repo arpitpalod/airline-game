@@ -408,7 +408,7 @@ assert.ok(chatApiSource.includes('browserInspectionEnabled = false'), 'Productio
 assert.ok(chatApiSource.includes('browserInspectionEnabled !== true'), 'Game Investigator cannot start a Sandbox unless the owner explicitly enables browser inspection');
 const studioHtmlForBrowserToggle = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 assert.ok(studioHtmlForBrowserToggle.includes('id="browserToggle"'), 'Studio exposes an explicit Production browser on/off switch');
-assert.ok(studioHtmlForBrowserToggle.includes("store('browserInspectionEnabled') === 'true'"), 'Browser inspection switch defaults off and persists the owner preference locally');
+assert.ok(studioHtmlForBrowserToggle.includes("store('browserInspectionEnabled') !== 'false'"), 'Browser inspection switch defaults ON unless the owner explicitly turned it off');
 assert.ok(!chatApiSource.includes('STUDIO_CHILD_RECOVERY') && !chatApiSource.includes('resume_child'), 'Chat cannot resume or mutate an existing child build');
 const projectMcp = readFileSync(new URL('./lib/project-mcp.js', import.meta.url), 'utf8');
 assert.ok(!projectMcp.includes("registerTool('cancel_workflow_run'"), 'Chat MCP does not expose workflow cancellation');
@@ -533,6 +533,14 @@ assert.ok(html.trimEnd().endsWith('</script>'), 'No content may appear after the
 
 const modelApi = readFileSync(new URL('./api/models.js', import.meta.url), 'utf8');
 const providerRegistry = readFileSync(new URL('./lib/provider-registry.js', import.meta.url), 'utf8');
+assert.ok(providerRegistry.includes('openrouter|sarvam|indierouter|googleai|groq'), 'Provider model references accept Google AI Studio and Groq');
+const providerChatOptions = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
+assert.ok(providerChatOptions.includes('function providerRequestOptions(modelConfig)'), 'Chat requests use provider-specific API options');
+assert.ok(providerChatOptions.includes("modelConfig.provider === 'googleai'"), 'Gemini receives its supported reasoning parameter');
+const providerBuildApi = readFileSync(new URL('./api/build.js', import.meta.url), 'utf8');
+assert.ok(providerBuildApi.includes('googleai|groq'), 'Build API accepts Google AI Studio and Groq model references');
+const providerWorkflow = readFileSync(new URL('../.github/workflows/opencode.yml', import.meta.url), 'utf8');
+assert.ok((providerWorkflow.match(/googleai\\\|groq/g) || []).length >= 4, 'Build workflow accepts the two new providers in every model-resolution stage');
 assert.ok(modelApi.includes('listStudioModels'), 'The model picker is sourced from the Supabase catalogue.');
 assert.ok(providerRegistry.includes('read_studio_provider_secret'), 'Provider credentials are resolved from Supabase Vault.');
 assert.ok(providerRegistry.includes('default_chat_model_ref') && providerRegistry.includes('default_build_model_ref'), 'Chat and build defaults are independently configurable.');
