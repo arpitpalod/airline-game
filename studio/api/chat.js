@@ -295,14 +295,15 @@ export default async function handler(req, res) {
             );
             cards = recovered.cards;
             cost += recovered.cost;
+            costUnknown ||= recovered.cost_unknown;
             sendEvent(res, 'complete', {
               reply: message.content?.trim() || 'The validated master/child plan is ready for your review.',
-              cost, cards, questions
+              cost, cost_unknown: costUnknown, cards, questions
             });
           } catch (error) {
             sendEvent(res, 'complete', {
               reply: 'The build plan passed validation, but Studio could not convert it into reviewable backlog cards: ' + String(error?.message || error).slice(0, 500) + ' No card was saved. Please ask me to retry the card proposal.',
-              cost, cards: [], questions: null
+              cost, cost_unknown: costUnknown, cards: [], questions: null
             });
           }
           return res.end();
@@ -311,14 +312,15 @@ export default async function handler(req, res) {
           const recovered = await recoverExplicitCardProposal(modelConfig, chat, message);
           cards = recovered.cards;
           cost += recovered.cost;
-          sendEvent(res, 'complete', { reply: message.content?.trim() || 'I have converted your request into a structured build card. Review it below before adding it to the backlog.', cost, cards, questions });
+          costUnknown ||= recovered.cost_unknown;
+          sendEvent(res, 'complete', { reply: message.content?.trim() || 'I have converted your request into a structured build card. Review it below before adding it to the backlog.', cost, cost_unknown: costUnknown, cards, questions });
           return res.end();
         }
-        if (message.content?.trim()) { sendEvent(res, 'complete', { reply: message.content, cost, cards, questions }); return res.end(); }
-        if (cards.length) { sendEvent(res, 'complete', { reply: 'Here are the cards.', cost, cards, questions }); return res.end(); }
+        if (message.content?.trim()) { sendEvent(res, 'complete', { reply: message.content, cost, cost_unknown: costUnknown, cards, questions }); return res.end(); }
+        if (cards.length) { sendEvent(res, 'complete', { reply: 'Here are the cards.', cost, cost_unknown: costUnknown, cards, questions }); return res.end(); }
         // Do not repeatedly call a model that has returned an empty final
         // response. That burns credits without adding useful context.
-        sendEvent(res, 'complete', { reply: `The model ${model} returned an empty response (finish reason: ${d.choices[0].finish_reason || 'unknown'}). No further retries were sent. Please choose another available model.`, cost });
+        sendEvent(res, 'complete', { reply: `The model ${model} returned an empty response (finish reason: ${d.choices[0].finish_reason || 'unknown'}). No further retries were sent. Please choose another available model.`, cost, cost_unknown: costUnknown });
         return res.end();
       }
 
@@ -356,7 +358,7 @@ export default async function handler(req, res) {
         chat.push({ role: 'tool', tool_call_id: call.id, content: String(output) });
       }
       if (buildPlanValidationFailures >= 3) {
-        sendEvent(res, 'complete', { reply: 'Build-plan validation failed three times. No cards were proposed or saved. Please review the dependency errors and retry with consistent child IDs.', cost, cards: [], questions: null });
+        sendEvent(res, 'complete', { reply: 'Build-plan validation failed three times. No cards were proposed or saved. Please review the dependency errors and retry with consistent child IDs.', cost, cost_unknown: costUnknown, cards: [], questions: null });
         return res.end();
       }
       if (questions) {
@@ -364,7 +366,7 @@ export default async function handler(req, res) {
         return res.end();
       }
     }
-    sendEvent(res, 'complete', { reply: cards.length ? 'Here are the cards.' : 'I read too much without finishing. Ask a narrower question.', cost, cards, questions });
+    sendEvent(res, 'complete', { reply: cards.length ? 'Here are the cards.' : 'I read too much without finishing. Ask a narrower question.', cost, cost_unknown: costUnknown, cards, questions });
     return res.end();
   } catch (error) {
     sendEvent(res, 'failure', { error: error.message || 'The chat request failed.' });
