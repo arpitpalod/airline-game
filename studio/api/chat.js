@@ -4,6 +4,8 @@ import { tidy } from '../lib/cards.js';
 import { validateBuildPlan, validateBuildCardHandoff } from '../lib/build-governance.js';
 import { isSuccessfulBuildPlanValidation } from '../lib/build-plan-recovery.js';
 import { getStudioModel, resolveStudioModelRef, calculateModelCostInr, recordStudioChatUsage, recordStudioModelHealth } from '../lib/provider-registry.js';
+import { claimStudioChatRequest, completeStudioChatRequest } from '../lib/history.js';
+import { normaliseMessages } from '../lib/history-validation.js';
 
 export const config = { maxDuration: 300 };
 
@@ -23,7 +25,7 @@ Before proposing cards, read docs/ENGINEERING-STANDARDS.md and apply it as canon
 
 For new or materially underspecified feature requests, investigate first, then call propose_questions exactly once with one compact questionnaire containing all feature-specific decisions needed and all material decisions. Do not propose cards in that turn. After answers, ask targeted follow-ups only for remaining material ambiguity; when sufficiently specified, call propose_cards. If the request is already specified or a direct questionnaire follow-up, do not restart the questionnaire or intake.
 
-Delegate at most four specialist investigations per user request; each specialist is independently bounded to five model/tool passes. For master plans, assign every child a unique stable id and preserve exact dependency identifiers. Validate through airline_project__validate_build_plan before proposing cards. Default child/master build caps are ₹23.393125 / ₹46.78625. Chat inference is separately accounted in INR; specialist calls use the same selected Chat model and existing usage ledger. No new hard spending ceiling is imposed on specialist investigations.
+Delegate at most four specialist investigations per user request; each specialist is independently bounded to five model/tool passes. For every child, both the validated plan and its proposal must contain the same explicit, non-empty repository-relative allowed_files array. Copy objective, deliverable, acceptance criteria, file scope, estimate, dependency identifiers and child order unchanged from the validated plan into its card. For master plans, assign every child a unique stable id and preserve exact dependency identifiers. Validate through airline_project__validate_build_plan in one model pass, then propose cards in a separate pass after seeing the validation result. Default child/master build caps are ₹23.393125 / ₹46.78625. Chat inference is separately accounted in INR; specialist calls use the same selected Chat model and existing usage ledger. No new hard spending ceiling is imposed on specialist investigations.
 
 When the owner explicitly supplies a build card, asks to create one, or asks to add work to backlog, you MUST call propose_cards. Never claim a proposal has been saved. Report unavailable tools and uninspected sources plainly.`;
 
@@ -48,13 +50,13 @@ const proposeCardsTool = {
               acceptance_criteria: { type: 'string', description: 'Observable completion criteria the builder must satisfy' },
               estimated_cost: { type: 'number', description: 'Estimated total inference cost in INR for this child, including applicable GST; must be no more than 23.393125' },
               child_key: { type: 'string', description: 'Canonical stable child ID. For master plans this must exactly equal the corresponding id passed to validate_build_plan.' },
-              order: { type: 'integer' },
-              files: { type: 'array', items: { type: 'string' } },
+              order: { type: 'integer', description: 'Optional zero-based execution position; must match this card’s position in the array.' },
+              allowed_files: { type: 'array', minItems: 1, items: { type: 'string' }, description: 'Explicit repository-relative file scope for this child. Use the same exact paths passed to validate_build_plan.' },
               database: { type: 'boolean' },
               size: { type: 'integer', description: '1 small, 2 medium, 3 large' },
               dependencies: { type: 'array', items: { type: 'string' }, description: 'Exact child_key identifiers declared by other cards in this same master plan; must match validate_build_plan dependency IDs exactly.' }
             },
-            required: ['title', 'what', 'risk', 'task', 'acceptance_criteria', 'estimated_cost', 'files', 'database', 'size']
+            required: ['title', 'what', 'risk', 'task', 'acceptance_criteria', 'estimated_cost', 'allowed_files', 'database', 'size']
           }
         }
       },
@@ -134,7 +136,7 @@ function modelToolFromMcp(server, tool) {
   };
 }
 
-async function runSpecialistInvestigation({ investigator, question, modelConfig, registry, recordUsage, progress, browserInspectionEnabled = false }) {
+async function runSpecialistInvestigation({ investigator, question, modelConfig, registry, recordUsage, progress, browserInspectionEnabled = false, deadline = Date.now() + 240_000 }) {
   if (investigator === 'game' && browserInspectionEnabled !== true) {
     return 'DISABLED: Production browser inspection is OFF in the Studio toolbar. No browser session was created and no Vercel Sandbox was started. Turn Browser ON only when you explicitly want a live Production inspection.';
   }
@@ -155,8 +157,11 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
   for (let round = 0; round < maxRounds; round++) {
     progress('Specialist investigating', investigator + ' · pass ' + (round + 1) + '/' + maxRounds);
     const started = Date.now();
-    const response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
+    let response;
+  try {
+    response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
       method: 'POST',
+      signal: requestSignal(deadline),
       headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: modelConfig.provider_model_id,
@@ -166,15 +171,33 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
         ...(round < maxRounds - 1 ? { tools } : {})
       })
     });
-    await recordStudioModelHealth(modelConfig, response.ok, response.status, Date.now() - started).catch(() => {});
-    const data = await response.json();
-    if (!response.ok || !data.choices?.length) throw new Error(data.error?.message || (investigator + ' investigator failed.'));
+  } catch (error) {
+    error.costUnknown = true;
+    throw error;
+  }
+  await recordStudioModelHealth(modelConfig, response.ok, response.status, Date.now() - started).catch(() => {});
+    let data;
+    try { data = await response.json(); }
+    catch {
+      const error = new Error(investigator + ' investigator returned a non-JSON response (HTTP ' + response.status + ').');
+      error.costUnknown = true;
+      throw error;
+    }
+    if (!response.ok || !data.choices?.length) {
+      const error = new Error(data.error?.message || (investigator + ' investigator failed (HTTP ' + response.status + ').'));
+      error.costUnknown = true;
+      throw error;
+    }
     await recordUsage(data);
     const message = data.choices[0].message || {};
     if (!message.tool_calls?.length) return String(message.content || 'No findings returned.').slice(0, 14000);
     transcript.push(message);
-    for (const call of message.tool_calls) {
+    for (const [callIndex, call] of message.tool_calls.entries()) {
       let output;
+      if (callIndex >= 6) {
+        transcript.push({ role: 'tool', tool_call_id: call.id, content: 'This specialist pass is limited to six tool calls. Continue with the highest-priority evidence only.' });
+        continue;
+      }
       try {
         const target = registry.targets.get(call.function.name);
         if (!target || !allowed.has(target.toolName)) throw new Error('Tool is outside this specialist\'s read-only allowlist.');
@@ -223,7 +246,7 @@ const MCP_SERVERS = [
   { name: 'airline_project', url: projectMcpUrl, token: () => process.env.STUDIO_KEY }
 ];
 
-async function connectMcpRegistry() {
+async function connectMcpRegistry(deadline = Date.now() + 240_000) {
   const clients = [];
   const tools = [];
   const discovered = [];
@@ -236,7 +259,11 @@ async function connectMcpRegistry() {
       fetch: async (input, init = {}) => {
         const headers = new Headers(init.headers);
         if (token) headers.set('Authorization', 'Bearer ' + token);
-        return fetch(input, { ...init, headers });
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new Error('Studio Chat execution time budget exhausted before an MCP request.');
+        const timeoutSignal = AbortSignal.timeout(Math.min(15_000, remaining));
+        const signal = init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal;
+        return fetch(input, { ...init, signal, headers });
       }
     });
     try {
@@ -273,13 +300,59 @@ function toolText(result) {
   const parts = Array.isArray(result?.content) ? result.content : [];
   const text = parts.filter(part => part.type === 'text').map(part => part.text).join('\n');
   const images = parts.filter(part => part.type === 'image').length;
-  return [text, images ? '[' + images + ' screenshot image(s) captured by the browser; image payload omitted from the text-only investigation transcript.]' : ''].filter(Boolean).join('\n') || JSON.stringify(result);
+  const rendered = [text, images ? '[' + images + ' screenshot image(s) captured by the browser; image payload omitted from the text-only investigation transcript.]' : ''].filter(Boolean).join('\n') || JSON.stringify(result);
+  return rendered.length > 12_000 ? rendered.slice(0, 12_000) + '\n[Tool output truncated to protect the model context window.]' : rendered;
+}
+
+function boundToolTranscript(messages, maxChars) {
+  let total = messages.reduce((sum, message) => sum + String(message.content || '').length, 0);
+  for (const message of messages) {
+    if (total <= maxChars) break;
+    if (message.role !== 'tool' || typeof message.content !== 'string' || message.content.length <= 200) continue;
+    const excess = total - maxChars;
+    const keep = Math.max(200, message.content.length - excess);
+    const shortened = message.content.slice(0, keep) + '\n[Earlier tool output truncated; request the specific evidence again if needed.]';
+    total -= message.content.length - shortened.length;
+    message.content = shortened;
+  }
+}
+
+function boundConversationMessages(messages, maxChars = 40_000) {
+  let remaining = maxChars, truncated = false;
+  const selected = messages.slice(-12);
+  const bounded = [];
+  for (let index = selected.length - 1; index >= 0; index--) {
+    const message = selected[index];
+    const content = String(message.content || '');
+    const kept = remaining <= 0 ? ''
+      : content.length <= remaining ? content
+        : message.role === 'user' ? content.slice(0, remaining) : content.slice(-remaining);
+    if (kept.length !== content.length) truncated = true;
+    if (kept) bounded.unshift({ role: message.role, content: kept });
+    remaining = Math.max(0, remaining - kept.length);
+  }
+  return { messages: bounded, truncated };
 }
 
 function cardTool(name, args, validatedPlan = null) {
   if (name !== 'propose_cards') return null;
   if (!Array.isArray(args.cards) || !args.cards.length) throw new Error('The model supplied an invalid child task list.');
-  const cards = args.cards.map((card, index) => { const { parent_issue, ...proposal } = card; return ({ ...proposal, bundle: args.cards.length > 1 ? args.bundle || args.cards[0].title : '', step: Number.isInteger(card.order) && card.order >= 0 ? card.order : index }); });
+  const cards = args.cards.map((card, index) => {
+    const { parent_issue, allowed_files, files, ...proposal } = card;
+    if (Array.isArray(allowed_files) && Array.isArray(files)
+      && (allowed_files.length !== files.length || allowed_files.some((value, i) => value !== files[i]))) {
+      throw new Error('Conflicting allowed_files and legacy files scopes were supplied.');
+    }
+    if (card.order !== undefined && card.order !== index) {
+      throw new Error('Card order must preserve the validated child sequence and use zero-based array positions.');
+    }
+    return {
+      ...proposal,
+      files: Array.isArray(allowed_files) ? allowed_files : files,
+      bundle: args.cards.length > 1 ? args.bundle || args.cards[0].title : '',
+      step: index
+    };
+  });
   if (cards.length > 1 && !validatedPlan) throw new Error('A master/child proposal must pass validate_build_plan before cards can be presented.');
   if (cards.length > 1 && cards.some(card => !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(String(card.child_key || '')))) {
     throw new Error('Every child in a master plan must have a stable child_key. Each child_key must exactly match the id used for that child in validate_build_plan; dependencies must reference those same IDs.');
@@ -302,17 +375,22 @@ function cardTool(name, args, validatedPlan = null) {
 }
 
 
-async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, instruction = null, validatedPlan = null) {
+async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, instruction = null, validatedPlan = null, deadline = Date.now() + 240_000) {
   const requestStarted = Date.now();
-  const response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
+  const recoveryInstruction = instruction || 'The owner explicitly supplied a build request, but you did not return a structured card. Convert the owner request into one or more complete build cards now. Preserve the stated scope, constraints, risks, files and database caveats. Do not invent extra requirements. You MUST call propose_cards; do not answer in prose.';
+  const systemMessage = chat[0]?.role === 'system' ? chat[0] : { role: 'system', content: SYSTEM };
+  let response;
+  try {
+    response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
     method: 'POST',
+    signal: requestSignal(deadline),
     headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: modelConfig.provider_model_id,
       messages: [
-        ...chat,
-        finalMessage,
-        { role: 'system', content: instruction || 'The owner explicitly supplied a build request, but you did not return a structured card. Convert the owner request into one or more complete build cards now. Preserve the stated scope, constraints, risks, files and database caveats. Do not invent extra requirements. You MUST call propose_cards; do not answer in prose.' }
+        { ...systemMessage, content: String(systemMessage.content || SYSTEM) + '\n\n' + recoveryInstruction },
+        ...chat.slice(systemMessage === chat[0] ? 1 : 0),
+        finalMessage
       ],
       tools: [proposeCardsTool],
       tool_choice: { type: 'function', function: { name: 'propose_cards' } },
@@ -320,19 +398,53 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
       ...providerRequestOptions(modelConfig)
     })
   });
+  } catch (error) {
+    error.costUnknown = true;
+    throw error;
+  }
   await recordStudioModelHealth(modelConfig, response.ok, response.status, Date.now() - requestStarted).catch(() => {});
-  const data = await response.json();
-  if (!response.ok || !data.choices?.length) throw new Error(data.error?.message || 'The model could not convert this build request into a card.');
-  const call = data.choices[0].message?.tool_calls?.find(c => c.function?.name === 'propose_cards');
-  if (!call) throw new Error('The model did not return a structured build card. Please retry once.');
+  let data;
+  try { data = await response.json(); }
+  catch {
+    const error = new Error('The model provider returned a non-JSON recovery response (HTTP ' + response.status + ').');
+    error.costUnknown = true;
+    throw error;
+  }
+  if (!response.ok || !data.choices?.length) {
+    const error = new Error(data.error?.message || 'The model could not convert this build request into a card.');
+    error.costUnknown = true;
+    throw error;
+  }
   const usageCost = calculateKnownUsageCost(modelConfig, data.usage);
+  let costUnknown = !usageCost;
   if (usageCost) {
     try { await recordStudioChatUsage(modelConfig, data.usage, data.id || data.response?.id, usageCost); }
-    catch (error) { console.error('Could not persist Studio chat usage:', String(error?.message || error)); }
+    catch (error) {
+      costUnknown = true;
+      console.error('Could not persist Studio chat usage:', String(error?.message || error));
+    }
   }
-  const proposed = cardTool('propose_cards', JSON.parse(call.function.arguments || '{}'), validatedPlan);
-  if (!proposed.length || proposed.some(c => !c.title || !c.task)) throw new Error('The model returned an incomplete build card. Please retry.');
-  return { cards: proposed, cost: usageCost?.total_inr || 0, cost_unknown: !usageCost };
+  const call = data.choices[0].message?.tool_calls?.find(c => c.function?.name === 'propose_cards');
+  if (!call) {
+    const error = new Error('The model did not return a structured build card. No automatic retry was made.');
+    error.costUnknown = costUnknown;
+    error.costInr = usageCost?.total_inr || 0;
+    throw error;
+  }
+  let proposed;
+  try { proposed = cardTool('propose_cards', JSON.parse(call.function.arguments || '{}'), validatedPlan); }
+  catch (error) {
+    error.costUnknown = costUnknown;
+    error.costInr = usageCost?.total_inr || 0;
+    throw error;
+  }
+  if (!proposed.length || proposed.some(c => !c.title || !c.task)) {
+    const error = new Error('The model returned an incomplete build card. No automatic retry was made.');
+    error.costUnknown = costUnknown;
+    error.costInr = usageCost?.total_inr || 0;
+    throw error;
+  }
+  return { cards: proposed, cost: usageCost?.total_inr || 0, cost_unknown: costUnknown };
 }
 
 function providerRequestOptions(modelConfig) {
@@ -355,6 +467,12 @@ function sendEvent(res, event, data) {
   res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n');
 }
 
+function requestSignal(deadline) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error('Studio Chat reached its execution time budget. The request was stopped safely.');
+  return AbortSignal.timeout(Math.min(90_000, remaining));
+}
+
 export default async function handler(req, res) {
   if (!guard(req, res)) return;
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -363,22 +481,55 @@ export default async function handler(req, res) {
   res.flushHeaders?.();
   const progress = (label, detail = '') => sendEvent(res, 'activity', { label, detail, at: Date.now() });
   let mcpClients = [];
+  let requestId = null, conversationId = null, requestClaimed = false;
+  const deadline = Date.now() + 270_000;
+
+  const finish = async (event, data) => {
+    if (requestClaimed) {
+      await completeStudioChatRequest(requestId, conversationId, { event, data });
+      requestClaimed = false;
+    }
+    sendEvent(res, event, data);
+    return res.end();
+  };
+
   try {
-    const { model, messages, browserInspectionEnabled = false } = req.body || {};
+    const { model, messages, browserInspectionEnabled = false, request_id, conversation_id } = req.body || {};
     if (!model || !Array.isArray(messages)) throw new Error('A model and conversation messages are required.');
+    requestId = request_id;
+    conversationId = conversation_id;
+    const claim = await claimStudioChatRequest(requestId, conversationId);
+    if (claim.status === 'completed') {
+      const saved = claim.response;
+      sendEvent(res, saved.event, saved.data);
+      return res.end();
+    }
+    if (claim.status === 'processing') {
+      sendEvent(res, 'pending', { message: 'This request is already processing. Check again shortly; no duplicate model request was started.' });
+      return res.end();
+    }
+    if (claim.status === 'uncertain') {
+      sendEvent(res, 'failure', { error: 'The earlier request did not reach a confirmed completion. Studio will not resubmit it automatically because that could duplicate model charges. Start a new message only after checking the conversation history.' });
+      return res.end();
+    }
+    requestClaimed = true;
+
     const resolvedModelRef = await resolveStudioModelRef(model || 'default', 'chat');
     const modelConfig = await getStudioModel(resolvedModelRef, { mode: 'chat' });
     if (!process.env.STUDIO_KEY) throw new Error('Studio MCP authentication is not configured.');
 
     progress('Connecting to project tools', 'Opening the shared Airline Project MCP connection.');
-    const registry = await connectMcpRegistry();
+    const registry = await connectMcpRegistry(deadline);
     mcpClients = registry.clients;
     const availableTools = [specialistTool, proposeQuestionsTool, proposeCardsTool, ...registry.tools.filter(tool => tool.function.name.endsWith('__validate_build_plan'))];
     progress('Project tools ready', registry.tools.length + ' tools discovered.');
 
-    const chat = [{ role: 'system', content: SYSTEM }, ...messages.slice(-12)];
+    const safeMessages = normaliseMessages(messages.slice(-50)).map(({ role, content }) => ({ role, content }));
+    const boundedHistory = boundConversationMessages(safeMessages);
+    const chat = [{ role: 'system', content: SYSTEM }, ...boundedHistory.messages];
+    if (boundedHistory.truncated) chat[0].content += '\n\nOlder conversation text was truncated to protect the model context window. Do not infer omitted details; ask the owner to restate any critical requirement.';
     if (registry.unavailable.length) {
-      chat.push({ role: 'system', content: 'Some optional MCP services are unavailable: ' + registry.unavailable.join('; ') });
+      chat[0].content += '\n\nSome optional MCP services are unavailable: ' + registry.unavailable.join('; ');
     }
     let cost = 0, costUnknown = false, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0, specialistCalls = 0;
     const recordUsage = async data => {
@@ -386,13 +537,21 @@ export default async function handler(req, res) {
       if (!usageCost) { costUnknown = true; return; }
       cost += usageCost.total_inr;
       try { await recordStudioChatUsage(modelConfig, data.usage, data.id || data.response?.id, usageCost); }
-      catch (error) { console.error('Could not persist Studio chat usage:', String(error?.message || error)); }
+      catch (error) {
+        costUnknown = true;
+        console.error('Could not persist Studio chat usage:', String(error?.message || error));
+      }
     };
+
     for (let turn = 0; turn < 8; turn++) {
+      boundToolTranscript(chat, 75_000);
       progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
       const requestStarted = Date.now();
-      const r = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
+      let r;
+      try {
+        r = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
         method: 'POST',
+        signal: requestSignal(deadline),
         headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: modelConfig.provider_model_id, messages: chat, max_tokens: 8000,
@@ -400,103 +559,141 @@ export default async function handler(req, res) {
           ...(turn < 7 && { tools: availableTools })
         })
       });
+      } catch (error) {
+        error.costUnknown = true;
+        throw error;
+      }
       await recordStudioModelHealth(modelConfig, r.ok, r.status, Date.now() - requestStarted).catch(() => {});
-      const d = await r.json();
-      if (!r.ok || !d.choices) throw new Error(d.error?.message || 'The model did not answer.');
+      let d;
+      try { d = await r.json(); }
+      catch {
+        const error = new Error('The model provider returned a non-JSON response (HTTP ' + r.status + ').');
+        error.costUnknown = true;
+        throw error;
+      }
+      if (!r.ok || !d.choices?.length) {
+        const error = new Error(d.error?.message || 'The model did not answer (HTTP ' + r.status + ').');
+        error.costUnknown = true;
+        throw error;
+      }
       await recordUsage(d);
-      const message = d.choices[0].message;
+      const message = d.choices[0].message || {};
       if (!message.tool_calls?.length) {
         if (!cards.length && !questions && validatedBuildPlan) {
           try {
+            progress('Converting validated plan into cards', 'One structured follow-up inference using the selected Chat model; usage is metered.');
             const recovered = await recoverExplicitCardProposal(
               modelConfig, chat, message,
               'The preceding airline_project__validate_build_plan tool result confirms that the proposed master/child plan is valid. Convert that exact validated plan into propose_cards now. Preserve every child objective, deliverable, acceptance criterion, allowed file, dependency, order and estimated cost from the validated tool arguments/result. Do not add scope, change costs, omit children or claim the cards were saved. You MUST call propose_cards; do not answer in prose.',
-              validatedBuildPlan
+              validatedBuildPlan, deadline
             );
             cards = recovered.cards;
             cost += recovered.cost;
             costUnknown ||= recovered.cost_unknown;
-            sendEvent(res, 'complete', {
+            return await finish('complete', {
               reply: message.content?.trim() || 'The validated master/child plan is ready for your review.',
               cost, cost_unknown: costUnknown, cards, questions
             });
           } catch (error) {
-            sendEvent(res, 'complete', {
+            return await finish('complete', {
               reply: 'The build plan passed validation, but Studio could not convert it into reviewable backlog cards: ' + String(error?.message || error).slice(0, 500) + ' No card was saved. Please ask me to retry the card proposal.',
               cost, cost_unknown: costUnknown, cards: [], questions: null
             });
           }
-          return res.end();
         }
         if (!cards.length && !questions && /(?:create|make|draft|propose) (?:a )?build card|add (?:this|it|the card) (?:to|into) (?:the )?backlog|build card:/i.test(String([...messages].reverse().find(m => m?.role === 'user')?.content || ''))) {
-          const recovered = await recoverExplicitCardProposal(modelConfig, chat, message);
+          progress('Converting request into a card', 'One structured follow-up inference using the selected Chat model; usage is metered.');
+          const recovered = await recoverExplicitCardProposal(modelConfig, chat, message, null, null, deadline);
           cards = recovered.cards;
           cost += recovered.cost;
           costUnknown ||= recovered.cost_unknown;
-          sendEvent(res, 'complete', { reply: message.content?.trim() || 'I have converted your request into a structured build card. Review it below before adding it to the backlog.', cost, cost_unknown: costUnknown, cards, questions });
-          return res.end();
+          return await finish('complete', { reply: message.content?.trim() || 'I have converted your request into a structured build card. Review it below before adding it to the backlog.', cost, cost_unknown: costUnknown, cards, questions });
         }
-        if (message.content?.trim()) { sendEvent(res, 'complete', { reply: message.content, cost, cost_unknown: costUnknown, cards, questions }); return res.end(); }
-        if (cards.length) { sendEvent(res, 'complete', { reply: 'Here are the cards.', cost, cost_unknown: costUnknown, cards, questions }); return res.end(); }
-        // Do not repeatedly call a model that has returned an empty final
-        // response. That burns credits without adding useful context.
-        sendEvent(res, 'complete', { reply: `The model ${model} returned an empty response (finish reason: ${d.choices[0].finish_reason || 'unknown'}). No further retries were sent. Please choose another available model.`, cost, cost_unknown: costUnknown });
-        return res.end();
+        if (message.content?.trim()) return await finish('complete', { reply: message.content, cost, cost_unknown: costUnknown, cards, questions });
+        if (cards.length) return await finish('complete', { reply: 'Here are the cards.', cost, cost_unknown: costUnknown, cards, questions });
+        return await finish('complete', { reply: `The model ${model} returned an empty response (finish reason: ${d.choices[0].finish_reason || 'unknown'}). No further retries were sent. Please choose another available model.`, cost, cost_unknown: costUnknown });
       }
 
+      const toolNames = message.tool_calls.map(call => call?.function?.name || '');
+      const hasValidation = toolNames.some(name => name.endsWith('__validate_build_plan'));
+      if (hasValidation) validatedBuildPlan = null;
+      const planValidatedBeforeThisTurn = validatedBuildPlan;
       chat.push(message);
-      for (const call of message.tool_calls) {
-        const displayName = call.function.name.replace(/^airline_project__/, '').replace(/_/g, ' ');
+
+      for (const [callIndex, call] of message.tool_calls.entries()) {
+        const toolName = call?.function?.name || '';
+        const displayName = toolName.replace(/^airline_project__/, '').replace(/_/g, ' ');
         progress('Using project tool', displayName);
         let output;
+        if (callIndex >= 8) {
+          chat.push({ role: 'tool', tool_call_id: call.id, content: 'This model pass is limited to eight tool calls. Continue with the highest-priority next action.' });
+          continue;
+        }
         try {
           const args = JSON.parse(call.function.arguments || '{}');
-          if (call.function.name === 'propose_questions') {
+          if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Tool arguments must be a JSON object.');
+
+          if (toolName === 'propose_questions') {
+            if (message.tool_calls.length !== 1) throw new Error('A questionnaire must be the only tool action in a model pass. Complete it before any other action.');
             questions = validateQuestionnaire(args);
             output = 'The complete feature questionnaire has been presented. Wait for the owner answers before proposing build cards.';
+          } else if (toolName === 'investigate_specialist') {
+            if (specialistCalls >= 4) throw new Error('This request has reached the four-investigation delegation limit. Synthesize the evidence already collected or ask the owner to narrow the next question.');
+            specialistCalls++;
+            output = await runSpecialistInvestigation({
+              ...args, modelConfig, registry, recordUsage, progress,
+              browserInspectionEnabled: args.investigator === 'game' && browserInspectionEnabled === true,
+              deadline
+            });
+          } else if (toolName === 'propose_cards') {
+            if (message.tool_calls.length !== 1) throw new Error('A card proposal must be a separate model pass after all investigations and plan validation have returned their results.');
+            const proposed = cardTool(toolName, args, planValidatedBeforeThisTurn);
+            if (!proposed) throw new Error('The model supplied an invalid card proposal.');
+            cards = proposed;
+            output = 'Build cards have been presented to the owner for review. Nothing has been saved yet.';
           } else {
-            if (call.function.name === 'investigate_specialist') {
-              if (specialistCalls >= 4) throw new Error('This request has reached the four-investigation delegation limit. Synthesize the evidence already collected or ask the owner to narrow the next question.');
-              specialistCalls++;
-              output = await runSpecialistInvestigation({ ...args, modelConfig, registry, recordUsage, progress, browserInspectionEnabled: args.investigator === 'game' && browserInspectionEnabled === true });
-              chat.push({ role: 'tool', tool_call_id: call.id, content: String(output) });
-              continue;
-            }
-            const proposed = cardTool(call.function.name, args, validatedBuildPlan);
-            if (proposed) {
-              cards = proposed;
-              output = 'Build cards have been presented to the owner for review. Nothing has been saved yet.';
-            } else {
-              const target = registry.targets.get(call.function.name);
-              if (!target) throw new Error('Unknown MCP tool: ' + call.function.name);
-              const result = await target.client.callTool({ name: target.toolName, arguments: args });
-              if (call.function.name.endsWith('__validate_build_plan')) {
-                if (isSuccessfulBuildPlanValidation(result)) { validatedBuildPlan = args.plan; buildPlanValidationFailures = 0; }
-                else {
-                  buildPlanValidationFailures += 1;
-                }
+            const target = registry.targets.get(toolName);
+            if (!target) throw new Error('Unknown MCP tool: ' + toolName);
+            const result = await target.client.callTool({ name: target.toolName, arguments: args });
+            if (toolName.endsWith('__validate_build_plan')) {
+              if (isSuccessfulBuildPlanValidation(result)) {
+                validatedBuildPlan = structuredClone(args.plan);
+                buildPlanValidationFailures = 0;
+              } else {
+                validatedBuildPlan = null;
+                buildPlanValidationFailures++;
               }
-              output = toolText(result);
             }
+            output = toolText(result);
           }
         } catch (error) {
+          if (toolName.endsWith('__validate_build_plan')) {
+            validatedBuildPlan = null;
+            buildPlanValidationFailures++;
+          }
           output = 'Tool error: ' + String(error?.message || error).slice(0, 2000);
         }
         chat.push({ role: 'tool', tool_call_id: call.id, content: String(output) });
       }
+
       if (buildPlanValidationFailures >= 3) {
-        sendEvent(res, 'complete', { reply: 'Build-plan validation failed three times. No cards were proposed or saved. Please review the dependency errors and retry with consistent child IDs.', cost, cost_unknown: costUnknown, cards: [], questions: null });
-        return res.end();
+        return await finish('complete', { reply: 'Build-plan validation failed three times. No cards were proposed or saved. Please review the dependency errors and retry with consistent child IDs.', cost, cost_unknown: costUnknown, cards: [], questions: null });
       }
-      if (questions) {
-        sendEvent(res, 'complete', { reply: questions.introduction, cost, cards: [], questions });
-        return res.end();
+      if (questions) return await finish('complete', { reply: questions.introduction, cost, cost_unknown: costUnknown, cards: [], questions });
+    }
+    return await finish('complete', { reply: cards.length ? 'Here are the cards.' : 'I read too much without finishing. Ask a narrower question.', cost, cost_unknown: costUnknown, cards, questions });
+  } catch (error) {
+    const message = String(error?.message || error || 'The chat request failed.').slice(0, 1200);
+    const failureData = { error: message, ...(error?.costUnknown ? { cost_unknown: true } : {}), ...(Number.isFinite(error?.costInr) && error.costInr > 0 ? { cost_inr: error.costInr } : {}) };
+    if (requestClaimed) {
+      try {
+        await completeStudioChatRequest(requestId, conversationId, { event: 'failure', data: failureData });
+        requestClaimed = false;
+      } catch (persistError) {
+        console.error('Could not persist Studio Chat request outcome:', String(persistError?.message || persistError));
       }
     }
-    sendEvent(res, 'complete', { reply: cards.length ? 'Here are the cards.' : 'I read too much without finishing. Ask a narrower question.', cost, cost_unknown: costUnknown, cards, questions });
-    return res.end();
-  } catch (error) {
-    sendEvent(res, 'failure', { error: error.message || 'The chat request failed.' });
+    sendEvent(res, 'failure', failureData);
     return res.end();
   } finally {
     for (const client of mcpClients) try { await client.close(); } catch {}

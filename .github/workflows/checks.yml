@@ -10,34 +10,23 @@ concurrency:
   cancel-in-progress: true
 jobs:
   migration-part:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
+    name: Database migration validation
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 2 }
-      # Database migration validation is separate from game behaviour tests. Run it only when migrations or its harness change.
+      # Validate every SQL migration in isolation; never run gameplay checks for Studio-only changes.
       - id: changed
         run: |
           FILES=$(git diff --name-only --no-renames HEAD^1 HEAD)
-          if echo "$FILES" | grep -qE '^(supabase/migrations/|tools/pgtest/|\.github/workflows/db\.yml$)'; then echo "rules=true" >> "$GITHUB_OUTPUT"; fi
+          if echo "$FILES" | grep -qE '^(supabase/migrations/|tools/pgtest/|\\.github/workflows/db\\.yml$)'; then echo "rules=true" >> "$GITHUB_OUTPUT"; fi
       - if: steps.changed.outputs.rules == 'true'
         uses: actions/setup-node@v4
         with: { node-version: 22 }
       - if: steps.changed.outputs.rules == 'true'
         working-directory: tools/pgtest
-        run: npm i --no-save @electric-sql/pglite@0.6.4 && node run.mjs ../../supabase/migrations --part ${{ matrix.part }}
-  # Database migration validation only; this job does not run gameplay or game-rules tests.
-  migration-validation:
-    name: Database migration validation
-    needs: migration-part
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - run: test "${{ needs.migration-part.result }}" = "success"
+        run: npm i --no-save @electric-sql/pglite@0.6.4 && node run.mjs ../../supabase/migrations --migrations-only
   studio:
     name: Studio checks (app build only when app/ changes)
     runs-on: ubuntu-latest

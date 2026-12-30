@@ -39,7 +39,16 @@ export function validateBuildPlan(plan, budgets = BUILD_BUDGETS) {
         seenDependencies.add(dependency);
       }
     }
-    if (!Array.isArray(child.allowed_files) || child.allowed_files.length === 0 || child.allowed_files.some(path => typeof path !== 'string' || !path.trim() || path.startsWith('/') || path.split(/[\\/]/).includes('..'))) errors.push('Child ' + child.id + ' needs an explicit non-empty allowed_files scope of path strings.');
+    if (!Array.isArray(child.allowed_files) || child.allowed_files.length === 0) {
+      errors.push('Child ' + child.id + ' needs an explicit non-empty allowed_files scope of path strings.');
+    } else {
+      const scopes = child.allowed_files.map(path => typeof path === 'string' ? path.trim().replaceAll(String.fromCharCode(92), '/') : '');
+      const invalidScope = scopes.some(path => !path || path.startsWith('/') || /^[a-z]:/i.test(path)
+        || path.includes(String.fromCharCode(0)) || path.split('/').some((part, index, parts) =>
+          part === '.' || part === '..' || (!part && index !== parts.length - 1)));
+      if (invalidScope) errors.push('Child ' + child.id + ' allowed_files must contain repository-relative paths without traversal or absolute-path segments.');
+      if (new Set(scopes).size !== scopes.length) errors.push('Child ' + child.id + ' allowed_files must not contain duplicate paths.');
+    }
     if (!finiteNonNegative(child.estimated_cost)) errors.push('Child ' + child.id + ' needs a non-negative estimated_cost.');
     else if (Number(child.estimated_cost) > budgets.child_hard_cap) errors.push('Child ' + child.id + ' estimate exceeds ₹' + budgets.child_hard_cap.toFixed(6) + ' hard cap.');
   }
@@ -69,8 +78,15 @@ export function validateBuildCardHandoff(validatedPlan, cards) {
     errors.push('The proposed cards must contain exactly the same number of children as the validated plan.');
     return { valid: false, errors };
   }
-  const plannedById = new Map(planned.map(child => [child.id, child]));
+
+  const plannedById = new Map(planned.map((child, index) => [child.id, { child, index }]));
   const seen = new Set();
+  const sameStrings = (left, right) => {
+    const a = Array.isArray(left) ? left.map(String).sort() : [];
+    const b = Array.isArray(right) ? right.map(String).sort() : [];
+    return a.length === b.length && a.every((value, index) => value === b[index]);
+  };
+
   for (const card of cards) {
     const id = card?.child_key;
     if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(id)) {
@@ -79,17 +95,39 @@ export function validateBuildCardHandoff(validatedPlan, cards) {
     }
     if (seen.has(id)) errors.push('The proposed cards contain duplicate child_key ' + id + '.');
     seen.add(id);
-    const source = plannedById.get(id);
-    if (!source) {
+
+    const entry = plannedById.get(id);
+    if (!entry) {
       errors.push('Proposed child_key ' + id + ' does not exist in the validated plan.');
       continue;
     }
-    const expected = Array.isArray(source.dependencies) ? source.dependencies.slice().sort() : [];
-    const actual = Array.isArray(card.dependencies) ? card.dependencies.slice().sort() : [];
-    if (expected.length !== actual.length || expected.some((value, index) => value !== actual[index])) {
+    const { child: source, index } = entry;
+    const expectedDependencies = Array.isArray(source.dependencies) ? source.dependencies : [];
+    const actualDependencies = Array.isArray(card.dependencies) ? card.dependencies : [];
+    if (!sameStrings(expectedDependencies, actualDependencies)) {
       errors.push('Dependencies for child ' + id + ' differ from the validated plan.');
     }
+    const actualFiles = Array.isArray(card.files) ? card.files : card.allowed_files;
+    if (!sameStrings(source.allowed_files, actualFiles)) {
+      errors.push('File scope for child ' + id + ' differs from the validated plan.');
+    }
+    if (String(card.what || '').trim() !== String(source.objective || '').trim()) {
+      errors.push('Objective for child ' + id + ' differs from the validated plan.');
+    }
+    if (String(card.title || '').trim() !== String(source.deliverable || '').trim()) {
+      errors.push('Deliverable for child ' + id + ' differs from the validated plan.');
+    }
+    if (String(card.acceptance_criteria || '').trim() !== String(source.acceptance_criteria || '').trim()) {
+      errors.push('Acceptance criteria for child ' + id + ' differ from the validated plan.');
+    }
+    if (!finiteNonNegative(card.estimated_cost)
+      || roundMoney(card.estimated_cost) !== roundMoney(source.estimated_cost)) {
+      errors.push('Estimated cost for child ' + id + ' differs from the validated plan.');
+    }
+    const actualOrder = Number.isInteger(card.step) ? card.step : Number.isInteger(card.order) ? card.order : index;
+    if (actualOrder !== index) errors.push('Execution order for child ' + id + ' differs from the validated plan.');
   }
+
   for (const id of plannedById.keys()) if (!seen.has(id)) errors.push('Validated child ' + id + ' is missing from the proposed cards.');
   return { valid: errors.length === 0, errors };
 }
