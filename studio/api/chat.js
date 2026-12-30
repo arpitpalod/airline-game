@@ -480,7 +480,7 @@ export default async function handler(req, res) {
     const chat = [{ role: 'system', content: SYSTEM }, ...boundedHistory.messages];
     if (boundedHistory.truncated) chat[0].content += '\n\nOlder conversation text was truncated to protect the model context window. Do not infer omitted details; ask the owner to restate any critical requirement.';
     if (registry.unavailable.length) {
-      chat[0].content += '\\n\\nSome optional MCP services are unavailable: ' + registry.unavailable.join('; ');
+      chat[0].content += '\n\nSome optional MCP services are unavailable: ' + registry.unavailable.join('; ');
     }
     let cost = 0, costUnknown = false, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0, specialistCalls = 0;
     const recordUsage = async data => {
