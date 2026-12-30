@@ -597,50 +597,79 @@ $('historyBtn').onclick = () => busy($('historyBtn'), showHistory);
 $('buildHistoryBtn').onclick = () => busy($('buildHistoryBtn'), showBuildHistory);
 $('docsBtn').onclick = () => busy($('docsBtn'), showProjectKnowledge);
 $('send').onclick = () => busy($('send'), async () => {
-  const text = $('box').value.trim(); if (!text) return; $('box').value = ''; let wait;
+  const text = $('box').value.trim(); if (!text) return; $('box').value = ''; let wait, requestPayload;
   try {
     if (!activeConversationId) {
       const made = await api('/api/conversations', { title: titleFrom(text), model: $('model').value });
       activeConversationId = made.conversation.id; store('activeConversation', activeConversationId);
     }
     const userMessage = { id: crypto.randomUUID(), role: 'user', content: text, model: $('model').value };
+    requestPayload = { request_id: userMessage.id, conversation_id: activeConversationId, model: $('model').value, messages: null, browserInspectionEnabled };
     await api('/api/conversations/' + activeConversationId + '/messages', { messages: [userMessage] });
     msgs.push({ role: 'user', content: text }); add(text, 'u'); wait = add('Thinking…');
-    const d = await streamChat({ model: $('model').value, messages: msgs, browserInspectionEnabled }, wait);
-    const assistantContent = d.reply + questionnaireTranscript(d.questions);
-    msgs.push({ role: 'assistant', content: assistantContent }); spent += d.cost; store('spent', spent);
-    wait.textContent = d.reply;
-    renderQuestionnaire(wait, d.questions);
-    const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', content: assistantContent, model: $('model').value, cost: d.cost };
-    const draftCards = (d.cards || []).map(card => ({ ...card, draftId: crypto.randomUUID() }));
-    try {
-      await api('/api/conversations/' + activeConversationId + '/messages', { messages: [assistantMessage], drafts: draftCards });
-      offer(draftCards);
-    } catch (saveError) {
-      notice('The reply arrived, but its history/draft save failed. The drafts are not yet safely stored: ' + saveError.message, true);
-      offer(draftCards);
-    }
-  } catch (e) {
+    requestPayload.messages = msgs;
+    const result = await streamChat(requestPayload, wait);
+    await applyChatResult(result, wait, requestPayload);
+  } catch (error) {
     if (wait) {
       wait.classList.remove('activity');
-      wait.textContent = (navigator.onLine ? 'Connection interrupted or server unavailable. ' : 'You are offline. ') + e.message + '\nYour question is saved. Retrying may repeat model work if the server already processed it.';
-      const retry = button('Retry request', async () => {
-        if (!navigator.onLine) { notice('Still offline. Reconnect, then retry.', true); return; }
-        const again = await streamChat({ model: $('model').value, messages: msgs, browserInspectionEnabled }, wait);
-        const assistantContent = again.reply + questionnaireTranscript(again.questions);
-        msgs.push({ role: 'assistant', content: assistantContent });
-        spent += again.cost || 0; store('spent', spent);
-        wait.textContent = again.reply;
-        renderQuestionnaire(wait, again.questions);
-        const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', content: assistantContent, model: $('model').value, cost: again.cost || 0 };
-        const draftCards = (again.cards || []).map(card => ({ ...card, draftId: crypto.randomUUID() }));
-        await api('/api/conversations/' + activeConversationId + '/messages', { messages: [assistantMessage], drafts: draftCards });
-        offer(draftCards);
-      });
-      wait.append(retry);
-    } else { $('box').value = text; notice(e.message, true); }
+      if (error.serverFailure) {
+        wait.textContent = 'Studio could not complete this request. ' + error.message + '\nNo automatic model retry was made.';
+      } else {
+        wait.textContent = (navigator.onLine ? 'The connection ended before Studio confirmed the result. ' : 'You are offline. ')
+          + error.message + '\nThe request ID is preserved. Checking its status will not start duplicate model work.';
+        showChatRequestStatus(wait, requestPayload);
+      }
+    } else {
+      $('box').value = text;
+      notice(error.message, true);
+    }
   }
 });
+
+async function applyChatResult(result, wait, payload) {
+  if (result?.pending) {
+    wait.classList.remove('activity');
+    wait.textContent = result.message || 'Studio is still processing this request.';
+    showChatRequestStatus(wait, payload);
+    return;
+  }
+  const assistantContent = result.reply + questionnaireTranscript(result.questions);
+  msgs.push({ role: 'assistant', content: assistantContent });
+  spent += result.cost || 0; store('spent', spent);
+  wait.textContent = result.reply;
+  renderQuestionnaire(wait, result.questions);
+  const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', content: assistantContent, model: payload.model, cost: result.cost || 0 };
+  const draftCards = (result.cards || []).map(card => ({ ...card, draftId: crypto.randomUUID() }));
+  try {
+    await api('/api/conversations/' + payload.conversation_id + '/messages', { messages: [assistantMessage], drafts: draftCards });
+    offer(draftCards);
+  } catch (saveError) {
+    notice('The reply arrived, but its history/draft save failed. The drafts are not yet safely stored: ' + saveError.message, true);
+    offer(draftCards);
+  }
+}
+
+function showChatRequestStatus(wait, payload) {
+  if (!payload) return;
+  const check = button('Check request status', async () => {
+    if (!navigator.onLine) { notice('Still offline. Reconnect, then check again.', true); return; }
+    try {
+      const result = await streamChat(payload, wait);
+      await applyChatResult(result, wait, payload);
+    } catch (error) {
+      wait.classList.remove('activity');
+      if (error.serverFailure) {
+        wait.textContent = 'Studio could not complete this request. ' + error.message + '\nNo automatic model retry was made.';
+      } else {
+        wait.textContent = 'Studio has not confirmed the result yet. ' + error.message
+          + '\nCheck again using the same request ID; no duplicate model request will be started.';
+        showChatRequestStatus(wait, payload);
+      }
+    }
+  });
+  wait.append(check);
+}
 function questionnaireTranscript(questionnaire) {
   if (!questionnaire?.questions?.length) return '';
   return '\n\nFeature clarification questions:\n' + questionnaire.questions.map((q, i) =>
@@ -697,27 +726,43 @@ function activityLine(container, label, detail) {
 }
 async function streamChat(payload, wait) {
   const response = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' }, body: JSON.stringify(payload) });
-  if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error || ('Studio returned HTTP ' + response.status + '.')); }
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    const error = new Error(body.error || ('Studio returned HTTP ' + response.status + '.'));
+    error.serverFailure = true;
+    throw error;
+  }
   if (!response.body) throw new Error('This browser cannot read the live activity stream.');
   wait.classList.add('activity'); wait.textContent = 'AI activity';
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let buffer = '', result = null;
+  const consume = block => {
+    if (!block.trim()) return;
+    const lines = block.split(/\r?\n/);
+    const type = lines.find(line => line.startsWith('event:'))?.slice(6).trim();
+    const raw = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    if (type === 'activity') activityLine(wait, data.label, data.detail);
+    if (type === 'complete') result = data;
+    if (type === 'pending') result = { pending: true, message: data.message };
+    if (type === 'failure') {
+      const error = new Error(data.error || 'The chat request failed.');
+      error.serverFailure = true;
+      throw error;
+    }
+  };
   while (true) {
     const part = await reader.read(); if (part.done) break;
     buffer += decoder.decode(part.value, { stream: true });
-    const events = buffer.split('\n\n'); buffer = events.pop() || '';
-    for (const block of events) {
-      const type = block.match(/^event:\s*(.+)$/m)?.[1];
-      const raw = block.match(/^data:\s*(.+)$/m)?.[1]; if (!raw) continue;
-      const data = JSON.parse(raw);
-      if (type === 'activity') activityLine(wait, data.label, data.detail);
-      if (type === 'complete') result = data;
-      if (type === 'failure') throw new Error(data.error || 'The chat request failed.');
-    }
+    const events = buffer.split(/\r?\n\r?\n/); buffer = events.pop() || '';
+    for (const block of events) consume(block);
   }
-  if (!result) throw new Error('The connection ended before Studio returned a final answer.');
+  buffer += decoder.decode();
+  if (buffer.trim()) consume(buffer);
+  if (!result) throw new Error('The connection ended before Studio confirmed a final answer.');
   wait.classList.remove('activity');
-  if (result.cost_unknown) notice('The provider did not return billable usage. This chat response could not be reconciled to an INR cost.', true);
+  if (result.cost_unknown) notice('The provider usage or its INR ledger write could not be confirmed.', true);
   return result;
 }
 window.addEventListener('offline', () => notice('You are offline. Your current chat remains on screen; reconnect before retrying.', true));
