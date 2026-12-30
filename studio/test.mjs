@@ -554,3 +554,8 @@ const chatApiForNewProviders = readFileSync(new URL('./api/chat.js', import.meta
 assert.ok(providerRegistryForNewProviders.includes('google_ai_studio|groq'), 'Google AI Studio and Groq model references are accepted by the provider registry');
 assert.ok(buildApiForNewProviders.includes('google_ai_studio|groq'), 'Build model validation accepts Google AI Studio and Groq');
 assert.ok(chatApiForNewProviders.includes('providerRequestOptions'), 'Chat uses provider-compatible request parameters');
+
+const newProviderMigration = readFileSync(new URL('../supabase/migrations/0092_studio_google_groq_providers.sql', import.meta.url), 'utf8');
+assert.ok(newProviderMigration.includes('airline_studio_google_ai_studio_api_key') && newProviderMigration.includes('airline_studio_groq_api_key'), 'Migration adds dedicated Vault secret allowlist entries for both new providers');
+assert.ok(newProviderMigration.includes('https://generativelanguage.googleapis.com/v1beta/openai') && newProviderMigration.includes('https://api.groq.com/openai/v1'), 'Migration configures the correct OpenAI-compatible provider endpoints');
+assert.ok(providerRegistryForNewProviders.includes("'x-goog-api-key': provider.api_key"), 'Google model catalogue discovery uses the native Gemini API key header');
