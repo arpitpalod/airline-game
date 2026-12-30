@@ -541,7 +541,7 @@ const providerRegistry = readFileSync(new URL('./lib/provider-registry.js', impo
 assert.ok(providerRegistry.includes('openrouter|sarvam|indierouter|googleai|groq'), 'Provider model references accept Google AI Studio and Groq');
 const providerChatOptions = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
 assert.ok(providerChatOptions.includes('function providerRequestOptions(modelConfig)'), 'Chat requests use provider-specific API options');
-assert.ok(providerChatOptions.includes("modelConfig.provider === 'googleai'"), 'Gemini receives its supported reasoning parameter');
+assert.ok(providerChatOptions.includes("modelConfig.provider === 'googleai' || modelConfig.provider === 'groq'"), 'Gemini and Groq receive their supported low reasoning parameter');
 const providerBuildApi = readFileSync(new URL('./api/build.js', import.meta.url), 'utf8');
 assert.ok(providerBuildApi.includes('googleai|groq'), 'Build API accepts Google AI Studio and Groq model references');
 const providerWorkflow = readFileSync(new URL('../.github/workflows/opencode.yml', import.meta.url), 'utf8');
