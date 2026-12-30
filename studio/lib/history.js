@@ -100,7 +100,31 @@ export async function getConversation(id) {
       WHERE conversation_id = $1 AND status <> 'added'
       ORDER BY created_at
     `, [id]);
-    return { ...found.rows[0], messages: messages.rows.reverse(), drafts: drafts.rows.map(d => ({ ...d.payload, draftId: d.id, sourceMessageId: d.source_message_id, status: d.status })) };
+    const chatRequests = await client.query(`
+      SELECT r.request_id, r.status, r.created_at
+      FROM studio_private.chat_requests r
+      JOIN studio_private.messages u
+        ON u.id = r.request_id AND u.conversation_id = r.conversation_id AND u.role = 'user'
+      WHERE r.conversation_id = $1
+        AND NOT EXISTS (
+          SELECT 1 FROM studio_private.messages a
+          WHERE a.conversation_id = r.conversation_id AND a.role = 'assistant'
+            AND a.seq > u.seq
+            AND a.seq < COALESCE((
+              SELECT min(next_user.seq) FROM studio_private.messages next_user
+              WHERE next_user.conversation_id = r.conversation_id
+                AND next_user.role = 'user' AND next_user.seq > u.seq
+            ), 9223372036854775807::bigint)
+        )
+      ORDER BY r.created_at DESC
+      LIMIT 20
+    `, [id]);
+    return {
+      ...found.rows[0],
+      messages: messages.rows.reverse(),
+      drafts: drafts.rows.map(d => ({ ...d.payload, draftId: d.id, sourceMessageId: d.source_message_id, status: d.status })),
+      chatRequests: chatRequests.rows
+    };
   });
 }
 
