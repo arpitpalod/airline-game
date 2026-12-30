@@ -7,8 +7,6 @@ import { isSuccessfulBuildPlanValidation } from './lib/build-plan-recovery.js';
 import { calculateModelCostInr } from './lib/provider-registry.js';
 import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, validateBuildPlan, validateBuildCardHandoff } from './lib/build-governance.js';
 import { calculateRequestReservation, extractGenerationId, extractSettledCost, isDefinitiveProviderRejection, MAX_BUILD_OUTPUT_TOKENS, requestFingerprint } from './lib/build-meter.js';
-import { encryptProviderKey, decryptProviderKey } from './lib/build-ledger-store.js';
-import { remainingChildBudget } from './lib/openrouter-keys.js';
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
 import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib/project-documents.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent, buildProgress, aggregateBuildProgress } from './lib/cards.js';
@@ -252,26 +250,11 @@ assert.throws(() => calculateRequestReservation({
 }), /Provider selection overrides/);
 
 assert.equal(extractGenerationId({ id: 'gen-123' }), 'gen-123');
-const previousSigningKey = process.env.STUDIO_BUILD_SIGNING_KEY;
-process.env.STUDIO_BUILD_SIGNING_KEY = 'test-only-build-signing-secret';
-const encryptedProviderKey = encryptProviderKey('sk-or-v1-test-provider-secret');
-assert.notEqual(encryptedProviderKey.ciphertext, 'sk-or-v1-test-provider-secret');
-assert.equal(decryptProviderKey({
-  provider_key_ciphertext: encryptedProviderKey.ciphertext,
-  provider_key_iv: encryptedProviderKey.iv,
-  provider_key_tag: encryptedProviderKey.tag
-}), 'sk-or-v1-test-provider-secret');
-if (previousSigningKey === undefined) delete process.env.STUDIO_BUILD_SIGNING_KEY;
-else process.env.STUDIO_BUILD_SIGNING_KEY = previousSigningKey;
-
-
 // Build spend is private and the OpenCode runner receives only a scoped proxy token.
 const buildLedgerMigration = readFileSync(new URL('../supabase/migrations/0089_studio_build_cost_ledger.sql', import.meta.url), 'utf8');
 assert.ok(buildLedgerMigration.includes('studio_private.build_runs'));
 assert.ok(buildLedgerMigration.includes('studio_private.build_gateway_sessions'));
 assert.ok(buildLedgerMigration.includes('token_hash'));
-assert.ok(buildLedgerMigration.includes('provider_key_ciphertext'));
-assert.ok(buildLedgerMigration.includes('provider_key_tag'));
 assert.ok(buildLedgerMigration.includes('request_hash text NOT NULL'));
 assert.ok(buildLedgerMigration.includes('studio_build_generation_provider_id_idx'));
 assert.ok(buildLedgerMigration.includes('studio_history_access'));
@@ -287,18 +270,15 @@ const scopeClaimMigration = readFileSync(new URL('../supabase/migrations/0090_st
 assert.ok(scopeClaimMigration.includes('studio_private.build_scope_claims'));
 assert.ok(scopeClaimMigration.includes('studio_history_access'));
 const buildLedgerApi = readFileSync(new URL('./api/build-ledger.js', import.meta.url), 'utf8');
-const openRouterKeys = readFileSync(new URL('./lib/openrouter-keys.js', import.meta.url), 'utf8');
-assert.ok(openRouterKeys.includes('limit: Number(limitUsd)'));
-assert.equal(remainingChildBudget({ child_cap_usd: 0.25, spent_usd: 0.047377, reserved_usd: 0 }), 0.202623, 'Provider key limit must equal the remaining cumulative child budget.');
-assert.equal(remainingChildBudget({ child_cap_usd: 0.25, spent_usd: 0.25, reserved_usd: 0 }), 0, 'No provider key is issued after the child cap is exhausted.');
-assert.ok(openRouterKeys.includes('payload.key'));
-assert.ok(openRouterKeys.includes('payload.data?.hash'));
-assert.ok(openRouterKeys.includes('expires_at'));
 assert.ok(buildLedgerApi.includes('STUDIO_BUILD_SIGNING_KEY'));
 assert.ok(buildLedgerApi.includes('same(String(req.headers'));
 assert.ok(!buildLedgerApi.includes('api.github.com'));
 assert.ok(buildLedgerApi.includes('startBuildSession'));
-assert.ok(buildLedgerApi.includes('remainingChildBudget'), 'Provider key receives only the remaining cumulative child budget.');
+assert.ok(!buildLedgerApi.includes('createOpenRouterBuildKey'), 'Build sessions do not mint temporary provider keys.');
+assert.ok(!buildLedgerApi.includes('OPENROUTER_API_KEY'), 'Provider credentials never pass through the build runner.');
+assert.ok(buildLedgerStore.includes('read_studio_provider_secret'), 'Build gateway credentials are resolved from Supabase Vault.');
+assert.ok(buildLedgerStore.includes('master_cap_inr') && buildLedgerStore.includes('reserved_inr'), 'Build ledger accounting is INR-only.');
+assert.ok(!buildLedgerStore.includes('provider_key_ciphertext'), 'Provider keys are not encrypted into the build-session table.');
 const openRouterGateway = readFileSync(new URL('./lib/openrouter-gateway.js', import.meta.url), 'utf8');
 const openRouterRoute = readFileSync(new URL('./api/openrouter-gateway.js', import.meta.url), 'utf8');
 const conversationsRoute = readFileSync(new URL('./api/conversations.js', import.meta.url), 'utf8');
@@ -317,6 +297,9 @@ assert.ok(openRouterGateway.includes('reserveBuildSpend'));
 assert.ok(!openRouterGateway.includes('isTemporaryBuildTrial'), 'No issue-scoped trial bypass may remain in the gateway.');
 assert.ok(openRouterGateway.includes('settleBuildSpend'));
 assert.ok(openRouterGateway.includes('session.provider_api_key'));
+assert.ok(openRouterGateway.includes('providerPricing'));
+assert.ok(openRouterGateway.includes('calculateModelCostInr'));
+assert.ok(openRouterGateway.includes('reserved_inr'));
 assert.ok(openRouterGateway.includes('requestFingerprint(body)'));
 assert.ok(openRouterGateway.includes('calculateRequestReservation'));
 assert.ok(!buildLedgerStore.includes('isTemporaryBuildTrial'), 'No issue-scoped trial bypass may remain in the ledger.');
