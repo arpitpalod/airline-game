@@ -501,7 +501,9 @@ export default async function handler(req, res) {
       boundToolTranscript(chat, 75_000);
       progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
       const requestStarted = Date.now();
-      const r = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
+      let r;
+      try {
+        r = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
         method: 'POST',
         signal: requestSignal(deadline),
         headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
@@ -511,11 +513,23 @@ export default async function handler(req, res) {
           ...(turn < 7 && { tools: availableTools })
         })
       });
+      } catch (error) {
+        error.costUnknown = true;
+        throw error;
+      }
       await recordStudioModelHealth(modelConfig, r.ok, r.status, Date.now() - requestStarted).catch(() => {});
       let d;
       try { d = await r.json(); }
-      catch { throw new Error('The model provider returned a non-JSON response (HTTP ' + r.status + ').'); }
-      if (!r.ok || !d.choices?.length) throw new Error(d.error?.message || 'The model did not answer (HTTP ' + r.status + ').');
+      catch {
+        const error = new Error('The model provider returned a non-JSON response (HTTP ' + r.status + ').');
+        error.costUnknown = true;
+        throw error;
+      }
+      if (!r.ok || !d.choices?.length) {
+        const error = new Error(d.error?.message || 'The model did not answer (HTTP ' + r.status + ').');
+        error.costUnknown = true;
+        throw error;
+      }
       await recordUsage(d);
       const message = d.choices[0].message || {};
       if (!message.tool_calls?.length) {
@@ -624,15 +638,16 @@ export default async function handler(req, res) {
     return await finish('complete', { reply: cards.length ? 'Here are the cards.' : 'I read too much without finishing. Ask a narrower question.', cost, cost_unknown: costUnknown, cards, questions });
   } catch (error) {
     const message = String(error?.message || error || 'The chat request failed.').slice(0, 1200);
+    const failureData = { error: message, ...(error?.costUnknown ? { cost_unknown: true } : {}) };
     if (requestClaimed) {
       try {
-        await completeStudioChatRequest(requestId, conversationId, { event: 'failure', data: { error: message } });
+        await completeStudioChatRequest(requestId, conversationId, { event: 'failure', data: failureData });
         requestClaimed = false;
       } catch (persistError) {
         console.error('Could not persist Studio Chat request outcome:', String(persistError?.message || persistError));
       }
     }
-    sendEvent(res, 'failure', { error: message });
+    sendEvent(res, 'failure', failureData);
     return res.end();
   } finally {
     for (const client of mcpClients) try { await client.close(); } catch {}
