@@ -115,9 +115,9 @@ export function parseProviderModelPricing(provider, item, fxRate = 93.5725) {
     output = completion * 1_000_000 * Number(fxRate);
     cached = cacheRead === null ? null : cacheRead * 1_000_000 * Number(fxRate);
   } else {
-    input = pickPrice(pricing, ['input_inr_per_million','input_per_million_tokens','input_per_million','prompt_per_million']);
-    output = pickPrice(pricing, ['output_inr_per_million','output_per_million_tokens','output_per_million','completion_per_million']);
-    cached = pickPrice(pricing, ['cached_input_inr_per_million','cached_input_per_million_tokens','cached_input_per_million','input_cache_read_per_million']);
+    input = pickPrice(pricing, ['input_inr_per_million','input_per_million_tokens','input_per_million','prompt_per_million','input','prompt']);
+    output = pickPrice(pricing, ['output_inr_per_million','output_per_million_tokens','output_per_million','completion_per_million','output','completion']);
+    cached = pickPrice(pricing, ['cached_input_inr_per_million','cached_input_per_million_tokens','cached_input_per_million','input_cache_read_per_million','cached_input','cache_read']);
     if (input === null || output === null) return null;
   }
   const context = Number(item.context_length ?? item.context_tokens ?? item.context_window);
