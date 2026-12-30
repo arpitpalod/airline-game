@@ -78,7 +78,7 @@ async function snapshotRows(client, issueNumber, childKey) {
   `, [run.id, childKey]);
   const generations = await client.query(`
     SELECT request_id, generation_id, model, workflow_run_id, run_attempt,
-      reserved_inr::float8, actual_inr::float8, status, prompt_tokens,
+      reserved_inr::float8, actual_inr::float8, tax_inr::float8, provider, status, prompt_tokens,
       completion_tokens, started_at, settled_at
     FROM studio_private.build_generations
     WHERE build_run_id=$1 ORDER BY started_at DESC LIMIT 50
@@ -124,6 +124,7 @@ export async function startBuildSession(input) {
     throw new Error('Invalid build gateway session request.');
   }
   const modelConfig = await getStudioModel(input.model);
+  if (!modelConfig.supports_tools) throw new Error('The selected model does not support the tool calling required by OpenCode builds.');
   const provider = modelConfig.provider;
   return transaction(async client => {
     const run = await ensureRun(client, issueNumber);
