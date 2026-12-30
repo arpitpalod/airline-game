@@ -88,8 +88,13 @@ jobs:
             PR_NUMBER=""
           fi
 
-          MODEL_REF="$(printf '%s' "$CARD_BODY" | grep -oE '<!-- model:[A-Za-z0-9._:-]+ -->' | tail -1 | sed 's/<!-- model://; s/ -->//' || true)"
+          MODEL_REF="$(printf '%s' "$CARD_BODY" | grep -oE '<!-- model:[A-Za-z0-9._:/-]+ -->' | tail -1 | sed 's/<!-- model://; s/ -->//' || true)"
           MODEL_REF="${MODEL_REF:-openrouter::deepseek-v4.1-flash}"
+          case "$MODEL_REF" in
+            deepseek/deepseek-v4.1-flash-1214) MODEL_REF="openrouter::deepseek-v4.1-flash" ;;
+            z-ai/glm-5.3-flash) MODEL_REF="openrouter::glm-5.3-flash" ;;
+            qwen/qwen4-35b-a3b) MODEL_REF="openrouter::qwen4-35b-a3b" ;;
+          esac
           if [ "$MODEL_REF" != "auto" ] && ! printf '%s' "$MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+
             echo "Invalid provider/model reference in build card." >&2
             exit 1
