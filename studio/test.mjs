@@ -225,7 +225,7 @@ assert.equal(requestFingerprint(gatewayBody), requestFingerprint({ ...gatewayBod
 assert.notEqual(requestFingerprint(gatewayBody), requestFingerprint({ ...gatewayBody, temperature: 0.1 }));
 const freeReservation = calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0', completion: '0' } });
 assert.equal(freeReservation.reservation, 0, 'Verified free models can be metered without a fictitious charge');
-assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0', completion: '0' }, childSpent: 0.2125 }), /Budget approval threshold/, 'The 85% approval stop applies even to zero-priced model calls.');
+assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0', completion: '0' }, childSpent: 19.88415625 }), /Budget approval threshold/, 'The 85% approval stop applies even to zero-priced model calls.');
 assert.ok(reservation.output_token_limit <= gatewayBody.max_tokens);
 assert.ok(reservation.reservation <= BUILD_BUDGETS.child_hard_cap * BUILD_BUDGETS.approval_required_at);
 assert.equal(reservation.forwardedBody.max_tokens, reservation.output_token_limit);
@@ -238,12 +238,12 @@ assert.equal(extractSettledCost({ data: { total_cost: 0.045 } }), 0.045);
 assert.equal(extractSettledCost({ usage: {} }), null);
 const masterConstrained = calculateRequestReservation({
   body: gatewayBody, pricing: gatewayPricing,
-  childSpent: 0.01, childReserved: 0, masterSpent: 0.40, masterReserved: 0
+  childSpent: 0.01, childReserved: 0, masterSpent: 39.75, masterReserved: 0
 });
 assert.ok(masterConstrained.reservation <= 0.025 + 1e-9, 'Master balance constrains output independently of child balance');
 assert.throws(() => calculateRequestReservation({
   body: gatewayBody, pricing: gatewayPricing,
-  childSpent: 0.01, masterSpent: 0.424
+  childSpent: 0.01, masterSpent: 39.767
 }), /Budget approval threshold|Insufficient remaining budget/);
 assert.throws(() => calculateRequestReservation({
   body: { ...gatewayBody, provider: { only: ['some-provider'] } }, pricing: gatewayPricing
@@ -303,7 +303,7 @@ assert.ok(openRouterGateway.includes('reserved_inr'));
 assert.ok(openRouterGateway.includes('requestFingerprint(body)'));
 assert.ok(openRouterGateway.includes('calculateRequestReservation'));
 assert.ok(!buildLedgerStore.includes('isTemporaryBuildTrial'), 'No issue-scoped trial bypass may remain in the ledger.');
-assert.ok(buildLedgerStore.includes("status IN ('failed','completed','blocked_usage_unknown','over_budget')"), 'Late usage reconciliation must not overwrite terminal or blocked ledger states');
+assert.ok(buildLedgerStore.includes("status IN ('failed','completed','blocked_usage_unknown','over_budget','approval_required')"), 'Late usage reconciliation must not overwrite terminal or blocked ledger states');
 assert.ok(buildLedgerStore.includes("'over_budget','approval_required') THEN status"), 'The 85% approval state remains enforced for every issue.');
 assert.ok(openRouterRoute.includes("path === 'v1/models'"));
 assert.ok(openRouterRoute.includes("path === 'v1/chat/completions'"));
