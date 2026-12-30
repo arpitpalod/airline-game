@@ -532,6 +532,11 @@ new Script(html.slice(scriptStart + 8, scriptEnd), { filename: 'studio/index.htm
 assert.ok(html.trimEnd().endsWith('</script>'), 'No content may appear after the inline script');
 
 const modelApi = readFileSync(new URL('./api/models.js', import.meta.url), 'utf8');
+
+const providerExtensionMigration = readFileSync(new URL('../supabase/migrations/0092_studio_google_groq_providers.sql', import.meta.url), 'utf8');
+assert.ok(providerExtensionMigration.includes("'googleai','groq'"), 'Provider schema and chat usage allow Google AI Studio and Groq');
+assert.ok(providerExtensionMigration.includes('airline_studio_googleai_api_key') && providerExtensionMigration.includes('airline_studio_groq_api_key'), 'The Vault reader allowlists both new provider secrets');
+assert.ok(!providerExtensionMigration.includes('INSERT INTO studio_private.studio_model_catalogue'), 'The curated model catalogue remains Supabase-managed, not seeded in Git');
 const providerRegistry = readFileSync(new URL('./lib/provider-registry.js', import.meta.url), 'utf8');
 assert.ok(providerRegistry.includes('openrouter|sarvam|indierouter|googleai|groq'), 'Provider model references accept Google AI Studio and Groq');
 const providerChatOptions = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
@@ -540,7 +545,7 @@ assert.ok(providerChatOptions.includes("modelConfig.provider === 'googleai'"), '
 const providerBuildApi = readFileSync(new URL('./api/build.js', import.meta.url), 'utf8');
 assert.ok(providerBuildApi.includes('googleai|groq'), 'Build API accepts Google AI Studio and Groq model references');
 const providerWorkflow = readFileSync(new URL('../.github/workflows/opencode.yml', import.meta.url), 'utf8');
-assert.ok((providerWorkflow.match(/googleai\\\|groq/g) || []).length >= 4, 'Build workflow accepts the two new providers in every model-resolution stage');
+assert.ok((providerWorkflow.match(/googleai\|groq/g) || []).length >= 4, 'Build workflow accepts the two new providers in every model-resolution stage');
 assert.ok(modelApi.includes('listStudioModels'), 'The model picker is sourced from the Supabase catalogue.');
 assert.ok(providerRegistry.includes('read_studio_provider_secret'), 'Provider credentials are resolved from Supabase Vault.');
 assert.ok(providerRegistry.includes('default_chat_model_ref') && providerRegistry.includes('default_build_model_ref'), 'Chat and build defaults are independently configurable.');
