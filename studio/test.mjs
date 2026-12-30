@@ -456,7 +456,8 @@ assert.ok(html.includes('build-card::before'), 'Child cards have independent per
 assert.ok(html.includes('conic-gradient'), 'Perimeter progress uses a 360-degree conic ring');
 assert.ok(html.includes('Add master + '), 'Multi-card proposals are added as one master build');
 assert.ok(html.includes('Discuss blocker'), 'Blocked children can open a recovery discussion');
-assert.ok(html.includes('Apply decision & resume child'), 'Approved recovery updates and resumes the existing child');
+assert.ok(!html.includes('Apply decision & resume child'), 'Chat blocker discussion cannot resume or mutate an existing child');
+assert.ok(html.includes('read-only blocker investigation'), 'Blocker discussion is a read-only investigation handoff');
 assert.ok(html.includes('Analyse undo impact'), 'Build History exposes impact analysis in the detail view');
 
 assert.ok(!html.includes('<dialog id="buildHistory">'), 'Build History is not presented as a modal');
