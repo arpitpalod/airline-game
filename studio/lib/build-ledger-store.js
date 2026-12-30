@@ -220,8 +220,8 @@ export async function reserveBuildSpend(input) {
   return transaction(async client => {
     const run = await ensureRun(client, issueNumber);
     const task = await ensureTask(client, run.id, childKey);
-    const masterCap = Math.min(masterCap, BUILD_BUDGETS.master_hard_cap);
-    const childCap = Math.min(childCap, BUILD_BUDGETS.child_hard_cap);
+    const masterCap = Math.min(Number(run.master_cap_inr), BUILD_BUDGETS.master_hard_cap);
+    const childCap = Math.min(Number(task.child_cap_inr), BUILD_BUDGETS.child_hard_cap);
     const session = await client.query(`
       SELECT id, model, provider, workflow_run_id, run_attempt FROM studio_private.build_gateway_sessions
       WHERE id=$1 AND build_run_id=$2 AND task_id=$3 AND status='active' AND expires_at>now()
