@@ -134,7 +134,8 @@ async function refreshProviderPricing() {
       const claimed = await client.query(`
         UPDATE studio_private.studio_provider_settings
         SET pricing_last_synced_at=now(), pricing_stale=true, updated_at=now()
-        WHERE enabled=true AND (pricing_last_synced_at IS NULL OR pricing_last_synced_at < now() - interval '24 hours')
+        WHERE enabled=true AND studio_private.read_studio_provider_secret(api_key_secret_name) IS NOT NULL
+          AND (pricing_last_synced_at IS NULL OR pricing_last_synced_at < now() - interval '24 hours')
         RETURNING provider, api_base_url, api_key_secret_name
       `);
       if (!claimed.rowCount) return [];
