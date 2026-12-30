@@ -1,6 +1,5 @@
 import pg from 'pg';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
-import { isTemporaryBuildTrial } from './build-governance.js';
 
 const { Pool } = pg;
 const OWNER = 'studio-owner';
@@ -151,14 +150,9 @@ export async function startBuildSession(input) {
       UPDATE studio_private.build_gateway_sessions SET status='expired', finished_at=now()
       WHERE build_run_id=$1 AND status='active' AND expires_at <= now()
     `, [run.id]);
-    const trialMode = isTemporaryBuildTrial(issueNumber);
-    const blockedStates = trialMode ? ['blocked_usage_unknown','over_budget'] : ['blocked_usage_unknown','over_budget','approval_required'];
+    const blockedStates = ['blocked_usage_unknown','over_budget','approval_required'];
     if (blockedStates.includes(run.status) || blockedStates.includes(task.status)) {
       throw new Error('Build budget is blocked (' + run.status + '/' + task.status + '). Owner approval or usage reconciliation is required.');
-    }
-    if (trialMode && (Number(run.master_spent_usd) >= Number(run.master_cap_usd) - 1e-8
-      || Number(task.spent_usd) >= Number(task.child_cap_usd) - 1e-8)) {
-      throw new Error('Temporary trial reached its provider-backed hard budget; no further model request is authorised.');
     }
     const hash = tokenHash(token);
     const sessionId = randomUUID();
@@ -170,8 +164,8 @@ export async function startBuildSession(input) {
     `, [sessionId, run.id, task.id, hash, input.model, runId, attempt, expires]);
     const runUsed = Number(run.master_spent_usd) + Number(run.master_reserved_usd);
     const taskUsed = Number(task.spent_usd) + Number(task.reserved_usd);
-    const runStartStatus = trialMode ? (runUsed >= Number(run.master_cap_usd) * 0.70 ? 'warning' : 'active') : (runUsed >= Number(run.master_cap_usd) * 0.85 ? 'approval_required' : runUsed >= Number(run.master_cap_usd) * 0.70 ? 'warning' : 'active');
-    const taskStartStatus = trialMode ? (taskUsed >= Number(task.child_cap_usd) * 0.70 ? 'warning' : 'active') : (taskUsed >= Number(task.child_cap_usd) * 0.85 ? 'approval_required' : taskUsed >= Number(task.child_cap_usd) * 0.70 ? 'warning' : 'active');
+    const runStartStatus = runUsed >= Number(run.master_cap_usd) * 0.85 ? 'approval_required' : runUsed >= Number(run.master_cap_usd) * 0.70 ? 'warning' : 'active';
+    const taskStartStatus = taskUsed >= Number(task.child_cap_usd) * 0.85 ? 'approval_required' : taskUsed >= Number(task.child_cap_usd) * 0.70 ? 'warning' : 'active';
     await client.query('UPDATE studio_private.build_runs SET status=$2, updated_at=now() WHERE id=$1', [run.id, runStartStatus]);
     await client.query('UPDATE studio_private.build_tasks SET status=$2, updated_at=now() WHERE id=$1', [task.id, taskStartStatus]);
     return { session_id: sessionId, expires_at: expires.toISOString(), ...(await snapshotRows(client, issueNumber, childKey)) };
@@ -252,19 +246,13 @@ export async function reserveBuildSpend(input) {
       WHERE build_run_id=$1 AND status='reserved' LIMIT 1 FOR UPDATE
     `, [run.id]);
     if (inFlight.rowCount) throw new Error('Another model request is still in flight for this build. Wait for it to settle before continuing.');
-    const trialMode = isTemporaryBuildTrial(issueNumber);
-    const blockedStates = trialMode ? ['blocked_usage_unknown','over_budget'] : ['blocked_usage_unknown','over_budget','approval_required'];
+    const blockedStates = ['blocked_usage_unknown','over_budget','approval_required'];
     if (blockedStates.includes(run.status) || blockedStates.includes(task.status)) {
       throw new Error('Build budget is blocked (' + run.status + '/' + task.status + '). Owner approval or usage reconciliation is required.');
     }
     const masterUsed = Number(run.master_spent_usd) + Number(run.master_reserved_usd);
     const childUsed = Number(task.spent_usd) + Number(task.reserved_usd);
-    if (trialMode) {
-      if (masterUsed + amount >= Number(run.master_cap_usd) - 1e-8
-        || childUsed + amount >= Number(task.child_cap_usd) - 1e-8) {
-        throw new Error('Temporary trial reached its provider-backed hard budget; no further model request is authorised.');
-      }
-    } else if (masterUsed >= Number(run.master_cap_usd) * 0.85 - 1e-8
+    if (masterUsed >= Number(run.master_cap_usd) * 0.85 - 1e-8
       || childUsed >= Number(task.child_cap_usd) * 0.85 - 1e-8
       || masterUsed + amount > Number(run.master_cap_usd) * 0.85 + 1e-8
       || childUsed + amount > Number(task.child_cap_usd) * 0.85 + 1e-8) {
@@ -348,25 +336,24 @@ export async function settleBuildSpend(input) {
     const state = await snapshotRows(client, generation.issue_number, generation.child_key);
     const runUsed = Number(state.run.master_spent_usd) + Number(state.run.master_reserved_usd);
     const taskUsed = Number(state.task.spent_usd) + Number(state.task.reserved_usd);
-    const trialMode = isTemporaryBuildTrial(generation.issue_number);
     const runStatus = runUsed >= Number(state.run.master_cap_usd) ? 'over_budget'
-      : !trialMode && runUsed >= Number(state.run.master_cap_usd) * 0.85 ? 'approval_required'
+      : runUsed >= Number(state.run.master_cap_usd) * 0.85 ? 'approval_required'
       : runUsed >= Number(state.run.master_cap_usd) * 0.70 ? 'warning' : 'active';
     const taskStatus = taskUsed >= Number(state.task.child_cap_usd) ? 'over_budget'
-      : !trialMode && taskUsed >= Number(state.task.child_cap_usd) * 0.85 ? 'approval_required'
+      : taskUsed >= Number(state.task.child_cap_usd) * 0.85 ? 'approval_required'
       : taskUsed >= Number(state.task.child_cap_usd) * 0.70 ? 'warning' : 'active';
     await client.query(`
       UPDATE studio_private.build_runs
-      SET status=CASE WHEN status IN ('failed','completed','blocked_usage_unknown','over_budget') OR (status='approval_required' AND $3::boolean=false) THEN status ELSE $2 END,
+      SET status=CASE WHEN status IN ('failed','completed','blocked_usage_unknown','over_budget','approval_required') THEN status ELSE $2 END,
           updated_at=now()
       WHERE id=$1
-    `, [generation.build_run_id, runStatus, trialMode]);
+    `, [generation.build_run_id, runStatus]);
     await client.query(`
       UPDATE studio_private.build_tasks
-      SET status=CASE WHEN status IN ('failed','completed','blocked_usage_unknown','over_budget') OR (status='approval_required' AND $3::boolean=false) THEN status ELSE $2 END,
+      SET status=CASE WHEN status IN ('failed','completed','blocked_usage_unknown','over_budget','approval_required') THEN status ELSE $2 END,
           updated_at=now()
       WHERE id=$1
-    `, [generation.task_id, taskStatus, trialMode]);
+    `, [generation.task_id, taskStatus]);
     return snapshotRows(client, generation.issue_number, generation.child_key);
   });
 }

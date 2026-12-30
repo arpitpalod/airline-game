@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { calculateRequestReservation, extractGenerationId, extractSettledCost, isDefinitiveProviderRejection, requestFingerprint } from './build-meter.js';
-import { isTemporaryBuildTrial } from './build-governance.js';
 import { getBuildSessionByToken, reserveBuildSpend, settleBuildSpend } from './build-ledger-store.js';
 
 const API = 'https://openrouter.ai/api/v1';
@@ -92,10 +91,9 @@ async function proxyModels(req, res, key) {
 async function proxyCompletion(req, res, session, body) {
   rejectUnsupported(body, session);
   const key = session.provider_api_key;
-  const trialMode = isTemporaryBuildTrial(session.issue_number);
-  const pricing = trialMode ? null : await pricingFor(body.model, key);
+  const pricing = await pricingFor(body.model, key);
   const reservation = calculateRequestReservation({
-    body, pricing, trialMode,
+    body, pricing,
     childSpent: Number(session.spent_usd || 0),
     childReserved: Number(session.reserved_usd || 0),
     masterSpent: Number(session.master_spent_usd || 0),
@@ -104,9 +102,8 @@ async function proxyCompletion(req, res, session, body) {
     masterCap: Number(session.master_cap_usd)
   });
   const requestId = randomUUID();
-  console.info('Build model request limits', JSON.stringify({ issue_number: session.issue_number, model: body.model, requested_output_tokens: reservation.requested_output_tokens, forwarded_output_tokens: reservation.output_token_limit, trial_mode: trialMode }));
-  if (trialMode) console.warn('Temporary Issue #174 budget trial: predictive reservation and the 85% pre-request threshold are paused; the OpenRouter child key remains capped at $0.25.');
-  else if (reservation.warning) console.warn('Build budget warning: this request takes usage above 70% of the child or master allowance.');
+  console.info('Build model request limits', JSON.stringify({ issue_number: session.issue_number, model: body.model, requested_output_tokens: reservation.requested_output_tokens, forwarded_output_tokens: reservation.output_token_limit }));
+  if (reservation.warning) console.warn('Build budget warning: this request takes usage above 70% of the child or master allowance.');
   await reserveBuildSpend({
     issue_number: Number(session.issue_number), child_key: session.child_key,
     session_id: session.session_id, request_id: requestId, request_hash: requestFingerprint(body),

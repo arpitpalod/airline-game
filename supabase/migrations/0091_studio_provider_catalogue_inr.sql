@@ -151,5 +151,6 @@ REVOKE ALL ON FUNCTION studio_private.read_studio_provider_secret(text) FROM PUB
 REVOKE ALL ON FUNCTION studio_private.read_studio_provider_secret(text) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION studio_private.read_studio_provider_secret(text) TO studio_history_access;
 REVOKE ALL ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue,studio_private.studio_cost_settings,studio_private.studio_chat_usage FROM PUBLIC;
-GRANT SELECT,INSERT,UPDATE ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue,studio_private.studio_cost_settings TO studio_history_access;
+GRANT SELECT,INSERT,UPDATE ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue TO studio_history_access;
+GRANT SELECT ON studio_private.studio_cost_settings TO studio_history_access;
 GRANT SELECT,INSERT ON studio_private.studio_chat_usage TO studio_history_access;
