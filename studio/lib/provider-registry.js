@@ -131,13 +131,7 @@ async function refreshProviderPricing() {
   if (pricingRefreshPromise) return pricingRefreshPromise;
   pricingRefreshPromise = (async () => {
     const due = await withReader(async client => {
-      const claimed = await client.query(`
-        UPDATE studio_private.studio_provider_settings
-        SET pricing_last_synced_at=now(), pricing_stale=true, updated_at=now()
-        WHERE enabled=true AND studio_private.read_studio_provider_secret(api_key_secret_name) IS NOT NULL
-          AND (pricing_last_synced_at IS NULL OR pricing_last_synced_at < now() - interval '24 hours')
-        RETURNING provider, api_base_url, api_key_secret_name
-      `);
+      const claimed = await client.query('SELECT * FROM studio_private.claim_due_provider_pricing()');
       if (!claimed.rowCount) return [];
       const fxResult = await client.query(`
         SELECT setting_value #>> '{}' AS rate FROM studio_private.studio_cost_settings
@@ -181,35 +175,19 @@ async function refreshProviderPricing() {
         }
         await withReader(async client => {
           for (const rates of updates) {
-            await client.query(`
-              UPDATE studio_private.studio_model_catalogue
-              SET input_inr_per_million=$3, output_inr_per_million=$4,
-                cached_input_inr_per_million=COALESCE($5,cached_input_inr_per_million),
-                context_tokens=COALESCE($6,context_tokens), pricing_updated_at=now(),
-                pricing_stale=false, updated_at=now()
-              WHERE provider=$1 AND model_key=$2
-            `, [provider.provider, rates.model_key, rates.input_inr_per_million,
-              rates.output_inr_per_million, rates.cached_input_inr_per_million ?? null, rates.context_tokens ?? null]);
+            await client.query(
+              'SELECT studio_private.apply_provider_model_pricing($1,$2,$3,$4,$5,$6)',
+              [provider.provider, rates.model_key, rates.input_inr_per_million,
+                rates.cached_input_inr_per_million ?? null, rates.output_inr_per_million, rates.context_tokens ?? null]
+            );
           }
-          const count = await client.query(`
-            SELECT count(*) AS total, count(*) FILTER (WHERE pricing_stale) AS stale
-            FROM studio_private.studio_model_catalogue WHERE provider=$1 AND enabled=true
-          `, [provider.provider]);
-          await client.query(`
-            UPDATE studio_private.studio_provider_settings
-            SET pricing_stale=($2::int > 0), updated_at=now() WHERE provider=$1
-          `, [provider.provider, Number(count.rows[0]?.stale || 0)]);
+          await client.query('SELECT studio_private.finish_provider_pricing_sync($1)', [provider.provider]);
         });
       } catch (error) {
         console.warn('Provider pricing refresh retained last-known rates:', provider.provider, String(error?.message || error));
-        await withReader(client => client.query(`
-          UPDATE studio_private.studio_model_catalogue SET pricing_stale=true, updated_at=now()
-          WHERE provider=$1 AND enabled=true
-        `, [provider.provider])).catch(() => {});
-        await withReader(client => client.query(`
-          UPDATE studio_private.studio_provider_settings SET pricing_stale=true, updated_at=now()
-          WHERE provider=$1
-        `, [provider.provider])).catch(() => {});
+        await withReader(client => client.query(
+          'SELECT studio_private.mark_provider_pricing_stale($1)', [provider.provider]
+        )).catch(() => {});
       }
     }
   })().finally(() => { pricingRefreshPromise = null; });
