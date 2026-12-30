@@ -2,6 +2,7 @@
 -- A retry with the same request_id replays a completed response or reports
 -- an in-flight/uncertain request; it never starts duplicate model work.
 -- The request_id is the UUID of the user message already saved in this conversation.
+-- Stale processing rows are marked uncertain, never reclaimed for another inference.
 CREATE TABLE IF NOT EXISTS studio_private.chat_requests (
   request_id uuid PRIMARY KEY,
   conversation_id uuid NOT NULL REFERENCES studio_private.conversations(id) ON DELETE CASCADE,
