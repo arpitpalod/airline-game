@@ -174,8 +174,103 @@ $$;
 REVOKE ALL ON FUNCTION studio_private.read_studio_provider_secret(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio_private.read_studio_provider_secret(text) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION studio_private.read_studio_provider_secret(text) TO studio_history_access;
+CREATE OR REPLACE FUNCTION studio_private.claim_due_provider_pricing()
+RETURNS TABLE(provider text, api_base_url text, api_key_secret_name text)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, studio_private
+AS $
+DECLARE
+ v_row record;
+BEGIN
+ FOR v_row IN
+  UPDATE studio_private.studio_provider_settings p
+  SET pricing_last_synced_at=now(), pricing_stale=true, updated_at=now()
+  WHERE p.enabled=true
+    AND studio_private.read_studio_provider_secret(p.api_key_secret_name) IS NOT NULL
+    AND (p.pricing_last_synced_at IS NULL OR p.pricing_last_synced_at < now() - interval '24 hours')
+  RETURNING p.provider, p.api_base_url, p.api_key_secret_name
+ LOOP
+  UPDATE studio_private.studio_model_catalogue
+  SET pricing_stale=true, updated_at=now()
+  WHERE studio_model_catalogue.provider=v_row.provider AND enabled=true;
+  provider := v_row.provider;
+  api_base_url := v_row.api_base_url;
+  api_key_secret_name := v_row.api_key_secret_name;
+  RETURN NEXT;
+ END LOOP;
+END;
+$;
+
+CREATE OR REPLACE FUNCTION studio_private.apply_provider_model_pricing(
+ p_provider text, p_model_key text, p_input numeric, p_cached numeric,
+ p_output numeric, p_context integer
+)
+RETURNS void
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, studio_private
+AS $
+BEGIN
+ IF p_provider NOT IN ('openrouter','sarvam','indierouter')
+   OR p_input IS NULL OR p_input < 0 OR p_output IS NULL OR p_output < 0
+   OR (p_cached IS NOT NULL AND p_cached < 0) THEN
+  RAISE EXCEPTION 'Invalid provider pricing update.';
+ END IF;
+ UPDATE studio_private.studio_model_catalogue
+ SET input_inr_per_million=p_input,
+     cached_input_inr_per_million=COALESCE(p_cached,cached_input_inr_per_million),
+     output_inr_per_million=p_output,
+     context_tokens=COALESCE(p_context,context_tokens),
+     pricing_updated_at=now(), pricing_stale=false, updated_at=now()
+ WHERE provider=p_provider AND model_key=p_model_key AND enabled=true;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Unknown provider/model pricing target.'; END IF;
+END;
+$;
+
+CREATE OR REPLACE FUNCTION studio_private.finish_provider_pricing_sync(p_provider text)
+RETURNS void
+LANGUAGE sql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, studio_private
+AS $
+ UPDATE studio_private.studio_provider_settings p
+ SET pricing_stale=EXISTS (
+   SELECT 1 FROM studio_private.studio_model_catalogue m
+   WHERE m.provider=p_provider AND m.enabled=true AND m.pricing_stale=true
+ ), updated_at=now()
+ WHERE p.provider=p_provider
+$;
+
+CREATE OR REPLACE FUNCTION studio_private.mark_provider_pricing_stale(p_provider text)
+RETURNS void
+LANGUAGE sql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, studio_private
+AS $
+ UPDATE studio_private.studio_model_catalogue
+ SET pricing_stale=true, updated_at=now()
+ WHERE provider=p_provider AND enabled=true;
+ UPDATE studio_private.studio_provider_settings
+ SET pricing_stale=true, updated_at=now()
+ WHERE provider=p_provider
+$;
+
+REVOKE ALL ON FUNCTION studio_private.claim_due_provider_pricing() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION studio_private.apply_provider_model_pricing(text,text,numeric,numeric,numeric,integer) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION studio_private.finish_provider_pricing_sync(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION studio_private.mark_provider_pricing_stale(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION studio_private.claim_due_provider_pricing() TO studio_history_access;
+GRANT EXECUTE ON FUNCTION studio_private.apply_provider_model_pricing(text,text,numeric,numeric,numeric,integer) TO studio_history_access;
+GRANT EXECUTE ON FUNCTION studio_private.finish_provider_pricing_sync(text) TO studio_history_access;
+GRANT EXECUTE ON FUNCTION studio_private.mark_provider_pricing_stale(text) TO studio_history_access;
 REVOKE ALL ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue,studio_private.studio_cost_settings,studio_private.studio_chat_usage FROM PUBLIC;
-GRANT SELECT,INSERT,UPDATE ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue TO studio_history_access;
+GRANT SELECT ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue TO studio_history_access;
+REVOKE INSERT,UPDATE,DELETE ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue FROM studio_history_access;
 GRANT SELECT ON studio_private.studio_cost_settings TO studio_history_access;
 GRANT SELECT,INSERT ON studio_private.studio_chat_usage TO studio_history_access;
 GRANT SELECT,INSERT ON studio_private.studio_model_health TO studio_history_access;
