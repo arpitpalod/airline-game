@@ -117,7 +117,7 @@ const SPECIALIST_PROMPTS = {
 const SPECIALIST_TOOL_ALLOWLIST = {
   rules: ['project_map', 'search_project_documents', 'search_project_memory', 'list_files', 'search_file', 'read_file', 'get_build_governance'],
   data: ['inspect_database', 'get_database_catalogue', 'search_database_context', 'search_business_dictionary', 'inspect_business_dictionary', 'query_database'],
-  project: ['project_map', 'search_project', 'list_files', 'search_file', 'read_file', 'list_project_issues', 'inspect_project_issue', 'list_project_pull_requests', 'inspect_project_pull_request', 'list_project_workflow_runs'],
+  project: ['project_map', 'search_project', 'list_files', 'search_file', 'read_file', 'list_project_issues', 'inspect_project_issue', 'list_project_pull_requests', 'inspect_project_pull_request', 'list_project_workflow_runs', 'inspect_project_workflow_run'],
   game: []
 };
 
