@@ -417,6 +417,7 @@ assert.ok(browserSource.includes("['GET', 'HEAD', 'OPTIONS']"), 'Production brow
 assert.ok(browserSource.includes("'arpitpalod.github.io'"), 'Production browser is pinned to the GitHub Pages game origin');
 assert.ok(browserSource.includes("'ptdqbzwxvhkrwoneqptr.supabase.co'"), 'Production browser egress is restricted to the game Supabase origin');
 assert.ok(browserSource.includes('networkPolicy'), 'Production browser runs behind a restricted sandbox egress policy');
+assert.ok(browserSource.includes("env: { PLAYWRIGHT_BROWSERS_PATH: RUNTIME_DIR + '/browsers' }"), 'Playwright browser binaries are reused from the persistent sandbox cache');
 assert.equal(validateProductionGameRoute('#/fleet'), '#/fleet');
 assert.equal(validateProductionGameRoute(''), '');
 assert.throws(() => validateProductionGameRoute('https://evil.example'), /in-app hash route/);
