@@ -159,12 +159,12 @@ async function refreshProviderPricing() {
       return work;
     });
 
-    for (const provider of due) {
+    await Promise.all(due.map(async provider => {
       try {
         if (!provider.api_key) throw new Error('Provider credential is not configured in Vault.');
         const response = await fetch(provider.api_base_url.replace(/\/+$/, '') + '/models', {
           headers: provider.api_key ? { Authorization: 'Bearer ' + provider.api_key } : {},
-          signal: AbortSignal.timeout(12_000)
+          signal: AbortSignal.timeout(6_000)
         });
         if (!response.ok) throw new Error('Provider catalogue returned HTTP ' + response.status);
         const payload = await response.json();
@@ -193,7 +193,7 @@ async function refreshProviderPricing() {
           'SELECT studio_private.mark_provider_pricing_stale($1)', [provider.provider]
         )).catch(() => {});
       }
-    }
+    }));
   })().finally(() => { pricingRefreshPromise = null; });
   return pricingRefreshPromise;
 }
