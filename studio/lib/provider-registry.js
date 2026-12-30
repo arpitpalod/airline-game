@@ -91,7 +91,7 @@ function priceNumber(value) {
   if (typeof value === 'object') {
     value = value.per_million_tokens ?? value.per_million ?? value.amount ?? value.value;
   }
-  const match = String(value).match(/[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?/);
+  const match = String(value).match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/);
   if (!match) return null;
   const parsed = Number(match[0]);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
