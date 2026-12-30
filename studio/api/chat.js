@@ -162,8 +162,7 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
         model: modelConfig.provider_model_id,
         messages: transcript,
         max_tokens: 5000,
-        reasoning: { effort: 'low' },
-        usage: { include: true },
+        ...providerRequestOptions(modelConfig),
         ...(round < maxRounds - 1 ? { tools } : {})
       })
     });
@@ -303,6 +302,12 @@ function cardTool(name, args, validatedPlan = null) {
 }
 
 
+function providerRequestOptions(modelConfig) {
+  if (modelConfig.provider === 'openrouter') return { reasoning: { effort: 'low' }, usage: { include: true } };
+  if (modelConfig.provider === 'googleai' || modelConfig.provider === 'groq') return { reasoning_effort: 'low' };
+  return {};
+}
+
 async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, instruction = null, validatedPlan = null) {
   const requestStarted = Date.now();
   const response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
@@ -318,8 +323,7 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
       tools: [proposeCardsTool],
       tool_choice: { type: 'function', function: { name: 'propose_cards' } },
       max_tokens: 5000,
-      reasoning: { effort: 'low' },
-      usage: { include: true }
+      ...providerRequestOptions(modelConfig)
     })
   });
   await recordStudioModelHealth(modelConfig, response.ok, response.status, Date.now() - requestStarted).catch(() => {});
@@ -393,7 +397,7 @@ export default async function handler(req, res) {
         headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: modelConfig.provider_model_id, messages: chat, max_tokens: 8000,
-          reasoning: { effort: 'low' }, usage: { include: true },
+          ...providerRequestOptions(modelConfig),
           ...(turn < 7 && { tools: availableTools })
         })
       });

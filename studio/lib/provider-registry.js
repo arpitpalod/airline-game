@@ -41,7 +41,7 @@ async function withReader(run) {
 }
 
 function parseModelRef(value) {
-  const match = /^(openrouter|sarvam|indierouter)::([a-z0-9][a-z0-9._-]{0,99})$/i.exec(String(value || ''));
+  const match = /^(openrouter|sarvam|indierouter|googleai|groq)::([a-z0-9][a-z0-9._-]{0,99})$/i.exec(String(value || ''));
   if (!match) throw new Error('Choose a valid provider and model from the Studio catalogue.');
   return { provider: match[1].toLowerCase(), model_key: match[2] };
 }

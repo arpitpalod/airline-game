@@ -91,8 +91,10 @@ jobs:
           MODEL_REF="$(printf '%s' "$CARD_BODY" | grep -oE '<!-- model:[A-Za-z0-9._:/-]+ -->' | tail -1 | sed 's/<!-- model://; s/ -->//' || true)"
           MODEL_REF="${MODEL_REF:-default}"
           if [ "$MODEL_REF" != "auto" ] && [ "$MODEL_REF" != "default" ] \
-            && ! printf '%s' "$MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+
-
+            && ! printf '%s' "$MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter|googleai|groq)::[A-Za-z0-9._-]+$'; then
+            echo "Unsupported provider/model reference: $MODEL_REF" >&2
+            exit 1
+          fi
           # Reuse an earlier attempt's branch, or create it from the current default branch.
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
             git fetch origin "$BRANCH"
@@ -239,7 +241,7 @@ jobs:
           fi
           MODEL_CONTEXT="$(printf '%s' "$RESPONSE" | jq -r '.context_tokens // 131072')"
           RESOLVED_MODEL_REF="$(printf '%s' "$RESPONSE" | jq -r '.model // empty')"
-          if ! printf '%s' "$RESOLVED_MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+$'; then
+          if ! printf '%s' "$RESOLVED_MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter|googleai|groq)::[A-Za-z0-9._-]+$'; then
             echo "Studio did not return a resolved provider/model reference." >&2
             exit 1
           fi
@@ -619,7 +621,7 @@ jobs:
           fi
           MODEL_CONTEXT="$(printf '%s' "$RESPONSE" | jq -r '.context_tokens // 131072')"
           RESOLVED_MODEL_REF="$(printf '%s' "$RESPONSE" | jq -r '.model // empty')"
-          if ! printf '%s' "$RESOLVED_MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+$'; then
+          if ! printf '%s' "$RESOLVED_MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter|googleai|groq)::[A-Za-z0-9._-]+$'; then
             echo "Studio did not return a resolved provider/model reference." >&2
             exit 1
           fi
@@ -1001,7 +1003,7 @@ jobs:
           fi
           MODEL_CONTEXT="$(printf '%s' "$RESPONSE" | jq -r '.context_tokens // 131072')"
           RESOLVED_MODEL_REF="$(printf '%s' "$RESPONSE" | jq -r '.model // empty')"
-          if ! printf '%s' "$RESOLVED_MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+$'; then
+          if ! printf '%s' "$RESOLVED_MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter|googleai|groq)::[A-Za-z0-9._-]+$'; then
             echo "Studio did not return a resolved provider/model reference." >&2
             exit 1
           fi

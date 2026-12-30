@@ -198,7 +198,7 @@ export default async function handler(req, res) {
     }
     const { cards, others } = await board();
     const card = [...cards, ...cards.flatMap(c => c.children || [])].find(c => c.number === +number);
-    if (['build', 'together', 'fix', 'resume_child'].includes(action) && !(model === 'auto' || /^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+$/.test(model || ''))) throw new Error('Pick a model.');
+    if (['build', 'together', 'fix', 'resume_child'].includes(action) && !(model === 'auto' || /^(openrouter|sarvam|indierouter|googleai|groq)::[A-Za-z0-9._-]+$/.test(model || ''))) throw new Error('Pick a model.');
     if (action === 'build') {
       if (card?.kind === 'master') await startMaster(card, model);
       else {
