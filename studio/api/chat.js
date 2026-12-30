@@ -162,8 +162,7 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
         model: modelConfig.provider_model_id,
         messages: transcript,
         max_tokens: 5000,
-        reasoning: { effort: 'low' },
-        usage: { include: true },
+        ...providerRequestOptions(modelConfig),
         ...(round < maxRounds - 1 ? { tools } : {})
       })
     });
@@ -318,8 +317,7 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
       tools: [proposeCardsTool],
       tool_choice: { type: 'function', function: { name: 'propose_cards' } },
       max_tokens: 5000,
-      reasoning: { effort: 'low' },
-      usage: { include: true }
+      ...providerRequestOptions(modelConfig)
     })
   });
   await recordStudioModelHealth(modelConfig, response.ok, response.status, Date.now() - requestStarted).catch(() => {});
@@ -335,6 +333,11 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
   const proposed = cardTool('propose_cards', JSON.parse(call.function.arguments || '{}'), validatedPlan);
   if (!proposed.length || proposed.some(c => !c.title || !c.task)) throw new Error('The model returned an incomplete build card. Please retry.');
   return { cards: proposed, cost: usageCost?.total_inr || 0, cost_unknown: !usageCost };
+}
+
+function providerRequestOptions(modelConfig) {
+  // OpenRouter-specific extensions are not part of the common OpenAI-compatible contract.
+  return modelConfig.provider === 'openrouter' ? { reasoning: { effort: 'low' }, usage: { include: true } } : {};
 }
 
 function hasBillableUsage(provider, usage) {
@@ -393,7 +396,7 @@ export default async function handler(req, res) {
         headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: modelConfig.provider_model_id, messages: chat, max_tokens: 8000,
-          reasoning: { effort: 'low' }, usage: { include: true },
+          ...providerRequestOptions(modelConfig),
           ...(turn < 7 && { tools: availableTools })
         })
       });
