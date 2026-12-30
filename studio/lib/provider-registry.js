@@ -124,11 +124,65 @@ export async function listStudioModels() {
     const defaultChatModel = available.has(config.default_chat_model_ref)
       ? config.default_chat_model_ref : list[0]?.id || null;
     const defaultBuildModel = available.has(config.default_build_model_ref) ? config.default_build_model_ref : defaultChatModel;
+    if (list.length) list.unshift({ id: 'auto', name: 'Auto · balanced (cost, capability, reliability)', provider: 'auto', supports_tools: true });
     return { list, defaultChatModel, defaultBuildModel };
   });
 }
 
-export async function getStudioModel(modelRef) {
+export async function selectStudioModel({ mode = 'chat', maxBudgetInr = null } = {}) {
+  const candidates = await withReader(async client => {
+    const result = await client.query(`
+      SELECT p.provider, p.api_base_url, p.api_key_secret_name, p.gst_rate AS gst_rate,
+        m.model_key, m.provider_model_id, m.display_name, m.context_tokens,
+        m.input_inr_per_million, m.cached_input_inr_per_million, m.output_inr_per_million,
+        m.rate_includes_gst, m.supports_tools, m.pricing_stale, m.metadata,
+        studio_private.read_studio_provider_secret(p.api_key_secret_name) AS api_key
+      FROM studio_private.studio_provider_settings p
+      JOIN studio_private.studio_model_catalogue m ON m.provider=p.provider
+      WHERE p.enabled=true AND m.enabled=true AND m.supports_tools=true
+      ORDER BY p.provider, m.model_key
+    `);
+    return result.rows.filter(row => row.api_key);
+  });
+  if (!candidates.length) throw new Error('Auto selection has no configured provider models. Add at least one provider API key to Supabase Vault.');
+  const inputTokens = mode === 'build' ? 20_000 : 8_000;
+  const outputTokens = mode === 'build' ? 16_384 : 4_096;
+  const scored = candidates.map(row => {
+    const multiplier = row.rate_includes_gst ? 1 : 1 + Number(row.gst_rate || 0);
+    const estimated = multiplier * (
+      inputTokens * Number(row.input_inr_per_million)
+      + outputTokens * Number(row.output_inr_per_million)
+    ) / 1_000_000;
+    const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+    const capability = Math.max(0, Math.min(1, Number(metadata.capability_score ?? 0.5)));
+    const reliability = Math.max(0, Math.min(1, Number(metadata.reliability_score ?? 0.5)));
+    return { row, estimated, capability, reliability };
+  }).filter(item => Number.isFinite(item.estimated)
+    && (maxBudgetInr == null || item.estimated <= Number(maxBudgetInr)));
+  if (!scored.length) throw new Error('No eligible provider/model fits the remaining approved INR budget.');
+  const costs = scored.map(item => item.estimated);
+  const minCost = Math.min(...costs), maxCost = Math.max(...costs);
+  for (const item of scored) {
+    const costScore = maxCost === minCost ? 1 : 1 - (item.estimated - minCost) / (maxCost - minCost);
+    item.score = (costScore + item.capability + item.reliability) / 3;
+  }
+  scored.sort((a, b) => b.score - a.score || a.estimated - b.estimated
+    || a.row.provider.localeCompare(b.row.provider));
+  const selected = scored[0];
+  return {
+    model_ref: selected.row.provider + '::' + selected.row.model_key,
+    provider: selected.row.provider,
+    estimated_cost_inr: round(selected.estimated),
+    score: round(selected.score),
+    reason: 'Balanced cost, capability and reliability catalogue score.'
+  };
+}
+
+export async function getStudioModel(modelRef, options = {}) {
+  if (modelRef === 'auto') {
+    const selected = await selectStudioModel(options);
+    return { ...(await getStudioModel(selected.model_ref)), auto_selected: true, selection: selected };
+  }
   const key = parseModelRef(modelRef);
   return withReader(async client => {
     const result = await client.query(`
