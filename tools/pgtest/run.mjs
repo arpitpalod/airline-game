@@ -92,6 +92,12 @@ for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.sql')).sort()) {
   catch (e) { console.log('FAIL', f, e.message); process.exit(1); }
 }
 
+if (process.argv.includes('--migrations-only')) {
+  console.log('All database migrations applied successfully; gameplay checks skipped.');
+  await db.close();
+  process.exit(0);
+}
+
 // Migration 0018 opens a fresh Test World. The older checks expect World 1 alone: note what 0018 made, then remove it.
 const freshTestWorld = (await db.query(`select w.status, w.speed::float, w.prelaunch_weeks, w.pilots, w.max_airlines, s.invite_code
   from public.worlds w join public.world_secrets s on s.world_id = w.id where w.name = 'Test World'`)).rows[0];
