@@ -149,6 +149,7 @@ await browser.close();
   try { observation = JSON.parse(stdout.trim().split('\n').at(-1)); }
   catch { throw new Error('Browser observer returned malformed output: ' + stdout.slice(0, 1200)); }
   const screenshot = await sandbox.readFileToBuffer({ path: observation.screenshotPath });
+  await sandbox.runCommand({ cmd: 'rm', args: ['-f', RUNTIME_DIR + '/inspect-' + id + '.mjs', observation.screenshotPath], cwd: RUNTIME_DIR }).catch(() => {});
   return {
     observation: {
       ...observation,
