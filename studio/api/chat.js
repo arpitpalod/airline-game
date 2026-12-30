@@ -3,7 +3,7 @@ import { guard } from '../lib/core.js';
 import { tidy, isExplicitBuildIntent } from '../lib/cards.js';
 import { validateBuildPlan, validateBuildCardHandoff } from '../lib/build-governance.js';
 import { isSuccessfulBuildPlanValidation } from '../lib/build-plan-recovery.js';
-import { getStudioModel, calculateModelCostInr, recordStudioChatUsage } from '../lib/provider-registry.js';
+import { getStudioModel, calculateModelCostInr, recordStudioChatUsage, recordStudioModelHealth } from '../lib/provider-registry.js';
 
 const SYSTEM = `You advise the owner of an airline business game (repo arpitpalod/airline-game). He is not a programmer: use short, plain English.
 You have a unified MCP tool registry. Project tools are namespaced under airline_project; any additional registered MCP services appear alongside them and can be combined in the same investigation. Use airline_project__project_map to orient yourself and airline_project__search_project to investigate a feature across documentation, source code, live schema, business definitions and foreign-key dependencies. Before proposing any build cards, read docs/ENGINEERING-STANDARDS.md using airline_project__read_file and apply it as the canonical repository-wide engineering policy; do not copy its generic rules into feature cards. Read exact source files and inspect relevant database tables before making implementation claims.
@@ -190,6 +190,7 @@ function cardTool(name, args, validatedPlan = null) {
 
 
 async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, instruction = null) {
+  const requestStarted = Date.now();
   const response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
@@ -207,6 +208,7 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
       usage: { include: true }
     })
   });
+  await recordStudioModelHealth(modelConfig, response.ok, response.status, Date.now() - requestStarted).catch(() => {});
   const data = await response.json();
   if (!response.ok || !data.choices?.length) throw new Error(data.error?.message || 'The model could not convert this build request into a card.');
   const call = data.choices[0].message?.tool_calls?.find(c => c.function?.name === 'propose_cards');
@@ -253,6 +255,7 @@ export default async function handler(req, res) {
     let cost = 0, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0;
     for (let turn = 0; turn < 8; turn++) {
       progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
+      const requestStarted = Date.now();
       const r = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
@@ -262,6 +265,7 @@ export default async function handler(req, res) {
           ...(turn < 7 && { tools: availableTools })
         })
       });
+      await recordStudioModelHealth(modelConfig, r.ok, r.status, Date.now() - requestStarted).catch(() => {});
       const d = await r.json();
       if (!r.ok || !d.choices) throw new Error(d.error?.message || 'The model did not answer.');
       const usageCost = d.usage ? calculateModelCostInr(modelConfig, d.usage, Number(modelConfig.usd_inr_fixed_rate)) : null;
