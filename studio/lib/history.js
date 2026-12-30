@@ -259,6 +259,11 @@ export async function claimStudioChatRequest(requestId, conversationId) {
       FOR SHARE
     `, [conversationId, OWNER]);
     if (!conversation.rowCount) throw new Error('Conversation not found. Refresh History.');
+    const sourceMessage = await client.query(`
+      SELECT id FROM studio_private.messages
+      WHERE id = $1 AND conversation_id = $2 AND role = 'user'
+    `, [requestId, conversationId]);
+    if (!sourceMessage.rowCount) throw new Error('A Chat request must reference its already-saved user message.');
 
     const inserted = await client.query(`
       INSERT INTO studio_private.chat_requests (request_id, conversation_id)
