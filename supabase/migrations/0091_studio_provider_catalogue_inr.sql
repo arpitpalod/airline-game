@@ -149,19 +149,27 @@ CREATE INDEX IF NOT EXISTS studio_model_health_recent_idx
 CREATE INDEX IF NOT EXISTS studio_model_catalogue_enabled_idx ON studio_private.studio_model_catalogue(provider,enabled);
 -- Narrow allow-list secret reader. The app role gets no direct SELECT on Vault's decrypted view.
 CREATE OR REPLACE FUNCTION studio_private.read_studio_provider_secret(p_name text)
-RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = pg_catalog, studio_private, vault
+RETURNS text
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, studio_private
 AS $$
- SELECT ds.decrypted_secret
- FROM vault.decrypted_secrets AS ds
- WHERE ds.name = p_name
- AND p_name IN (
+DECLARE
+ v_secret text;
+BEGIN
+ IF p_name NOT IN (
   'airline_studio_openrouter_api_key',
   'airline_studio_openrouter_management_key',
   'airline_studio_sarvam_api_key',
   'airline_studio_indierouter_api_key'
- )
- LIMIT 1
+ ) THEN
+  RETURN NULL;
+ END IF;
+ EXECUTE 'SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = $1'
+   INTO v_secret USING p_name;
+ RETURN v_secret;
+END;
 $$;
 REVOKE ALL ON FUNCTION studio_private.read_studio_provider_secret(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION studio_private.read_studio_provider_secret(text) FROM anon, authenticated;
