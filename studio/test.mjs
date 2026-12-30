@@ -119,9 +119,10 @@ assert.ok(Array.isArray(dictionarySearch.matches));
 const dictionaryInspection = await inspectDataDictionary('not_a_real_table');
 assert.equal(dictionaryInspection.found, false);
 // Project Knowledge: documentation catalogue, heading hierarchy and stable section anchors.
-assert.equal(DOCUMENTS.length, 6);
+assert.equal(DOCUMENTS.length, 7);
 assert.ok(listProjectDocuments().some(d => d.id === 'spec' && d.path === 'docs/SPEC.md'));
 assert.ok(listProjectDocuments().some(d => d.id === 'build-notes' && d.path === 'CLAUDE.md'));
+assert.ok(listProjectDocuments().some(d => d.id === 'engineering-standards' && d.path === 'docs/ENGINEERING-STANDARDS.md'));
 const docHeadings = parseHeadings(['# Root', '', '## Rules', '### Pricing', '## Open items'].join('\n'));
 assert.deepEqual(docHeadings.map(h => [h.title, h.level, h.parent]), [
   ['Root', 1, null], ['Rules', 2, docHeadings[0].id],
@@ -398,6 +399,7 @@ assert.ok(buildApiSource.includes('updateBuildScope'));
 const chatApiSource = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
 assert.ok(chatApiSource.includes('investigate_specialist'), 'Chat delegates read-only investigations to specialist agents');
 assert.ok(chatApiSource.includes('SPECIALIST_TOOL_ALLOWLIST'), 'Each specialist has a scoped tool allowlist');
+assert.ok(chatApiSource.includes('specialistCalls >= 4'), 'Specialist delegation is bounded per request');
 assert.ok(chatApiSource.includes('search_project_documents'), 'Rules investigation is document-first');
 assert.ok(chatApiSource.includes('No interactive browser / Computer Use tool'), 'Chat reports the missing Production browser capability honestly');
 assert.ok(!chatApiSource.includes('STUDIO_CHILD_RECOVERY') && !chatApiSource.includes('resume_child'), 'Chat cannot resume or mutate an existing child build');
