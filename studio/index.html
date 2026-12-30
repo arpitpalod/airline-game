@@ -771,6 +771,7 @@ async function streamChat(payload, wait) {
     if (type === 'complete') result = data;
     if (type === 'pending') result = { pending: true, message: data.message };
     if (type === 'failure') {
+      if (data.cost_unknown) notice('The provider may have processed the request, but its billable usage could not be confirmed. Check the usage ledger before starting another paid request.', true);
       const error = new Error(data.error || 'The chat request failed.');
       error.serverFailure = true;
       throw error;
