@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { isSuccessfulBuildPlanValidation } from './lib/build-plan-recovery.js';
-import { calculateModelCostInr } from './lib/provider-registry.js';
+import { calculateModelCostInr, parseProviderModelPricing } from './lib/provider-registry.js';
 import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, validateBuildPlan, validateBuildCardHandoff } from './lib/build-governance.js';
 import { calculateRequestReservation, extractGenerationId, extractSettledCost, isDefinitiveProviderRejection, MAX_BUILD_OUTPUT_TOKENS, requestFingerprint } from './lib/build-meter.js';
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
@@ -199,6 +199,15 @@ assert.equal(indieCachedCost.tax_inr, 10.062);
 assert.equal(indieCachedCost.total_inr, 65.962, 'IndieRouter cached input is charged at its separate rate before GST.');
 const openRouterCost = calculateModelCostInr({ provider: 'openrouter', gst_rate: 0, rate_includes_gst: false }, { cost: 0.01 }, 93.5725);
 assert.equal(openRouterCost.total_inr, 0.935725, 'OpenRouter actual USD cost is converted using the one frozen FX rate.');
+const openRouterRate = parseProviderModelPricing('openrouter', { id: 'deepseek/deepseek-v4.1-flash-1214', pricing: { prompt: '0.000000015', completion: '0.00000006', input_cache_read: '0.0000000003' } });
+assert.equal(openRouterRate.input_inr_per_million, 1.4035875);
+assert.equal(openRouterRate.output_inr_per_million, 5.61435);
+const sarvamRate = parseProviderModelPricing('sarvam', { id: 'deepseekv4.1-flash-1214', context_length: 1048576, pricing: { input: 14, output: 55, cached_input: 0.25 } });
+assert.equal(sarvamRate.input_inr_per_million, 14);
+assert.equal(sarvamRate.cached_input_inr_per_million, 0.25);
+assert.equal(sarvamRate.context_tokens, 1048576);
+const indieRate = parseProviderModelPricing('indierouter', { id: 'deepseek-v4.1-flash', pricing: { input: 7.5, output: 52, cached_input: 0.3 } });
+assert.equal(indieRate.output_inr_per_million, 52);
 assert.ok(!buildGovernanceContext().rules.some(rule => rule.includes('Temporary exception')));
 
 // OpenRouter build gateway: conservative reservations, settled-cost reconciliation and fail-closed unknown usage.
@@ -279,7 +288,7 @@ assert.ok(!buildLedgerApi.includes('createOpenRouterBuildKey'), 'Build sessions 
 assert.ok(!buildLedgerApi.includes('OPENROUTER_API_KEY'), 'Provider credentials never pass through the build runner.');
 assert.ok(buildLedgerStore.includes('read_studio_provider_secret'), 'Build gateway credentials are resolved from Supabase Vault.');
 assert.ok(buildLedgerStore.includes('master_cap_inr') && buildLedgerStore.includes('reserved_inr'), 'Build ledger accounting is INR-only.');
-assert.ok(buildLedgerStore.includes('provider_retry_count') && buildLedgerStore.includes('provider_retry_count >= 2'), 'Fallback retries are capped at two across each child task.');
+assert.ok(buildLedgerStore.includes('provider_retry_count') && buildLedgerStore.includes('Number(task.provider_retry_count || 0) >= 2'), 'Fallback retries are capped at two across each child task.');
 assert.ok(!buildLedgerStore.includes('provider_key_ciphertext'), 'Provider keys are not encrypted into the build-session table.');
 const openRouterGateway = readFileSync(new URL('./lib/openrouter-gateway.js', import.meta.url), 'utf8');
 const openRouterRoute = readFileSync(new URL('./api/openrouter-gateway.js', import.meta.url), 'utf8');
@@ -466,6 +475,7 @@ assert.ok(providerRegistry.includes('read_studio_provider_secret'), 'Provider cr
 assert.ok(providerRegistry.includes('default_chat_model_ref') && providerRegistry.includes('default_build_model_ref'), 'Chat and build defaults are independently configurable.');
 assert.ok(providerRegistry.includes('calculateModelCostInr'), 'Provider token usage is accounted for in INR.');
 assert.ok(providerRegistry.includes('selectStudioModel') && providerRegistry.includes('health_successes'), 'Auto selection balances cost, capability and observed reliability.');
+assert.ok(providerRegistry.includes("interval '24 hours'") && providerRegistry.includes('pricing_stale=true'), 'Pricing refresh is daily and retains last-known rates on failure.');
 assert.ok(!modelApi.includes('openrouter.ai/api/v1/models'), 'The model picker is not hard-wired to OpenRouter.');
 const providerChatApi = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
 assert.ok(providerChatApi.includes('getStudioModel'), 'Chat resolves the selected provider/model from Supabase.');
