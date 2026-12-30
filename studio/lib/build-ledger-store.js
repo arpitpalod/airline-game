@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { createHash, randomUUID } from 'node:crypto';
-import { getStudioModel } from './provider-registry.js';
+import { getStudioModel, resolveStudioModelRef } from './provider-registry.js';
 import { BUILD_BUDGETS } from './build-governance.js';
 
 const { Pool } = pg;
@@ -137,7 +137,8 @@ export async function startBuildSession(input) {
   const childUsed = Number(existingTask?.spent_inr || 0) + Number(existingTask?.reserved_inr || 0);
   const masterUsed = Number(overview.run?.master_spent_inr || 0) + Number(overview.run?.master_reserved_inr || 0);
   const remainingApprovedInr = Math.max(0, Math.min(childCap * 0.85 - childUsed, masterCap * 0.85 - masterUsed));
-  const modelConfig = await getStudioModel(input.model, { mode: 'build', maxBudgetInr: remainingApprovedInr });
+  const resolvedModelRef = await resolveStudioModelRef(input.model, 'build');
+  const modelConfig = await getStudioModel(resolvedModelRef, { mode: 'build', maxBudgetInr: remainingApprovedInr });
   if (!modelConfig.supports_tools) throw new Error('The selected model does not support the tool calling required by OpenCode builds.');
   const provider = modelConfig.provider;
   return transaction(async client => {
