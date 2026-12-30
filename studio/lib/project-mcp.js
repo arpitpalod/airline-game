@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { gh } from './core.js';
 import { projectMap, searchProject } from './knowledge.js';
-import { getDatabaseCatalogue, inspectDatabase, queryDatabase, searchDatabaseCatalogue } from './database.js';
+import { getDatabaseCatalogue, inspectDatabase, queryDatabase, searchDatabaseCatalogue, searchProjectMemory } from './database.js';
 import { searchDataDictionary, inspectDataDictionary } from './data-dictionary.js';
 import { buildGovernanceContext, validateBuildPlan } from './build-governance.js';
 
@@ -195,6 +195,16 @@ export function createProjectMcpServer() {
       const result = await gh('/actions/runs?per_page=' + limit);
       return textResult((result.workflow_runs || []).map(run => ({ id: run.id, name: run.name, event: run.event, status: run.status, conclusion: run.conclusion, branch: run.head_branch, head_sha: run.head_sha, url: run.html_url, created_at: run.created_at, updated_at: run.updated_at })));
     } catch (error) { return errorResult(error); }
+  });
+
+  server.registerTool('search_project_memory', {
+    description: 'Search approved project memory for prior decisions and rationale. Draft and historical entries are excluded. Results identify memory records; verify material claims against original artefacts because the current memory search contract does not return source records.',
+    inputSchema: z.object({
+      query: z.string().min(2).max(1200),
+      category: z.enum(['business rule', 'architecture', 'technical decision', 'product decision', 'data knowledge', 'development history', 'known issue']).optional()
+    })
+  }, async ({ query, category }) => {
+    try { return textResult(await searchProjectMemory(query, category || null)); } catch (error) { return errorResult(error); }
   });
 
   server.registerTool('get_build_governance', {
