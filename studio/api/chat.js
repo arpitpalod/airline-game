@@ -519,6 +519,7 @@ export default async function handler(req, res) {
       if (!message.tool_calls?.length) {
         if (!cards.length && !questions && validatedBuildPlan) {
           try {
+            progress('Converting validated plan into cards', 'One structured follow-up inference using the selected Chat model; usage is metered.');
             const recovered = await recoverExplicitCardProposal(
               modelConfig, chat, message,
               'The preceding airline_project__validate_build_plan tool result confirms that the proposed master/child plan is valid. Convert that exact validated plan into propose_cards now. Preserve every child objective, deliverable, acceptance criterion, allowed file, dependency, order and estimated cost from the validated tool arguments/result. Do not add scope, change costs, omit children or claim the cards were saved. You MUST call propose_cards; do not answer in prose.',
@@ -539,6 +540,7 @@ export default async function handler(req, res) {
           }
         }
         if (!cards.length && !questions && /(?:create|make|draft|propose) (?:a )?build card|add (?:this|it|the card) (?:to|into) (?:the )?backlog|build card:/i.test(String([...messages].reverse().find(m => m?.role === 'user')?.content || ''))) {
+          progress('Converting request into a card', 'One structured follow-up inference using the selected Chat model; usage is metered.');
           const recovered = await recoverExplicitCardProposal(modelConfig, chat, message, null, null, deadline);
           cards = recovered.cards;
           cost += recovered.cost;
