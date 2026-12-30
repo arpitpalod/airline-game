@@ -134,7 +134,10 @@ function modelToolFromMcp(server, tool) {
   };
 }
 
-async function runSpecialistInvestigation({ investigator, question, modelConfig, registry, recordUsage, progress }) {
+async function runSpecialistInvestigation({ investigator, question, modelConfig, registry, recordUsage, progress, browserInspectionEnabled = false }) {
+  if (investigator === 'game' && browserInspectionEnabled !== true) {
+    return 'DISABLED: Production browser inspection is OFF in the Studio toolbar. No browser session was created and no Vercel Sandbox was started. Turn Browser ON only when you explicitly want a live Production inspection.';
+  }
   const allowed = new Set(SPECIALIST_TOOL_ALLOWLIST[investigator] || []);
   const tools = registry.discovered
     .filter(item => allowed.has(item.tool.name))
@@ -358,7 +361,7 @@ export default async function handler(req, res) {
   const progress = (label, detail = '') => sendEvent(res, 'activity', { label, detail, at: Date.now() });
   let mcpClients = [];
   try {
-    const { model, messages } = req.body || {};
+    const { model, messages, browserInspectionEnabled = false } = req.body || {};
     if (!model || !Array.isArray(messages)) throw new Error('A model and conversation messages are required.');
     const resolvedModelRef = await resolveStudioModelRef(model || 'default', 'chat');
     const modelConfig = await getStudioModel(resolvedModelRef, { mode: 'chat' });
@@ -452,7 +455,7 @@ export default async function handler(req, res) {
             if (call.function.name === 'investigate_specialist') {
               if (specialistCalls >= 4) throw new Error('This request has reached the four-investigation delegation limit. Synthesize the evidence already collected or ask the owner to narrow the next question.');
               specialistCalls++;
-              output = await runSpecialistInvestigation({ ...args, modelConfig, registry, recordUsage, progress });
+              output = await runSpecialistInvestigation({ ...args, modelConfig, registry, recordUsage, progress, browserInspectionEnabled: args.investigator === 'game' && browserInspectionEnabled === true });
               chat.push({ role: 'tool', tool_call_id: call.id, content: String(output) });
               continue;
             }
