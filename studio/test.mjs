@@ -216,6 +216,7 @@ assert.equal(oversizedNormal.forwardedBody.max_tokens, 16384, 'Normal builds mus
 assert.equal(isDefinitiveProviderRejection({ status: 402, payload: { error: { message: 'This request requires more credits, or fewer max_tokens.' } } }), true);
 assert.equal(isDefinitiveProviderRejection({ status: 402, payload: { error: { message: 'This request requires more credits.' }, id: 'gen-1' } }), false, 'A response with a generation ID must be reconciled, not assumed free.');
 assert.equal(isDefinitiveProviderRejection({ status: 500, payload: { error: { message: 'more credits' } } }), false);
+assert.equal(isDefinitiveProviderRejection({ status: 429, payload: { error: { message: 'rate limited' } } }), true, 'A pre-generation rate-limit rejection may safely use a bounded fallback.');
 const largeBuildPrompt = { ...gatewayBody, messages: [{ role: 'user', content: 'Implement the requested feature. '.repeat(1800) }] };
 const largePromptReservation = calculateRequestReservation({ body: largeBuildPrompt, pricing: { prompt: '0.0000025', completion: '0.00001' } });
 assert.ok(largePromptReservation.input_upper_bound_tokens < Buffer.byteLength(JSON.stringify(largeBuildPrompt), 'utf8'), 'Large serialized prompt bytes must not be counted one-for-one as model tokens');
@@ -278,6 +279,7 @@ assert.ok(!buildLedgerApi.includes('createOpenRouterBuildKey'), 'Build sessions 
 assert.ok(!buildLedgerApi.includes('OPENROUTER_API_KEY'), 'Provider credentials never pass through the build runner.');
 assert.ok(buildLedgerStore.includes('read_studio_provider_secret'), 'Build gateway credentials are resolved from Supabase Vault.');
 assert.ok(buildLedgerStore.includes('master_cap_inr') && buildLedgerStore.includes('reserved_inr'), 'Build ledger accounting is INR-only.');
+assert.ok(buildLedgerStore.includes('provider_retry_count') && buildLedgerStore.includes('provider_retry_count >= 2'), 'Fallback retries are capped at two across each child task.');
 assert.ok(!buildLedgerStore.includes('provider_key_ciphertext'), 'Provider keys are not encrypted into the build-session table.');
 const openRouterGateway = readFileSync(new URL('./lib/openrouter-gateway.js', import.meta.url), 'utf8');
 const openRouterRoute = readFileSync(new URL('./api/openrouter-gateway.js', import.meta.url), 'utf8');
@@ -300,6 +302,8 @@ assert.ok(openRouterGateway.includes('session.provider_api_key'));
 assert.ok(openRouterGateway.includes('providerPricing'));
 assert.ok(openRouterGateway.includes('calculateModelCostInr'));
 assert.ok(openRouterGateway.includes('reserved_inr'));
+assert.ok(openRouterGateway.includes('selectStudioModel'));
+assert.ok(openRouterGateway.includes('attempt < 3'), 'Provider fallback is limited to three total attempts per request.');
 assert.ok(openRouterGateway.includes('requestFingerprint(body)'));
 assert.ok(openRouterGateway.includes('calculateRequestReservation'));
 assert.ok(!buildLedgerStore.includes('isTemporaryBuildTrial'), 'No issue-scoped trial bypass may remain in the ledger.');
@@ -363,6 +367,9 @@ const openCodeStep = buildWorkflow.split('Run OpenCode v2')[1].split('Finalize p
 assert.ok(!openCodeStep.includes('STUDIO_BUILD_SIGNING_KEY'), 'The signing secret must not reach OpenCode.');
 assert.ok(!openCodeStep.includes('OPENROUTER_MANAGEMENT_KEY'), 'The provider management key must not reach OpenCode.');
 assert.ok(!buildWorkflow.includes('secrets.OPENROUTER_API_KEY'), 'The real OpenRouter key must never be passed to GitHub Actions/OpenCode.');
+assert.ok(!buildWorkflow.includes('OPENROUTER_API_KEY'), 'The build runner must not receive any provider credential.');
+assert.ok(buildWorkflow.includes('STUDIO_GATEWAY_TOKEN') && buildWorkflow.includes('@opencode/ai/providers/openai-compatible'), 'OpenCode uses the provider-neutral Studio gateway.');
+assert.ok(buildWorkflow.includes('MODEL_REF=$RESOLVED_MODEL_REF'), 'The model selected by Auto is resolved before OpenCode starts.');
 assert.ok(!buildWorkflow.includes('OPENROUTER_MANAGEMENT_KEY'));
 assert.ok(!buildWorkflow.includes('8766'), 'No runner-local gateway may share the OpenCode runner account.');
 
@@ -458,6 +465,7 @@ assert.ok(modelApi.includes('listStudioModels'), 'The model picker is sourced fr
 assert.ok(providerRegistry.includes('read_studio_provider_secret'), 'Provider credentials are resolved from Supabase Vault.');
 assert.ok(providerRegistry.includes('default_chat_model_ref') && providerRegistry.includes('default_build_model_ref'), 'Chat and build defaults are independently configurable.');
 assert.ok(providerRegistry.includes('calculateModelCostInr'), 'Provider token usage is accounted for in INR.');
+assert.ok(providerRegistry.includes('selectStudioModel') && providerRegistry.includes('health_successes'), 'Auto selection balances cost, capability and observed reliability.');
 assert.ok(!modelApi.includes('openrouter.ai/api/v1/models'), 'The model picker is not hard-wired to OpenRouter.');
 const providerChatApi = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
 assert.ok(providerChatApi.includes('getStudioModel'), 'Chat resolves the selected provider/model from Supabase.');
