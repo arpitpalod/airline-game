@@ -766,7 +766,7 @@ async function streamChat(payload, wait) {
   return result;
 }
 window.addEventListener('offline', () => notice('You are offline. Your current chat remains on screen; reconnect before retrying.', true));
-window.addEventListener('online', () => notice('Connection restored. Retry the last request if it did not finish.', false));
+window.addEventListener('online', () => notice('Connection restored. Check the last request status before sending it again.', false));
 function el(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e }
 function button(text, fn) { const b = el('button', text); b.onclick = () => busy(b, fn); return b }
 function offer(cards) {
