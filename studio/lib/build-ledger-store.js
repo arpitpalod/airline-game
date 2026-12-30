@@ -171,7 +171,7 @@ export async function getBuildSessionByToken(token) {
       SELECT s.id AS session_id, s.model, s.provider, s.workflow_run_id, s.run_attempt, s.expires_at,
         p.api_base_url,
         studio_private.read_studio_provider_secret(p.api_key_secret_name) AS provider_api_key,
-        m.provider_model_id, m.input_inr_per_million::float8, m.cached_input_inr_per_million::float8,
+        m.model_key, m.provider_model_id, m.input_inr_per_million::float8, m.cached_input_inr_per_million::float8,
         m.output_inr_per_million::float8, p.gst_rate::float8 AS gst_rate, m.rate_includes_gst,
         m.pricing_stale,
         (SELECT setting_value #>> '{}' FROM studio_private.studio_cost_settings WHERE setting_key='usd_inr_fixed_rate')::numeric AS usd_inr_fixed_rate,
