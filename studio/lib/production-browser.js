@@ -40,7 +40,8 @@ async function getBrowserSandbox() {
       const check = await sandbox.runCommand({
         cmd: 'node',
         args: ['-e', "const fs=require('fs');const p=require('/vercel/sandbox/browser-runtime/node_modules/playwright');process.exit(fs.existsSync(p.chromium.executablePath())?0:1)"],
-        cwd: RUNTIME_DIR
+        cwd: RUNTIME_DIR,
+        env: { PLAYWRIGHT_BROWSERS_PATH: RUNTIME_DIR + '/browsers' }
       }).catch(() => ({ exitCode: 1 }));
       if (check.exitCode !== 0) {
         const mkdir = await sandbox.runCommand({ cmd: 'mkdir', args: ['-p', RUNTIME_DIR] });
