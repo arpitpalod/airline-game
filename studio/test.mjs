@@ -431,6 +431,7 @@ assert.ok(chatApiSource.includes('claimStudioChatRequest') && chatApiSource.incl
 assert.ok(chatApiSource.includes('planValidatedBeforeThisTurn'), 'Card proposals require validation from a prior model pass.');
 assert.ok(chatApiSource.includes('message.tool_calls.length !== 1'), 'Questionnaires and card proposals cannot be bundled with other tool actions.');
 assert.ok(chatApiSource.includes('requestSignal(deadline)'), 'Provider inference is bounded by the Chat execution deadline.');
+assert.ok(chatApiSource.includes('recoveryInstruction') && chatApiSource.includes('systemMessage'), 'Structured proposal recovery instructions remain in the initial system message.');
 assert.ok(chatApiSource.includes('normaliseMessages(messages.slice(-50))'), 'Client-supplied history is restricted to valid user/assistant messages before model context construction.');
 assert.ok(chatApiSource.includes('boundConversationMessages') && chatApiSource.includes('boundToolTranscript'), 'Long conversations and accumulated MCP evidence are bounded without another model call.');
 assert.ok(chatApiSource.includes('remaining <= 0 ?'), 'Conversation compaction never reintroduces messages after its context budget is exhausted.');
