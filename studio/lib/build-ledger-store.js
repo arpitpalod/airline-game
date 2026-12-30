@@ -67,14 +67,14 @@ async function ensureTask(client, runId, childKey) {
 async function snapshotRows(client, issueNumber, childKey) {
   const runResult = await client.query(`
     SELECT id, issue_number, master_cap_inr::float8, master_spent_inr::float8,
-      master_reserved_inr::float8, status, created_at, updated_at
+      master_reserved_inr::float8, provider_retry_count, status, created_at, updated_at
     FROM studio_private.build_runs WHERE issue_number=$1 AND owner_key=$2
   `, [issueNumber, OWNER]);
   if (!runResult.rowCount) return { run: null, task: null, generations: [] };
   const run = runResult.rows[0];
   const taskResult = await client.query(`
     SELECT id, child_key, child_cap_inr::float8, spent_inr::float8,
-      reserved_inr::float8, status, created_at, updated_at
+      reserved_inr::float8, provider_retry_count, status, created_at, updated_at
     FROM studio_private.build_tasks WHERE build_run_id=$1 AND child_key=$2
   `, [run.id, childKey]);
   const generations = await client.query(`
@@ -92,12 +92,12 @@ export async function getBuildLedgerOverview(issueNumber) {
   if (!validIssue(issueNumber)) throw new Error('Invalid build ledger identity.');
   return transaction(async client => {
     const runResult = await client.query(
-      "SELECT id, issue_number, master_cap_inr::float8, master_spent_inr::float8, master_reserved_inr::float8, status, created_at, updated_at FROM studio_private.build_runs WHERE issue_number=$1 AND owner_key=$2",
+      "SELECT id, issue_number, master_cap_inr::float8, master_spent_inr::float8, master_reserved_inr::float8, provider_retry_count, status, created_at, updated_at FROM studio_private.build_runs WHERE issue_number=$1 AND owner_key=$2",
       [issueNumber, OWNER]
     );
     if (!runResult.rowCount) return { run: null, tasks: [] };
     const tasks = await client.query(
-      "SELECT child_key, child_cap_inr::float8, spent_inr::float8, reserved_inr::float8, status, created_at, updated_at FROM studio_private.build_tasks WHERE build_run_id=$1 ORDER BY created_at",
+      "SELECT child_key, child_cap_inr::float8, spent_inr::float8, reserved_inr::float8, provider_retry_count, status, created_at, updated_at FROM studio_private.build_tasks WHERE build_run_id=$1 ORDER BY created_at",
       [runResult.rows[0].id]
     );
     return { run: runResult.rows[0], tasks: tasks.rows };
@@ -229,6 +229,9 @@ export async function reserveBuildSpend(input) {
       WHERE build_run_id=$1 AND status='reserved' LIMIT 1 FOR UPDATE
     `, [run.id]);
     if (inFlight.rowCount) throw new Error('Another model request is still in flight for this build. Wait for it to settle before continuing.');
+    if (Number(input.attempt) > 1 && Number(task.provider_retry_count || 0) >= 2) {
+      throw new Error('The two automatic fallback retries for this child have been exhausted.');
+    }
     const blockedStates = ['blocked_usage_unknown','over_budget','approval_required'];
     if (blockedStates.includes(run.status) || blockedStates.includes(task.status)) {
       throw new Error('Build budget is blocked (' + run.status + '/' + task.status + '). Owner approval or usage reconciliation is required.');
@@ -243,7 +246,7 @@ export async function reserveBuildSpend(input) {
     }
     const childProjected = childUsed + amount;
     const masterProjected = masterUsed + amount;
-    await client.query('UPDATE studio_private.build_tasks SET reserved_inr=reserved_inr+$2, status=$3, updated_at=now() WHERE id=$1', [task.id, amount, childProjected >= Number(task.child_cap_inr) * 0.70 ? 'warning' : 'active']);
+    await client.query('UPDATE studio_private.build_tasks SET reserved_inr=reserved_inr+$2, status=$3, provider_retry_count=provider_retry_count+$4, updated_at=now() WHERE id=$1', [task.id, amount, childProjected >= Number(task.child_cap_inr) * 0.70 ? 'warning' : 'active', Number(input.attempt) > 1 ? 1 : 0]);
     await client.query('UPDATE studio_private.build_runs SET master_reserved_inr=master_reserved_inr+$2, status=$3, updated_at=now() WHERE id=$1', [run.id, amount, masterProjected >= Number(run.master_cap_inr) * 0.70 ? 'warning' : 'active']);
     await client.query(`
       INSERT INTO studio_private.build_generations
