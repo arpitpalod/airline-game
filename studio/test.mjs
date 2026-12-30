@@ -142,10 +142,30 @@ const validPlan = { estimated_cost: 40, children: [
   { id: 'ui', objective: 'Build UI', deliverable: 'UI PR', acceptance_criteria: 'Tests pass', allowed_files: ['studio/'], dependencies: ['schema'], estimated_cost: 20 }
 ] };
 assert.equal(validateBuildPlan(validPlan).valid, true);
-assert.equal(validateBuildCardHandoff(validPlan, [
-  { child_key: 'schema', dependencies: [] },
-  { child_key: 'ui', dependencies: ['schema'] }
-]).valid, true, 'Card handoff must preserve canonical IDs and dependency edges.');
+const validHandoffCards = [
+  { child_key: 'schema', dependencies: [], what: 'Inspect schema', title: 'Schema report', acceptance_criteria: 'Report reviewed', files: ['docs/'], estimated_cost: 20, step: 0 },
+  { child_key: 'ui', dependencies: ['schema'], what: 'Build UI', title: 'UI PR', acceptance_criteria: 'Tests pass', files: ['studio/'], estimated_cost: 20, step: 1 }
+];
+assert.equal(validateBuildCardHandoff(validPlan, validHandoffCards).valid, true,
+  'Card handoff must preserve IDs, dependency edges, objectives, deliverables, acceptance criteria, file scopes, costs and order.');
+assert.equal(validateBuildCardHandoff(validPlan, validHandoffCards.map((card, index) =>
+  index === 0 ? { ...card, files: ['studio/'] } : card
+)).valid, false, 'A card cannot broaden or change its validated file scope.');
+assert.equal(validateBuildCardHandoff(validPlan, validHandoffCards.map((card, index) =>
+  index === 0 ? { ...card, what: 'Different objective' } : card
+)).valid, false, 'A card cannot change its validated objective.');
+assert.equal(validateBuildCardHandoff(validPlan, validHandoffCards.map((card, index) =>
+  index === 0 ? { ...card, title: 'Different deliverable' } : card
+)).valid, false, 'A card cannot change its validated deliverable.');
+assert.equal(validateBuildCardHandoff(validPlan, validHandoffCards.map((card, index) =>
+  index === 0 ? { ...card, acceptance_criteria: 'Different acceptance criteria' } : card
+)).valid, false, 'A card cannot change its validated acceptance criteria.');
+assert.equal(validateBuildCardHandoff(validPlan, validHandoffCards.map((card, index) =>
+  index === 0 ? { ...card, estimated_cost: 19 } : card
+)).valid, false, 'A card cannot change its validated estimate.');
+assert.equal(validateBuildCardHandoff(validPlan, validHandoffCards.map((card, index) =>
+  index === 0 ? { ...card, step: 1 } : card
+)).valid, false, 'A card cannot change its validated execution order.');
 assert.equal(validateBuildCardHandoff(validPlan, [
   { child_key: 'bench', dependencies: [] },
   { child_key: 'child-2', dependencies: ['bench'] }
@@ -181,6 +201,12 @@ assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: null }).valid, fa
 assert.equal(validateBuildPlan({ ...validPlan, children: {} }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: [''] })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: ['../secrets'] })) }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: ['C:\\repo\\secret'] })) }).valid, false,
+  'Absolute Windows paths are not valid repository file scopes.');
+assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: ['studio//src'] })) }).valid, false,
+  'File scopes cannot contain empty interior path segments.');
+assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: ['studio/', 'studio/'] })) }).valid, false,
+  'Duplicate file scopes are rejected.');
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: '20' })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: 30 })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: [] })) }).valid, false);
@@ -400,6 +426,11 @@ assert.ok(buildApiSource.includes('updateBuildScope'));
 const chatApiSource = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
 assert.ok(chatApiSource.includes('investigate_specialist'), 'Chat delegates read-only investigations to specialist agents');
 assert.ok(chatApiSource.includes('SPECIALIST_TOOL_ALLOWLIST'), 'Each specialist has a scoped tool allowlist');
+assert.ok(chatApiSource.includes('allowed_files: { type: \'array\''), 'Card proposals use the canonical allowed_files contract.');
+assert.ok(chatApiSource.includes('claimStudioChatRequest') && chatApiSource.includes('completeStudioChatRequest'), 'Chat claims and persists request outcomes before allowing safe replay.');
+assert.ok(chatApiSource.includes('planValidatedBeforeThisTurn'), 'Card proposals require validation from a prior model pass.');
+assert.ok(chatApiSource.includes('message.tool_calls.length !== 1'), 'Questionnaires and card proposals cannot be bundled with other tool actions.');
+assert.ok(chatApiSource.includes('requestSignal(deadline)'), 'Provider inference is bounded by the Chat execution deadline.');
 assert.ok(chatApiSource.includes('specialistCalls >= 4'), 'Specialist delegation is bounded per request');
 assert.ok(chatApiSource.includes('search_project_documents'), 'Rules investigation is document-first');
 assert.ok(chatApiSource.includes('inspect_production_game'), 'Game Investigator has a real Production browser tool');
@@ -504,7 +535,12 @@ assert.ok(draftApi.includes('claimBuildDraft'));
 assert.ok(draftApi.includes('finishBuildDraft'));
 assert.ok(draftApi.includes('draftIds'));
 assert.ok(draftApi.includes('masterPayload'));
+const chatRequestMigration = readFileSync(new URL('../supabase/migrations/0095_studio_chat_request_idempotency.sql', import.meta.url), 'utf8');
+assert.ok(chatRequestMigration.includes('studio_private.chat_requests'));
+assert.ok(chatRequestMigration.includes("'processing', 'completed', 'uncertain'"));
+assert.ok(chatRequestMigration.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON studio_private.chat_requests TO studio_history_access'));
 const historyLib = readFileSync(new URL('./lib/history.js', import.meta.url), 'utf8');
+assert.ok(historyLib.includes('claimStudioChatRequest') && historyLib.includes('completeStudioChatRequest'));
 assert.ok(historyLib.includes("archived_at IS NOT NULL"), 'Archived chats are queried separately from active chats');
 assert.ok(historyLib.includes("SET archived_at = NULL"), 'Archived chats can be restored without deleting history');
 const conversationsApi = readFileSync(new URL('./api/conversations.js', import.meta.url), 'utf8');
@@ -520,6 +556,10 @@ assert.ok(html.includes('Archived chats'), 'Chat History renders an Archived cha
 assert.ok(html.includes("archived ? 'Unarchive' : 'Archive'"), 'Chat History exposes archive and unarchive actions');
 assert.ok(html.includes("if (archived) await api('/api/conversations/'"), 'Opening an archived chat restores it before reopening');
 assert.ok(html.includes('function renderQuestionnaire'), 'Studio renders dynamic feature questionnaires');
+assert.ok(html.includes('request_id: userMessage.id'), 'Chat retries reuse the persisted user-message UUID as an idempotency key.');
+assert.ok(html.includes('Check request status'), 'Interrupted Chat requests can be checked without resubmitting inference.');
+assert.ok(html.includes("type === 'pending'"), 'The SSE client distinguishes in-flight requests from transport failures.');
+assert.ok(!html.includes('Retry request'), 'The UI does not offer a blind duplicate-inference retry.');
 assert.ok(html.includes('type === \'multiple\' ? \'checkbox\' : \'radio\''), 'Questionnaire supports multi-select and single-select controls');
 assert.ok(html.includes('questionnaireTranscript'), 'Question text is preserved in conversation context');
 assert.ok(html.includes('Submit answers'), 'Questionnaire submits answers back into the same chat');
