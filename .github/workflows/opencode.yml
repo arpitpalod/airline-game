@@ -92,6 +92,8 @@ jobs:
           MODEL_REF="${MODEL_REF:-default}"
           if [ "$MODEL_REF" != "auto" ] && [ "$MODEL_REF" != "default" ] \
             && ! printf '%s' "$MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter|googleai|groq)::[A-Za-z0-9._-]+
+
+          # Reuse an earlier attempt's branch, or create it from the current default branch.
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
             git fetch origin "$BRANCH"
             git switch -C "$BRANCH" FETCH_HEAD
