@@ -136,9 +136,16 @@ export async function selectStudioModel({ mode = 'chat', maxBudgetInr = null } =
         m.model_key, m.provider_model_id, m.display_name, m.context_tokens,
         m.input_inr_per_million, m.cached_input_inr_per_million, m.output_inr_per_million,
         m.rate_includes_gst, m.supports_tools, m.pricing_stale, m.metadata,
+        COALESCE(health.total,0)::int AS health_total, COALESCE(health.successes,0)::int AS health_successes,
         studio_private.read_studio_provider_secret(p.api_key_secret_name) AS api_key
       FROM studio_private.studio_provider_settings p
       JOIN studio_private.studio_model_catalogue m ON m.provider=p.provider
+      LEFT JOIN LATERAL (
+        SELECT count(*) AS total, count(*) FILTER (WHERE succeeded) AS successes
+        FROM studio_private.studio_model_health h
+        WHERE h.provider=m.provider AND h.model_key=m.model_key
+          AND h.created_at > now() - interval '30 days'
+      ) health ON true
       WHERE p.enabled=true AND m.enabled=true AND m.supports_tools=true
       ORDER BY p.provider, m.model_key
     `);
@@ -154,8 +161,10 @@ export async function selectStudioModel({ mode = 'chat', maxBudgetInr = null } =
       + outputTokens * Number(row.output_inr_per_million)
     ) / 1_000_000;
     const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
-    const capability = Math.max(0, Math.min(1, Number(metadata.capability_score ?? 0.5)));
-    const reliability = Math.max(0, Math.min(1, Number(metadata.reliability_score ?? 0.5)));
+    const capabilityDefault = row.context_tokens ? Math.min(1, Number(row.context_tokens) / 1_048_576) : 0.5;
+    const capability = Math.max(0, Math.min(1, Number(metadata.capability_score ?? capabilityDefault)));
+    const observedReliability = (Number(row.health_successes) + 2.5) / (Number(row.health_total) + 5);
+    const reliability = Math.max(0, Math.min(1, Number(row.health_total) ? observedReliability : (metadata.reliability_score ?? 0.5)));
     return { row, estimated, capability, reliability };
   }).filter(item => Number.isFinite(item.estimated)
     && (maxBudgetInr == null || item.estimated <= Number(maxBudgetInr)));
@@ -218,6 +227,21 @@ export async function recordStudioChatUsage(model, usage, generationId, cost) {
       cost.prompt_tokens || null, cost.completion_tokens || null,
       cost.cost_inr, cost.tax_inr, generationId || null,
       JSON.stringify({ currency: 'INR', pricing_stale: !!model.pricing_stale })
+    ]);
+    return true;
+  });
+}
+export async function recordStudioModelHealth(model, succeeded, statusCode = null, latencyMs = null) {
+  if (!model?.provider || !model?.model_key || typeof succeeded !== 'boolean') return false;
+  return withReader(async client => {
+    await client.query(`
+      INSERT INTO studio_private.studio_model_health
+        (provider, model_key, succeeded, status_code, latency_ms)
+      VALUES ($1,$2,$3,$4,$5)
+    `, [
+      model.provider, model.model_key, succeeded,
+      Number.isInteger(statusCode) ? statusCode : null,
+      Number.isFinite(Number(latencyMs)) && latencyMs >= 0 ? Math.round(latencyMs) : null
     ]);
     return true;
   });
