@@ -3,6 +3,7 @@ import { guard } from '../lib/core.js';
 import { tidy, isExplicitBuildIntent } from '../lib/cards.js';
 import { validateBuildPlan, validateBuildCardHandoff } from '../lib/build-governance.js';
 import { isSuccessfulBuildPlanValidation } from '../lib/build-plan-recovery.js';
+import { getStudioModel, calculateModelCostInr, recordStudioChatUsage } from '../lib/provider-registry.js';
 
 const SYSTEM = `You advise the owner of an airline business game (repo arpitpalod/airline-game). He is not a programmer: use short, plain English.
 You have a unified MCP tool registry. Project tools are namespaced under airline_project; any additional registered MCP services appear alongside them and can be combined in the same investigation. Use airline_project__project_map to orient yourself and airline_project__search_project to investigate a feature across documentation, source code, live schema, business definitions and foreign-key dependencies. Before proposing any build cards, read docs/ENGINEERING-STANDARDS.md using airline_project__read_file and apply it as the canonical repository-wide engineering policy; do not copy its generic rules into feature cards. Read exact source files and inspect relevant database tables before making implementation claims.
@@ -188,12 +189,12 @@ function cardTool(name, args, validatedPlan = null) {
 }
 
 
-async function recoverExplicitCardProposal(model, chat, finalMessage, instruction = null) {
-  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, instruction = null) {
+  const response = await fetch(modelConfig.api_base_url.replace(/\\/+$/, '') + '/chat/completions', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + process.env.OPENROUTER_API_KEY, 'Content-Type': 'application/json' },
+    headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model,
+      model: modelConfig.provider_model_id,
       messages: [
         ...chat,
         finalMessage,
@@ -210,9 +211,14 @@ async function recoverExplicitCardProposal(model, chat, finalMessage, instructio
   if (!response.ok || !data.choices?.length) throw new Error(data.error?.message || 'The model could not convert this build request into a card.');
   const call = data.choices[0].message?.tool_calls?.find(c => c.function?.name === 'propose_cards');
   if (!call) throw new Error('The model did not return a structured build card. Please retry once.');
+  const usageCost = data.usage ? calculateModelCostInr(modelConfig, data.usage, Number(modelConfig.usd_inr_fixed_rate)) : null;
+  if (usageCost) {
+    try { await recordStudioChatUsage(modelConfig, data.usage, data.id || data.response?.id, usageCost); }
+    catch (error) { console.error('Could not persist Studio chat usage:', String(error?.message || error)); }
+  }
   const proposed = cardTool('propose_cards', JSON.parse(call.function.arguments || '{}'));
   if (!proposed.length || proposed.some(c => !c.title || !c.task)) throw new Error('The model returned an incomplete build card. Please retry.');
-  return { cards: proposed, cost: data.usage?.cost || 0 };
+  return { cards: proposed, cost: usageCost?.total_inr || 0, cost_unknown: !usageCost };
 }
 
 function sendEvent(res, event, data) {
@@ -231,6 +237,7 @@ export default async function handler(req, res) {
   try {
     const { model, messages } = req.body || {};
     if (!model || !Array.isArray(messages)) throw new Error('A model and conversation messages are required.');
+    const modelConfig = await getStudioModel(model);
     if (!process.env.STUDIO_KEY) throw new Error('Studio MCP authentication is not configured.');
 
     progress('Connecting to project tools', 'Opening the shared Airline Project MCP connection.');
@@ -246,24 +253,29 @@ export default async function handler(req, res) {
     let cost = 0, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0;
     for (let turn = 0; turn < 8; turn++) {
       progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
-      const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      const r = await fetch(modelConfig.api_base_url.replace(/\\/+$/, '') + '/chat/completions', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + process.env.OPENROUTER_API_KEY, 'Content-Type': 'application/json' },
+        headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model, messages: chat, max_tokens: 8000,
+          model: modelConfig.provider_model_id, messages: chat, max_tokens: 8000,
           reasoning: { effort: 'low' }, usage: { include: true },
           ...(turn < 7 && { tools: availableTools })
         })
       });
       const d = await r.json();
       if (!r.ok || !d.choices) throw new Error(d.error?.message || 'The model did not answer.');
-      cost += d.usage?.cost || 0;
+      const usageCost = d.usage ? calculateModelCostInr(modelConfig, d.usage, Number(modelConfig.usd_inr_fixed_rate)) : null;
+      if (usageCost) {
+        cost += usageCost.total_inr;
+        try { await recordStudioChatUsage(modelConfig, d.usage, d.id || d.response?.id, usageCost); }
+        catch (error) { console.error('Could not persist Studio chat usage:', String(error?.message || error)); }
+      }
       const message = d.choices[0].message;
       if (!message.tool_calls?.length) {
         if (!cards.length && !questions && validatedBuildPlan) {
           try {
             const recovered = await recoverExplicitCardProposal(
-              model, chat, message,
+              modelConfig, chat, message,
               'The preceding airline_project__validate_build_plan tool result confirms that the proposed master/child plan is valid. Convert that exact validated plan into propose_cards now. Preserve every child objective, deliverable, acceptance criterion, allowed file, dependency, order and estimated cost from the validated tool arguments/result. Do not add scope, change costs, omit children or claim the cards were saved. You MUST call propose_cards; do not answer in prose.'
             );
             cards = recovered.cards;
@@ -281,7 +293,7 @@ export default async function handler(req, res) {
           return res.end();
         }
         if (!cards.length && !questions && (messages.some(m => m?.role === 'user' && typeof m.content === 'string' && m.content.includes('STUDIO_CHILD_RECOVERY')) && isExplicitBuildIntent(messages) || /(?:create|make|draft|propose) (?:a )?build card|add (?:this|it|the card) (?:to|into) (?:the )?backlog|build card:/i.test(String([...messages].reverse().find(m => m?.role === 'user')?.content || '')))) {
-          const recovered = await recoverExplicitCardProposal(model, chat, message);
+          const recovered = await recoverExplicitCardProposal(modelConfig, chat, message);
           cards = recovered.cards;
           cost += recovered.cost;
           sendEvent(res, 'complete', { reply: message.content?.trim() || 'I have converted your request into a structured build card. Review it below before adding it to the backlog.', cost, cards, questions });
