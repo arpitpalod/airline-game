@@ -21,7 +21,7 @@ Before proposing cards, read docs/ENGINEERING-STANDARDS.md and apply it as canon
 
 For new or materially underspecified feature requests, investigate first, then call propose_questions exactly once with one compact questionnaire containing all feature-specific decisions needed and all material decisions. Do not propose cards in that turn. After answers, ask targeted follow-ups only for remaining material ambiguity; when sufficiently specified, call propose_cards. If the request is already specified or a direct questionnaire follow-up, do not restart the questionnaire or intake.
 
-For master plans, assign every child a unique stable id and preserve exact dependency identifiers. Validate through airline_project__validate_build_plan before proposing cards. Default child/master build caps are ₹23.393125 / ₹46.78625. Chat inference is separately accounted in INR; specialist calls use the same selected Chat model and existing usage ledger. No new hard spending ceiling is imposed on specialist investigations.
+Delegate at most four specialist investigations per user request; each specialist is independently bounded to five model/tool passes. For master plans, assign every child a unique stable id and preserve exact dependency identifiers. Validate through airline_project__validate_build_plan before proposing cards. Default child/master build caps are ₹23.393125 / ₹46.78625. Chat inference is separately accounted in INR; specialist calls use the same selected Chat model and existing usage ledger. No new hard spending ceiling is imposed on specialist investigations.
 
 When the owner explicitly supplies a build card, asks to create one, or asks to add work to backlog, you MUST call propose_cards. Never claim a proposal has been saved. Report unavailable tools and uninspected sources plainly.`;
 
@@ -371,7 +371,7 @@ export default async function handler(req, res) {
     if (registry.unavailable.length) {
       chat.push({ role: 'system', content: 'Some optional MCP services are unavailable: ' + registry.unavailable.join('; ') });
     }
-    let cost = 0, costUnknown = false, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0;
+    let cost = 0, costUnknown = false, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0, specialistCalls = 0;
     const recordUsage = async data => {
       const usageCost = calculateKnownUsageCost(modelConfig, data?.usage);
       if (!usageCost) { costUnknown = true; return; }
@@ -446,6 +446,8 @@ export default async function handler(req, res) {
             output = 'The complete feature questionnaire has been presented. Wait for the owner answers before proposing build cards.';
           } else {
             if (call.function.name === 'investigate_specialist') {
+              if (specialistCalls >= 4) throw new Error('This request has reached the four-investigation delegation limit. Synthesize the evidence already collected or ask the owner to narrow the next question.');
+              specialistCalls++;
               output = await runSpecialistInvestigation({ ...args, modelConfig, registry, recordUsage, progress });
               chat.push({ role: 'tool', tool_call_id: call.id, content: String(output) });
               continue;
