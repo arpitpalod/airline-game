@@ -302,6 +302,7 @@ assert.ok(!buildLedgerApi.includes('OPENROUTER_API_KEY'), 'Provider credentials 
 assert.ok(buildLedgerStore.includes('read_studio_provider_secret'), 'Build gateway credentials are resolved from Supabase Vault.');
 assert.ok(buildLedgerStore.includes('master_cap_inr') && buildLedgerStore.includes('reserved_inr'), 'Build ledger accounting is INR-only.');
 assert.ok(buildLedgerStore.includes('provider_retry_count') && buildLedgerStore.includes('Number(task.provider_retry_count || 0) >= 2'), 'Fallback retries are capped at two across each child task.');
+assert.ok(buildLedgerStore.includes('Math.min(Number(run.master_cap_inr), BUILD_BUDGETS.master_hard_cap)') && buildLedgerStore.includes('Math.min(Number(task.child_cap_inr), BUILD_BUDGETS.child_hard_cap)'), 'Persisted cap changes cannot increase the approved master or child hard caps.');
 assert.ok(!buildLedgerStore.includes('provider_key_ciphertext'), 'Provider keys are not encrypted into the build-session table.');
 const openRouterGateway = readFileSync(new URL('./lib/openrouter-gateway.js', import.meta.url), 'utf8');
 const openRouterRoute = readFileSync(new URL('./api/openrouter-gateway.js', import.meta.url), 'utf8');
@@ -489,6 +490,7 @@ assert.ok(providerRegistry.includes('read_studio_provider_secret'), 'Provider cr
 assert.ok(providerRegistry.includes('default_chat_model_ref') && providerRegistry.includes('default_build_model_ref'), 'Chat and build defaults are independently configurable.');
 assert.ok(providerRegistry.includes('calculateModelCostInr'), 'Provider token usage is accounted for in INR.');
 assert.ok(providerRegistry.includes('selectStudioModel') && providerRegistry.includes('health_successes'), 'Auto selection balances cost, capability and observed reliability.');
+assert.ok(providerRegistry.includes('BUILD_BUDGETS.usd_inr_fixed_rate'), 'Provider metering fails closed if the frozen FX rate changes.');
 assert.ok(providerRegistry.includes("interval '24 hours'") && providerRegistry.includes('pricing_stale=true'), 'Pricing refresh is daily and retains last-known rates on failure.');
 assert.ok(!providerRegistry.includes('UPDATE studio_private.studio_model_catalogue'), 'Runtime pricing writes use narrow SECURITY DEFINER functions, not table-wide UPDATE grants.');
 assert.ok(!modelApi.includes('openrouter.ai/api/v1/models'), 'The model picker is not hard-wired to OpenRouter.');
