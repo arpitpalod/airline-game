@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS studio_private.chat_requests (
 
 CREATE INDEX IF NOT EXISTS studio_chat_requests_status_created_idx
   ON studio_private.chat_requests (status, created_at);
+CREATE INDEX IF NOT EXISTS studio_chat_requests_conversation_created_idx
+  ON studio_private.chat_requests (conversation_id, created_at DESC);
 
 REVOKE ALL ON studio_private.chat_requests FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE, DELETE ON studio_private.chat_requests TO studio_history_access;
