@@ -566,6 +566,7 @@ assert.ok(html.includes("archived ? 'Unarchive' : 'Archive'"), 'Chat History exp
 assert.ok(html.includes("if (archived) await api('/api/conversations/'"), 'Opening an archived chat restores it before reopening');
 assert.ok(html.includes('function renderQuestionnaire'), 'Studio renders dynamic feature questionnaires');
 assert.ok(html.includes('request_id: userMessage.id'), 'Chat retries reuse the persisted user-message UUID as an idempotency key.');
+assert.ok(html.includes('chatCostApplied:'), 'Replayed cached responses cannot double-count local Chat usage.');
 assert.ok(html.includes('Check request status'), 'Interrupted Chat requests can be checked without resubmitting inference.');
 assert.ok(html.includes('function restoreUnresolvedChatRequests') || html.includes('showChatRequestStatus(wait, {'), 'Reopened conversations can recover unresolved Chat requests.');
 assert.ok(html.includes("type === 'pending'"), 'The SSE client distinguishes in-flight requests from transport failures.');
