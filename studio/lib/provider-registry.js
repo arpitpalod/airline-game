@@ -213,7 +213,7 @@ export async function listStudioModels() {
           m.model_key, m.provider_model_id, m.display_name, m.context_tokens,
           m.input_inr_per_million, m.cached_input_inr_per_million, m.output_inr_per_million,
           p.gst_rate AS gst_rate, m.rate_includes_gst, m.supports_tools, m.supports_streaming,
-          m.pricing_stale, m.enabled AS model_enabled,
+          m.pricing_stale, m.metadata, m.enabled AS model_enabled,
           studio_private.read_studio_provider_secret(p.api_key_secret_name) IS NOT NULL AS credential_ready
         FROM studio_private.studio_provider_settings p
         JOIN studio_private.studio_model_catalogue m ON m.provider=p.provider
@@ -231,9 +231,11 @@ export async function listStudioModels() {
       const input = Number(row.input_inr_per_million);
       const output = Number(row.output_inr_per_million);
       const taxLabel = Number(row.gst_rate) > 0 && !row.rate_includes_gst ? ' + ' + (Number(row.gst_rate) * 100) + '% GST' : row.rate_includes_gst ? ' · GST included' : '';
+      const providerLabel = row.provider === 'nvidia_nim' ? 'NVIDIA NIM' : row.provider[0].toUpperCase() + row.provider.slice(1);
+      const pricingLabel = row.metadata?.pricing_basis === 'shadow_cost_proxy' ? ' · reference rates' : '';
       return {
         id: row.provider + '::' + row.model_key,
-        name: row.provider[0].toUpperCase() + row.provider.slice(1) + ' · ' + row.display_name + ' · ₹' + input + '/₹' + output + ' per 1M' + taxLabel
+        name: providerLabel + ' · ' + row.display_name + ' · ₹' + input + '/₹' + output + ' per 1M' + taxLabel + pricingLabel
           + (row.pricing_stale ? ' · last-known rate' : ''),
         provider: row.provider,
         context_tokens: row.context_tokens,
