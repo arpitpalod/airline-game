@@ -148,6 +148,24 @@ dialog{width:min(92vw,520px);max-height:85dvh;overflow:auto;padding:22px;border:
 @media(max-width:700px){.master-panel,.build-section{padding:12px;margin-bottom:12px}.build-card{padding:10px}.board-stats{gap:6px}.board-stat{padding:10px 9px}.board-stat strong{font-size:17px}.master-title{font-size:15px}}
 [hidden]{display:none!important}
 @media(max-width:700px){.app{grid-template-columns:1fr;grid-template-rows:56px auto minmax(0,1fr)}header{grid-column:1;grid-row:1;padding:0 12px}.brandmark{width:28px;height:28px}.brandname{font-size:13px}.controls{gap:6px}.controls select{max-width:145px;width:38vw;padding:8px 24px 8px 8px;font-size:11px}.controls button{padding:8px 9px;font-size:11px}.sidebar{grid-column:1;grid-row:2;min-height:auto;flex-direction:row;padding:7px 10px;border-right:0;border-bottom:1px solid #ffffff0d;gap:6px}.sidebar button{width:auto;flex:1;justify-content:center;padding:9px 8px;font-size:12px}.side-label,.side-foot{display:none}.workspace{grid-column:1;grid-row:3}#notice{width:calc(100% - 22px);margin-top:7px}main,#board{padding:22px 17px 30px}#log{gap:22px}.m{font-size:15px}.m.u{max-width:88%;padding:11px 14px}footer{width:calc(100% - 20px);padding:8px 0 max(12px,env(safe-area-inset-bottom))}.composer{border-radius:22px;padding:8px 9px 8px 14px}textarea{font-size:15px;min-height:42px}#send{height:38px;min-width:38px;padding:0 11px}.s1,.s2{width:calc(50% - 6px);min-height:110px}.s3{width:100%;min-height:125px}.row{gap:9px}.box{padding:12px}.boardtop{align-items:flex-start}}
+/* Laptop workspace: use the available horizontal canvas instead of a narrow mobile-like column. */
+@media(min-width:1100px) and (max-width:1680px){
+  .app{grid-template-columns:224px minmax(0,1fr)}
+  main{max-width:1160px;padding:26px clamp(28px,3.2vw,52px) 34px}
+  #board{max-width:1420px;padding:24px clamp(26px,2.8vw,44px) 36px}
+  footer{width:min(100% - 48px,1120px);padding:9px 0 18px}
+  #notice{width:min(100% - 48px,1120px)}
+  #log{gap:21px}
+  .m{font-size:14px;line-height:1.7}
+  .m.u{max-width:min(78%,820px)}
+  .bh-wrap{max-width:1400px}
+  .bh-layout{grid-template-columns:minmax(310px,.72fr) minmax(0,1.55fr);gap:14px}
+  .bh-list{max-height:calc(100dvh - 320px)}
+  .pk-wrap{max-width:1440px}
+  .pk-layout{grid-template-columns:minmax(270px,.62fr) minmax(0,1.8fr);gap:14px}
+  .pk-library{max-height:calc(100dvh - 150px);overflow:auto}
+}
+
 @media(min-width:701px){.sidebar #clear{background:#272727;border:1px solid #3d3d3d}.sidebar #historyBtn{border:1px solid #383838}}
 </style>
 <div class="app">
