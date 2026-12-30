@@ -157,7 +157,9 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
   for (let round = 0; round < maxRounds; round++) {
     progress('Specialist investigating', investigator + ' · pass ' + (round + 1) + '/' + maxRounds);
     const started = Date.now();
-    const response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
+    let response;
+  try {
+    response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
       method: 'POST',
       signal: requestSignal(deadline),
       headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
@@ -169,11 +171,23 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
         ...(round < maxRounds - 1 ? { tools } : {})
       })
     });
-    await recordStudioModelHealth(modelConfig, response.ok, response.status, Date.now() - started).catch(() => {});
+  } catch (error) {
+    error.costUnknown = true;
+    throw error;
+  }
+  await recordStudioModelHealth(modelConfig, response.ok, response.status, Date.now() - started).catch(() => {});
     let data;
     try { data = await response.json(); }
-    catch { throw new Error(investigator + ' investigator returned a non-JSON response (HTTP ' + response.status + ').'); }
-    if (!response.ok || !data.choices?.length) throw new Error(data.error?.message || (investigator + ' investigator failed (HTTP ' + response.status + ').'));
+    catch {
+      const error = new Error(investigator + ' investigator returned a non-JSON response (HTTP ' + response.status + ').');
+      error.costUnknown = true;
+      throw error;
+    }
+    if (!response.ok || !data.choices?.length) {
+      const error = new Error(data.error?.message || (investigator + ' investigator failed (HTTP ' + response.status + ').'));
+      error.costUnknown = true;
+      throw error;
+    }
     await recordUsage(data);
     const message = data.choices[0].message || {};
     if (!message.tool_calls?.length) return String(message.content || 'No findings returned.').slice(0, 14000);
@@ -365,7 +379,9 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
   const requestStarted = Date.now();
   const recoveryInstruction = instruction || 'The owner explicitly supplied a build request, but you did not return a structured card. Convert the owner request into one or more complete build cards now. Preserve the stated scope, constraints, risks, files and database caveats. Do not invent extra requirements. You MUST call propose_cards; do not answer in prose.';
   const systemMessage = chat[0]?.role === 'system' ? chat[0] : { role: 'system', content: SYSTEM };
-  const response = await fetch(modelConfig.api_base_url.replace(/\\/+$/, '') + '/chat/completions', {
+  let response;
+  try {
+    response = await fetch(modelConfig.api_base_url.replace(/\\/+$/, '') + '/chat/completions', {
     method: 'POST',
     signal: requestSignal(deadline),
     headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
@@ -382,9 +398,23 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
       ...providerRequestOptions(modelConfig)
     })
   });
+  } catch (error) {
+    error.costUnknown = true;
+    throw error;
+  }
   await recordStudioModelHealth(modelConfig, response.ok, response.status, Date.now() - requestStarted).catch(() => {});
-  const data = await response.json();
-  if (!response.ok || !data.choices?.length) throw new Error(data.error?.message || 'The model could not convert this build request into a card.');
+  let data;
+  try { data = await response.json(); }
+  catch {
+    const error = new Error('The model provider returned a non-JSON recovery response (HTTP ' + response.status + ').');
+    error.costUnknown = true;
+    throw error;
+  }
+  if (!response.ok || !data.choices?.length) {
+    const error = new Error(data.error?.message || 'The model could not convert this build request into a card.');
+    error.costUnknown = true;
+    throw error;
+  }
   const call = data.choices[0].message?.tool_calls?.find(c => c.function?.name === 'propose_cards');
   if (!call) throw new Error('The model did not return a structured build card. Please retry once.');
   const usageCost = calculateKnownUsageCost(modelConfig, data.usage);
