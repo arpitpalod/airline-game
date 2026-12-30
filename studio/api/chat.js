@@ -135,7 +135,7 @@ function modelToolFromMcp(server, tool) {
   };
 }
 
-async function runSpecialistInvestigation({ investigator, question, modelConfig, registry, recordUsage, progress, browserInspectionEnabled = false }) {
+async function runSpecialistInvestigation({ investigator, question, modelConfig, registry, recordUsage, progress, browserInspectionEnabled = false, deadline = Date.now() + 240_000 }) {
   if (investigator === 'game' && browserInspectionEnabled !== true) {
     return 'DISABLED: Production browser inspection is OFF in the Studio toolbar. No browser session was created and no Vercel Sandbox was started. Turn Browser ON only when you explicitly want a live Production inspection.';
   }
@@ -158,6 +158,7 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
     const started = Date.now();
     const response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
       method: 'POST',
+      signal: requestSignal(deadline),
       headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: modelConfig.provider_model_id,
@@ -168,14 +169,20 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
       })
     });
     await recordStudioModelHealth(modelConfig, response.ok, response.status, Date.now() - started).catch(() => {});
-    const data = await response.json();
-    if (!response.ok || !data.choices?.length) throw new Error(data.error?.message || (investigator + ' investigator failed.'));
+    let data;
+    try { data = await response.json(); }
+    catch { throw new Error(investigator + ' investigator returned a non-JSON response (HTTP ' + response.status + ').'); }
+    if (!response.ok || !data.choices?.length) throw new Error(data.error?.message || (investigator + ' investigator failed (HTTP ' + response.status + ').'));
     await recordUsage(data);
     const message = data.choices[0].message || {};
     if (!message.tool_calls?.length) return String(message.content || 'No findings returned.').slice(0, 14000);
     transcript.push(message);
-    for (const call of message.tool_calls) {
+    for (const [callIndex, call] of message.tool_calls.entries()) {
       let output;
+      if (callIndex >= 6) {
+        transcript.push({ role: 'tool', tool_call_id: call.id, content: 'This specialist pass is limited to six tool calls. Continue with the highest-priority evidence only.' });
+        continue;
+      }
       try {
         const target = registry.targets.get(call.function.name);
         if (!target || !allowed.has(target.toolName)) throw new Error('Tool is outside this specialist\'s read-only allowlist.');
@@ -237,7 +244,7 @@ async function connectMcpRegistry() {
       fetch: async (input, init = {}) => {
         const headers = new Headers(init.headers);
         if (token) headers.set('Authorization', 'Bearer ' + token);
-        return fetch(input, { ...init, headers });
+        return fetch(input, { ...init, signal: init.signal || AbortSignal.timeout(15_000), headers });
       }
     });
     try {
@@ -315,10 +322,11 @@ function cardTool(name, args, validatedPlan = null) {
 }
 
 
-async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, instruction = null, validatedPlan = null) {
+async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, instruction = null, validatedPlan = null, deadline = Date.now() + 240_000) {
   const requestStarted = Date.now();
   const response = await fetch(modelConfig.api_base_url.replace(/\/+$/, '') + '/chat/completions', {
     method: 'POST',
+    signal: requestSignal(deadline),
     headers: { Authorization: 'Bearer ' + modelConfig.api_key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: modelConfig.provider_model_id,
@@ -471,7 +479,7 @@ export default async function handler(req, res) {
             const recovered = await recoverExplicitCardProposal(
               modelConfig, chat, message,
               'The preceding airline_project__validate_build_plan tool result confirms that the proposed master/child plan is valid. Convert that exact validated plan into propose_cards now. Preserve every child objective, deliverable, acceptance criterion, allowed file, dependency, order and estimated cost from the validated tool arguments/result. Do not add scope, change costs, omit children or claim the cards were saved. You MUST call propose_cards; do not answer in prose.',
-              validatedBuildPlan
+              validatedBuildPlan, deadline
             );
             cards = recovered.cards;
             cost += recovered.cost;
@@ -505,11 +513,15 @@ export default async function handler(req, res) {
       const planValidatedBeforeThisTurn = validatedBuildPlan;
       chat.push(message);
 
-      for (const call of message.tool_calls) {
+      for (const [callIndex, call] of message.tool_calls.entries()) {
         const toolName = call?.function?.name || '';
         const displayName = toolName.replace(/^airline_project__/, '').replace(/_/g, ' ');
         progress('Using project tool', displayName);
         let output;
+        if (callIndex >= 8) {
+          chat.push({ role: 'tool', tool_call_id: call.id, content: 'This model pass is limited to eight tool calls. Continue with the highest-priority next action.' });
+          continue;
+        }
         try {
           const args = JSON.parse(call.function.arguments || '{}');
           if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Tool arguments must be a JSON object.');
