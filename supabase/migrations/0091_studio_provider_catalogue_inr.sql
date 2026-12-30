@@ -48,7 +48,9 @@ INSERT INTO studio_private.studio_cost_settings(setting_key,setting_value,locked
  ('warning_threshold','0.70'::jsonb,true),
  ('approval_threshold','0.85'::jsonb,true),
  ('hard_stop_threshold','1.0'::jsonb,true),
- ('max_attempts_per_child','3'::jsonb,true)
+ ('max_attempts_per_child','3'::jsonb,true),
+ ('default_chat_model_ref','"openrouter::deepseek-v4.1-flash"'::jsonb,true),
+ ('default_build_model_ref','"openrouter::deepseek-v4.1-flash"'::jsonb,true)
 ON CONFLICT (setting_key) DO NOTHING;
 INSERT INTO studio_private.studio_provider_settings
 (provider,enabled,api_base_url,api_key_secret_name,gst_rate,default_chat_model,default_build_model) VALUES
