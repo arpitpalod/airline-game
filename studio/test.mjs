@@ -4,6 +4,7 @@ import { Script } from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { isSuccessfulBuildPlanValidation } from './lib/build-plan-recovery.js';
+import { calculateModelCostInr } from './lib/provider-registry.js';
 import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, validateBuildPlan, validateBuildCardHandoff } from './lib/build-governance.js';
 import { calculateRequestReservation, extractGenerationId, extractSettledCost, isDefinitiveProviderRejection, MAX_BUILD_OUTPUT_TOKENS, requestFingerprint } from './lib/build-meter.js';
 import { encryptProviderKey, decryptProviderKey } from './lib/build-ledger-store.js';
@@ -187,6 +188,17 @@ assert.ok(validateBuildPlan({ ...validPlan, children: [
 assert.equal(budgetStatus({ spent: 0.18, cap: 0.25 }).status, 'warning');
 assert.equal(budgetStatus({ spent: 0.22, cap: 0.25 }).status, 'approval_required');
 assert.equal(budgetStatus({ spent: 0.25, cap: 0.25 }).status, 'hard_stop');
+
+const sarvamCost = calculateModelCostInr({ provider: 'sarvam', input_inr_per_million: 14, cached_input_inr_per_million: 0.25, output_inr_per_million: 55, gst_rate: 0.18, rate_includes_gst: false }, { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 });
+assert.equal(sarvamCost.cost_inr, 69);
+assert.equal(sarvamCost.tax_inr, 12.42);
+assert.equal(sarvamCost.total_inr, 81.42, 'Sarvam GST is added once to ex-GST token rates.');
+const indieCachedCost = calculateModelCostInr({ provider: 'indierouter', input_inr_per_million: 7.5, cached_input_inr_per_million: 0.3, output_inr_per_million: 52, gst_rate: 0.18, rate_includes_gst: false }, { prompt_tokens: 1_000_000, completion_tokens: 1_000_000, cache_read_input_tokens: 500_000 });
+assert.equal(indieCachedCost.cost_inr, 55.9);
+assert.equal(indieCachedCost.tax_inr, 10.062);
+assert.equal(indieCachedCost.total_inr, 65.962, 'IndieRouter cached input is charged at its separate rate before GST.');
+const openRouterCost = calculateModelCostInr({ provider: 'openrouter', gst_rate: 0, rate_includes_gst: false }, { cost: 0.01 }, 93.5725);
+assert.equal(openRouterCost.total_inr, 0.935725, 'OpenRouter actual USD cost is converted using the one frozen FX rate.');
 assert.ok(!buildGovernanceContext().rules.some(rule => rule.includes('Temporary exception')));
 
 // OpenRouter build gateway: conservative reservations, settled-cost reconciliation and fail-closed unknown usage.
@@ -370,7 +382,7 @@ assert.ok(!buildWorkflow.includes('OPENROUTER_MANAGEMENT_KEY'));
 assert.ok(!buildWorkflow.includes('8766'), 'No runner-local gateway may share the OpenCode runner account.');
 
 const syntaxFiles = [
-  './lib/build-governance.js', './lib/build-meter.js', './lib/build-ledger-store.js',
+  './lib/build-governance.js', './lib/build-meter.js', './lib/build-ledger-store.js', './lib/provider-registry.js',
   './lib/openrouter-gateway.js', './lib/openrouter-keys.js', './api/build-ledger.js',
   './api/openrouter-gateway.js', './api/build.js', './api/chat.js', './api/build-history.js', './api/drafts/[id]/add.js',
   './lib/cards.js', './scripts/master-build-orchestrator.js', './scripts/verify-child-commit.js'
@@ -456,6 +468,12 @@ new Script(html.slice(scriptStart + 8, scriptEnd), { filename: 'studio/index.htm
 assert.ok(html.trimEnd().endsWith('</script>'), 'No content may appear after the inline script');
 
 const modelApi = readFileSync(new URL('./api/models.js', import.meta.url), 'utf8');
-assert.ok(modelApi.includes('anthropic/claude-sonnet-5.6'), 'Curated primary model is present');
-assert.ok(modelApi.includes('openai/gpt-6.2-sol'), 'Curated reasoning model is present');
-assert.ok(modelApi.includes('z-ai/glm-5.4'), 'Curated value model is present');
+const providerRegistry = readFileSync(new URL('./lib/provider-registry.js', import.meta.url), 'utf8');
+assert.ok(modelApi.includes('listStudioModels'), 'The model picker is sourced from the Supabase catalogue.');
+assert.ok(providerRegistry.includes('read_studio_provider_secret'), 'Provider credentials are resolved from Supabase Vault.');
+assert.ok(providerRegistry.includes('default_chat_model_ref') && providerRegistry.includes('default_build_model_ref'), 'Chat and build defaults are independently configurable.');
+assert.ok(providerRegistry.includes('calculateModelCostInr'), 'Provider token usage is accounted for in INR.');
+assert.ok(!modelApi.includes('openrouter.ai/api/v1/models'), 'The model picker is not hard-wired to OpenRouter.');
+const providerChatApi = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
+assert.ok(providerChatApi.includes('getStudioModel'), 'Chat resolves the selected provider/model from Supabase.');
+assert.ok(!providerChatApi.includes('process.env.OPENROUTER_API_KEY'), 'Chat does not read provider keys from Vercel environment variables.');
