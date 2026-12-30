@@ -57,14 +57,14 @@ async function board() {
       ? await getBuildLedgerOverview(master.number) : { run: null, tasks: [] };
     const run = ledger.run;
     master.cost = {
-      spent: Number(run?.master_spent_usd || 0), reserved: Number(run?.master_reserved_usd || 0),
-      cap: Number(run?.master_cap_usd || 0.50)
+      spent: Number(run?.master_spent_inr || 0), reserved: Number(run?.master_reserved_inr || 0),
+      cap: Number(run?.master_cap_inr || 46.78625)
     };
     for (const child of master.children) {
       const task = ledger.tasks.find(item => item.child_key === child.child_key);
       child.cost = {
-        spent: Number(task?.spent_usd || 0), reserved: Number(task?.reserved_usd || 0),
-        cap: Number(task?.child_cap_usd || 0.25)
+        spent: Number(task?.spent_inr || 0), reserved: Number(task?.reserved_inr || 0),
+        cap: Number(task?.child_cap_inr || 23.393125)
       };
     }
   }
@@ -198,7 +198,7 @@ export default async function handler(req, res) {
     }
     const { cards, others } = await board();
     const card = [...cards, ...cards.flatMap(c => c.children || [])].find(c => c.number === +number);
-    if (['build', 'together', 'fix', 'resume_child'].includes(action) && !/^[\w.\/-]+$/.test(model || '')) throw new Error('Pick a model.');
+    if (['build', 'together', 'fix', 'resume_child'].includes(action) && !(model === 'auto' || /^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+$/.test(model || ''))) throw new Error('Pick a model.');
     if (action === 'build') {
       if (card?.kind === 'master') await startMaster(card, model);
       else {

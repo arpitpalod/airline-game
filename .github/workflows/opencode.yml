@@ -88,12 +88,10 @@ jobs:
             PR_NUMBER=""
           fi
 
-          MODEL_ID="$(printf '%s' "$CARD_BODY" | grep -oE '<!-- model:[A-Za-z0-9._/-]+ -->' | tail -1 | sed 's/<!-- model://; s/ -->//' || true)"
-          MODEL_ID="${MODEL_ID:-z-ai/glm-5.3-flash}"
-          if ! printf '%s' "$MODEL_ID" | grep -qE '^[A-Za-z0-9._/-]+$'; then
-            echo "Invalid model ID in build card." >&2
-            exit 1
-          fi
+          MODEL_REF="$(printf '%s' "$CARD_BODY" | grep -oE '<!-- model:[A-Za-z0-9._:/-]+ -->' | tail -1 | sed 's/<!-- model://; s/ -->//' || true)"
+          MODEL_REF="${MODEL_REF:-default}"
+          if [ "$MODEL_REF" != "auto" ] && [ "$MODEL_REF" != "default" ] \
+            && ! printf '%s' "$MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+
 
           # Reuse an earlier attempt's branch, or create it from the current default branch.
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
@@ -115,7 +113,7 @@ jobs:
           echo "card_body_b64=$(printf '%s' "$CARD_BODY" | base64 -w0)" >> "$GITHUB_OUTPUT"
           echo "comment_b64=$(jq -r '.comment.body // ""' "$EVENT_PATH" | base64 -w0)" >> "$GITHUB_OUTPUT"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
-          echo "model=openrouter/$MODEL_ID" >> "$GITHUB_OUTPUT"
+          echo "model_ref=$MODEL_REF" >> "$GITHUB_OUTPUT"
           echo "is_pr=$IS_PR" >> "$GITHUB_OUTPUT"
           echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
           echo "base_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -223,16 +221,15 @@ jobs:
           MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
           CHILD_KEY: ${{ steps.task.outputs.child_key }}
           IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
-          MODEL: ${{ steps.task.outputs.model }}
+          MODEL_REF: ${{ steps.task.outputs.model_ref }}
         run: |
           set -euo pipefail
-          MODEL_ID="${MODEL#openrouter/}"
           GATEWAY_TOKEN="$(openssl rand -hex 32)"
           echo "::add-mask::$GATEWAY_TOKEN"
           LEDGER_ISSUE="$CARD_NUMBER"
           LEDGER_CHILD="execution"
           if [ "$IS_MASTER_CHILD" = "true" ]; then LEDGER_ISSUE="$MASTER_NUMBER"; LEDGER_CHILD="$CHILD_KEY"; fi
-          PAYLOAD="$(jq -n --arg token "$GATEWAY_TOKEN" --arg model "$MODEL_ID" --arg child "$LEDGER_CHILD" --argjson issue "$LEDGER_ISSUE" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" '{action:"start",issue_number:$issue,child_key:$child,gateway_token:$token,model:$model,workflow_run_id:$run,run_attempt:$attempt}')"
+          PAYLOAD="$(jq -n --arg token "$GATEWAY_TOKEN" --arg model "$MODEL_REF" --arg child "$LEDGER_CHILD" --argjson issue "$LEDGER_ISSUE" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" '{action:"start",issue_number:$issue,child_key:$child,gateway_token:$token,model:$model,workflow_run_id:$run,run_attempt:$attempt}')"
           RESPONSE="$(curl -sS https://airline-dev-studio.vercel.app/api/build-ledger -H "X-Studio-Build-Key: $STUDIO_BUILD_SIGNING_KEY" -H 'Content-Type: application/json' -d "$PAYLOAD")"
           SESSION_ID="$(printf '%s' "$RESPONSE" | jq -r '.session_id // empty')"
           if [ -z "$SESSION_ID" ]; then
@@ -240,9 +237,20 @@ jobs:
             echo "Studio refused to create the budget session: $ERROR" >&2
             exit 1
           fi
-          echo "OPENROUTER_API_KEY=$GATEWAY_TOKEN" >> "$GITHUB_ENV"
+          MODEL_CONTEXT="$(printf '%s' "$RESPONSE" | jq -r '.context_tokens // 131072')"
+          RESOLVED_MODEL_REF="$(printf '%s' "$RESPONSE" | jq -r '.model // empty')"
+          if ! printf '%s' "$RESOLVED_MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+$'; then
+            echo "Studio did not return a resolved provider/model reference." >&2
+            exit 1
+          fi
+          RESOLVED_PROVIDER="${RESOLVED_MODEL_REF%%::*}"
+          RESOLVED_MODEL_KEY="${RESOLVED_MODEL_REF#*::}"
+          echo "STUDIO_GATEWAY_TOKEN=$GATEWAY_TOKEN" >> "$GITHUB_ENV"
+          echo "MODEL_REF=$RESOLVED_MODEL_REF" >> "$GITHUB_ENV"
+          echo "MODEL=studio-$RESOLVED_PROVIDER/$RESOLVED_MODEL_KEY" >> "$GITHUB_ENV"
+          echo "MODEL_CONTEXT=$MODEL_CONTEXT" >> "$GITHUB_ENV"
           echo "BUILD_GATEWAY_SESSION_ID=$SESSION_ID" >> "$GITHUB_ENV"
-          echo "Build-scoped gateway session created; the real OpenRouter credential remains on the Studio server."
+          echo "Build-scoped gateway session created; provider credentials remain in Supabase Vault."
 
       - name: Run OpenCode v2
         env:
@@ -253,7 +261,6 @@ jobs:
           CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
           COMMENT_B64: ${{ steps.task.outputs.comment_b64 }}
           BRANCH: ${{ steps.task.outputs.branch }}
-          MODEL: ${{ steps.task.outputs.model }}
           IS_PR: ${{ steps.task.outputs.is_pr }}
           PR_NUMBER: ${{ steps.task.outputs.pr_number }}
           PROJECT_CONTEXT_FILE: ${{ steps.context.outputs.path }}
@@ -264,8 +271,8 @@ jobs:
           CHILD_COUNT: ${{ steps.task.outputs.child_count }}
         run: |
           set -euo pipefail
-          if [ -z "${OPENROUTER_API_KEY:-}" ]; then
-            echo "The temporary build-scoped gateway token was not provisioned." >&2
+          if [ -z "${STUDIO_GATEWAY_TOKEN:-}" ]; then
+            echo "The build-scoped Studio gateway token was not provisioned." >&2
             exit 1
           fi
 
@@ -285,11 +292,22 @@ jobs:
           PROJECT_CONTEXT="$(cat "$PROJECT_CONTEXT_FILE")"
           export PROJECT_CONTEXT
 
-          # Keep OpenCode's native OpenRouter provider, but route every request
-          # through the server-side Studio gateway. The API key is session-scoped,
-          # not an OpenRouter credential, and cannot be used against OpenRouter.
+          # Use the custom OpenAI-compatible Studio provider. The gateway maps
+          # the provider-qualified model reference to the real upstream model ID.
+          PROVIDER_ID="studio-${MODEL_REF%%::*}"
+          MODEL_KEY="${MODEL_REF#*::}"
+          MODEL_CONTEXT="${MODEL_CONTEXT:-131072}"
           TMP_CONFIG="$(mktemp)"
-          jq '.providers = (.providers // {}) | .providers.openrouter = ((.providers.openrouter // {}) + {settings: ((.providers.openrouter.settings // {}) + {baseURL: "https://airline-dev-studio.vercel.app/api/openrouter-gateway/v1"})})' opencode.json > "$TMP_CONFIG"
+          jq --arg provider "$PROVIDER_ID" --arg model "$MODEL_KEY" --arg model_id "$MODEL_REF" --argjson context "$MODEL_CONTEXT" '
+            .providers = (.providers // {}) |
+            .providers[$provider] = {
+              name: "Studio budget gateway",
+              env: ["STUDIO_GATEWAY_TOKEN"],
+              package: "@opencode/ai/providers/openai-compatible",
+              settings: { baseURL: "https://airline-dev-studio.vercel.app/api/openrouter-gateway/v1" },
+              models: { ($model): { name: $model, modelID: $model_id, limit: { context: $context, output: 16384 } } }
+            }
+          ' opencode.json > "$TMP_CONFIG"
           mv "$TMP_CONFIG" opencode.json
           grep -q 'https://airline-dev-studio.vercel.app/api/openrouter-gateway' opencode.json
 
@@ -298,7 +316,7 @@ jobs:
           You are the implementation agent for the airline-game repository.
 
           Follow canonical engineering standards, game rules and build governance. Read only relevant sections/files; inspect exact source before changing it and verify any reported defect. Do not repeat broad repository discovery.
-          Every model request must use the server-side Studio OpenRouter gateway. OPENROUTER_API_KEY is a short-lived session token, never a provider credential. Do not bypass the gateway or change providers. The gateway enforces $0.25 per child and $0.50 per master, pre-request reservations, the 70% warning, 85% approval stop, one in-flight request per build, the 16,384 output-token ceiling and actual-cost reconciliation. Unknown usage blocks further requests. Never reset spend, retry billable requests automatically, or raise a cap.
+          Every model request must use the provider-neutral server-side Studio gateway. STUDIO_GATEWAY_TOKEN is a short-lived session token, never a provider credential. Do not bypass the gateway or change providers. The gateway enforces ₹23.393125 per child and ₹46.78625 per master, GST-inclusive INR reservations and reconciliation, the 70% warning, 85% approval stop, one in-flight request per build and the 16,384 output-token ceiling. Unknown usage blocks further requests. Never reset spend, retry billable requests automatically, or raise a cap.
 
           Build card #$CARD_NUMBER — $CARD_TITLE
 
@@ -345,7 +363,769 @@ jobs:
               echo "::warning::Could not finalize the private build gateway session."
             fi
           fi
-          echo "OPENROUTER_API_KEY=" >> "$GITHUB_ENV"
+          echo "STUDIO_GATEWAY_TOKEN=" >> "$GITHUB_ENV"
+          echo "BUILD_GATEWAY_SESSION_ID=" >> "$GITHUB_ENV"
+
+      - name: Report implementation complete
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: bash studio/scripts/update-build-progress.sh "Implementation complete" "OpenCode finished the child implementation. The workflow is verifying its scoped commit before advancing." building 99 green true 1 true || echo "::warning::Could not publish Studio progress; build will continue."
+
+      - name: Advance sequential master build
+        id: advance
+        if: success() && steps.task.outputs.is_master_child == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          CHILD_INDEX: ${{ steps.task.outputs.child_index }}
+          CHILD_COUNT: ${{ steps.task.outputs.child_count }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+        run: |
+          bash studio/scripts/update-build-progress.sh "Child completed" "The child changes are committed and its scoped checks passed." completed 53 green true || true
+          node studio/scripts/master-build-orchestrator.js advance
+
+      - name: Report completed master pull request
+        if: success() && steps.task.outputs.is_master_child == 'true' && steps.advance.outputs.master_complete == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.master_number }}
+          PR_URL: ${{ steps.advance.outputs.pr_url }}
+        run: |
+          bash studio/scripts/update-build-progress.sh "Master pull request created" "All child commits are accumulated in the single master pull request: $PR_URL" completed 99 green false || true
+          gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "Master build ready for review: $PR_URL. All child commits are preserved individually. Nothing has been merged."
+
+      - name: Verify pull request
+        id: verify
+        if: success() && steps.task.outputs.is_master_child != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+          IS_PR: ${{ steps.task.outputs.is_pr }}
+          PR_NUMBER: ${{ steps.task.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          if [ "$IS_PR" = "true" ]; then
+            PR_URL="$(gh pr view "$PR_NUMBER" --repo "$GH_REPOSITORY" --json url --jq '.url')"
+          else
+            PR_URL="$(gh pr list --repo "$GH_REPOSITORY" --head "$BRANCH" --state open --json url --jq '.[0].url // empty')"
+          fi
+          if [ -z "$PR_URL" ]; then
+            echo "OpenCode finished without creating or preserving an open pull request." >&2
+            exit 1
+          fi
+          echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Report pull request to the build card
+        if: success() && steps.task.outputs.is_master_child != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          PR_URL: ${{ steps.verify.outputs.url }}
+        run: |
+          gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "Build ready for review: $PR_URL
+
+          The Studio will track the pull request checks. Nothing has been merged."
+          bash studio/scripts/update-build-progress.sh "Pull request created" "The pull request is open and GitHub validation checks are running." || echo "::warning::Could not publish Studio progress; build will continue."
+
+      - name: Report build failure
+        if: failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ -z "$CARD_NUMBER" ]; then
+            EVENT_BODY="$(gh api "repos/$GH_REPOSITORY/issues/$EVENT_ISSUE_NUMBER" --jq '.body // ""' 2>/dev/null || true)"
+            if printf '%s' "$EVENT_BODY" | grep -q '"kind":"master"'; then
+              CARD_NUMBER="$EVENT_ISSUE_NUMBER"
+              MASTER_NUMBER="$EVENT_ISSUE_NUMBER"
+              IS_MASTER_CHILD="true"
+            else
+              CARD_NUMBER="$EVENT_ISSUE_NUMBER"
+            fi
+          fi
+          BLOCKER_COMMENT="$(gh api "repos/$GH_REPOSITORY/issues/$CARD_NUMBER/comments?per_page=100" --jq '[.[] | select(.body | contains("<!-- studio-build-blocker:"))] | last | .body // empty' 2>/dev/null || true)"
+          if [ -n "$BLOCKER_COMMENT" ]; then
+            bash studio/scripts/update-build-progress.sh "Decision required" "The agent stopped safely and needs an owner decision. Open the blocker discussion from this child card." blocked 53 red false 1 true || true
+            gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "This child is blocked pending an owner decision. Use Discuss blocker in Studio to resolve it."
+          else
+            bash studio/scripts/update-build-progress.sh "Build failed" "The workflow stopped before producing a reviewable deliverable. Open the run log for the failing step." failed 53 red false 1 true || true
+            gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "The child build did not finish successfully. See the [GitHub Actions run]($GITHUB_SERVER_URL/$GH_REPOSITORY/actions/runs/$GITHUB_RUN_ID) for the exact error. Later children remain paused."
+          fi
+          if [ "$IS_MASTER_CHILD" = "true" ]; then
+            if [ -n "$BLOCKER_COMMENT" ]; then
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Owner decision required" "A child is blocked. Later children remain paused until the owner resolves the blocker." blocked 99 red false 1 true || true
+            else
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master build blocked" "A child failed. Later children are paused until Fix It succeeds." failed 99 red false 1 true || true
+            fi
+          fi
+ \
+            && ! printf '%s' "$MODEL_REF" | grep -qE '^[A-Za-z0-9._/-]+
+
+          # Reuse an earlier attempt's branch, or create it from the current default branch.
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$BRANCH"
+            git switch -C "$BRANCH" FETCH_HEAD
+          else
+            git switch -c "$BRANCH"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          echo "is_master_child=false" >> "$GITHUB_OUTPUT"
+          echo "master_number=$CARD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "child_key=execution" >> "$GITHUB_OUTPUT"
+          echo "master_start=false" >> "$GITHUB_OUTPUT"
+          echo "master_estimate_seconds=99" >> "$GITHUB_OUTPUT"
+          echo "card_number=$CARD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "card_title_b64=$(printf '%s' "$CARD_TITLE" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "card_body_b64=$(printf '%s' "$CARD_BODY" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "comment_b64=$(jq -r '.comment.body // ""' "$EVENT_PATH" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "model_ref=$MODEL_REF" >> "$GITHUB_OUTPUT"
+          echo "is_pr=$IS_PR" >> "$GITHUB_OUTPUT"
+          echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Report build started
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          MASTER_START: ${{ steps.task.outputs.master_start }}
+        run: |
+          if [ "$IS_MASTER_CHILD" = "true" ]; then
+            if [ "$MASTER_START" = "true" ]; then
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master Issue created" "The master Issue and child plan are recorded in GitHub." building 10 orange false || true
+            else
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master build resumed" "The failed child is being repaired; master progress resumes from its previous position." building 99 green false 1 true || true
+            fi
+            bash studio/scripts/update-build-progress.sh "Child Issue created" "This child has started its turn in the sequential master build." building 10 orange false || true
+          else
+            bash studio/scripts/update-build-progress.sh "Starting build" "GitHub Actions accepted the request and is preparing the build environment." || echo "::warning::Could not publish Studio progress; build will continue."
+          fi
+
+      - name: Install OpenCode CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          "$HOME/.opencode/bin/opencode" --version
+
+      - name: Report project context preparation
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: bash studio/scripts/update-build-progress.sh "Preparing project context" "Loading repository structure, relevant source references and live database schema metadata." || echo "::warning::Could not publish Studio progress; build will continue."
+
+      - name: Prepare shared Studio project and database context
+        id: context
+        env:
+          GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          STUDIO_DATABASE_URL: ${{ secrets.STUDIO_DATABASE_URL }}
+          CARD_TITLE_B64: ${{ steps.task.outputs.card_title_b64 }}
+          CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
+        run: |
+          set -euo pipefail
+          npm install --prefix studio --no-save --package-lock=false --no-audit --no-fund
+          export CARD_TITLE="$(printf '%s' "$CARD_TITLE_B64" | base64 -d)"
+          export CARD_BODY="$(printf '%s' "$CARD_BODY_B64" | base64 -d)"
+          # Context must be read from the repository base branch, not the ephemeral OpenCode task branch.
+          export VERCEL_GIT_COMMIT_REF="main"
+          export PROJECT_CONTEXT_FILE="$RUNNER_TEMP/airline-game-project-context.json"
+          node studio/scripts/export-agent-context.js
+          echo "path=$PROJECT_CONTEXT_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Report project context ready
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: bash studio/scripts/update-build-progress.sh "Project context ready" "Repository and database context is prepared." building 99 green true 1 true || echo "::warning::Could not publish Studio progress; build will continue."
+
+      - name: Report implementation started
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          MASTER_START: ${{ steps.task.outputs.master_start }}
+          MASTER_ESTIMATE: ${{ steps.task.outputs.master_estimate_seconds }}
+          CHILD_COUNT: ${{ steps.task.outputs.child_count }}
+        run: |
+          bash studio/scripts/update-build-progress.sh "Analysing and implementing" "OpenCode is implementing this child on the shared master branch." building 99 green true 1 true || true
+          if [ "$IS_MASTER_CHILD" = "true" ] && [ "$MASTER_START" = "true" ]; then
+            CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master build in progress" "The master perimeter tracks the complete sequential workflow." building "$MASTER_ESTIMATE" green true "$CHILD_COUNT" || true
+          fi
+
+      - name: Start isolated read-only project MCP server
+        env:
+          GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          STUDIO_DATABASE_URL: ${{ secrets.STUDIO_DATABASE_URL }}
+          VERCEL_GIT_COMMIT_REF: ${{ steps.task.outputs.branch }}
+        run: |
+          set -euo pipefail
+          nohup node studio/scripts/project-mcp-http-server.js > "$RUNNER_TEMP/project-mcp.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/project-mcp.pid"
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/health >/dev/null; then
+              echo "Read-only project MCP is ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/project-mcp.log" >&2
+          echo "Project MCP did not start." >&2
+          exit 1
+
+      - name: Create private build gateway session
+        id: gateway_session
+        env:
+          STUDIO_BUILD_SIGNING_KEY: ${{ secrets.STUDIO_BUILD_SIGNING_KEY }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          CHILD_KEY: ${{ steps.task.outputs.child_key }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          MODEL_REF: ${{ steps.task.outputs.model_ref }}
+        run: |
+          set -euo pipefail
+          GATEWAY_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$GATEWAY_TOKEN"
+          LEDGER_ISSUE="$CARD_NUMBER"
+          LEDGER_CHILD="execution"
+          if [ "$IS_MASTER_CHILD" = "true" ]; then LEDGER_ISSUE="$MASTER_NUMBER"; LEDGER_CHILD="$CHILD_KEY"; fi
+          PAYLOAD="$(jq -n --arg token "$GATEWAY_TOKEN" --arg model "$MODEL_REF" --arg child "$LEDGER_CHILD" --argjson issue "$LEDGER_ISSUE" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" '{action:"start",issue_number:$issue,child_key:$child,gateway_token:$token,model:$model,workflow_run_id:$run,run_attempt:$attempt}')"
+          RESPONSE="$(curl -sS https://airline-dev-studio.vercel.app/api/build-ledger -H "X-Studio-Build-Key: $STUDIO_BUILD_SIGNING_KEY" -H 'Content-Type: application/json' -d "$PAYLOAD")"
+          SESSION_ID="$(printf '%s' "$RESPONSE" | jq -r '.session_id // empty')"
+          if [ -z "$SESSION_ID" ]; then
+            ERROR="$(printf '%s' "$RESPONSE" | jq -r '.error // "unknown error"')"
+            echo "Studio refused to create the budget session: $ERROR" >&2
+            exit 1
+          fi
+          MODEL_CONTEXT="$(printf '%s' "$RESPONSE" | jq -r '.context_tokens // 131072')"
+          RESOLVED_MODEL_REF="$(printf '%s' "$RESPONSE" | jq -r '.model // empty')"
+          if ! printf '%s' "$RESOLVED_MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+$'; then
+            echo "Studio did not return a resolved provider/model reference." >&2
+            exit 1
+          fi
+          RESOLVED_PROVIDER="${RESOLVED_MODEL_REF%%::*}"
+          RESOLVED_MODEL_KEY="${RESOLVED_MODEL_REF#*::}"
+          echo "STUDIO_GATEWAY_TOKEN=$GATEWAY_TOKEN" >> "$GITHUB_ENV"
+          echo "MODEL_REF=$RESOLVED_MODEL_REF" >> "$GITHUB_ENV"
+          echo "MODEL=studio-$RESOLVED_PROVIDER/$RESOLVED_MODEL_KEY" >> "$GITHUB_ENV"
+          echo "MODEL_CONTEXT=$MODEL_CONTEXT" >> "$GITHUB_ENV"
+          echo "BUILD_GATEWAY_SESSION_ID=$SESSION_ID" >> "$GITHUB_ENV"
+          echo "Build-scoped gateway session created; provider credentials remain in Supabase Vault."
+
+      - name: Run OpenCode v2
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          VERCEL_GIT_COMMIT_REF: ${{ steps.task.outputs.branch }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          CARD_TITLE_B64: ${{ steps.task.outputs.card_title_b64 }}
+          CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
+          COMMENT_B64: ${{ steps.task.outputs.comment_b64 }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+          IS_PR: ${{ steps.task.outputs.is_pr }}
+          PR_NUMBER: ${{ steps.task.outputs.pr_number }}
+          PROJECT_CONTEXT_FILE: ${{ steps.context.outputs.path }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          CHILD_KEY: ${{ steps.task.outputs.child_key }}
+          CHILD_INDEX: ${{ steps.task.outputs.child_index }}
+          CHILD_COUNT: ${{ steps.task.outputs.child_count }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STUDIO_GATEWAY_TOKEN:-}" ]; then
+            echo "The build-scoped Studio gateway token was not provisioned." >&2
+            exit 1
+          fi
+
+          CARD_TITLE="$(printf '%s' "$CARD_TITLE_B64" | base64 -d)"
+          CARD_BODY="$(printf '%s' "$CARD_BODY_B64" | base64 -d)"
+          TRIGGER_COMMENT="$(printf '%s' "$COMMENT_B64" | base64 -d)"
+
+          if [ "$IS_MASTER_CHILD" = "true" ]; then
+            TASK_MODE="This is child $((CHILD_INDEX + 1)) of $CHILD_COUNT in Master Issue #$MASTER_NUMBER. Work only on this child. Commit the completed child as one identifiable commit (include child key $CHILD_KEY in the commit message) and push to the existing shared master integration branch. Do NOT create a pull request; the coordinator creates exactly one final master PR after all children pass. If this is a Fix It run, first inspect the latest failed GitHub Actions run logs and the existing branch diff, identify the root cause, then repair this same child on the same branch and preserve prior commits."
+          elif [ "$IS_PR" = "true" ]; then
+            TASK_MODE="This is a fix request on existing pull request #$PR_NUMBER. Stay on the checked-out branch, fix the requested issue, commit and push to this same branch. Do not create a second pull request."
+          else
+            TASK_MODE="This is a new build card. After the change and checks are complete, commit and push the checked-out branch, then open a pull request against main, using the card title and linking it with Closes #$CARD_NUMBER. Do not merge it."
+          fi
+
+          export CARD_TITLE CARD_NUMBER BRANCH PR_NUMBER
+          PROJECT_CONTEXT="$(cat "$PROJECT_CONTEXT_FILE")"
+          export PROJECT_CONTEXT
+
+          # Use the custom OpenAI-compatible Studio provider. The gateway maps
+          # the provider-qualified model reference to the real upstream model ID.
+          PROVIDER_ID="studio-${MODEL_REF%%::*}"
+          MODEL_KEY="${MODEL_REF#*::}"
+          MODEL_CONTEXT="${MODEL_CONTEXT:-131072}"
+          TMP_CONFIG="$(mktemp)"
+          jq --arg provider "$PROVIDER_ID" --arg model "$MODEL_KEY" --arg model_id "$MODEL_REF" --argjson context "$MODEL_CONTEXT" '
+            .providers = (.providers // {}) |
+            .providers[$provider] = {
+              name: "Studio budget gateway",
+              env: ["STUDIO_GATEWAY_TOKEN"],
+              package: "@opencode/ai/providers/openai-compatible",
+              settings: { baseURL: "https://airline-dev-studio.vercel.app/api/openrouter-gateway/v1" },
+              models: { ($model): { name: $model, modelID: $model_id, limit: { context: $context, output: 16384 } } }
+            }
+          ' opencode.json > "$TMP_CONFIG"
+          mv "$TMP_CONFIG" opencode.json
+          grep -q 'https://airline-dev-studio.vercel.app/api/openrouter-gateway' opencode.json
+
+
+          PROMPT="$(cat <<EOF
+          You are the implementation agent for the airline-game repository.
+
+          Follow canonical engineering standards, game rules and build governance. Read only relevant sections/files; inspect exact source before changing it and verify any reported defect. Do not repeat broad repository discovery.
+          Every model request must use the provider-neutral server-side Studio gateway. STUDIO_GATEWAY_TOKEN is a short-lived session token, never a provider credential. Do not bypass the gateway or change providers. The gateway enforces ₹23.393125 per child and ₹46.78625 per master, GST-inclusive INR reservations and reconciliation, the 70% warning, 85% approval stop, one in-flight request per build and the 16,384 output-token ceiling. Unknown usage blocks further requests. Never reset spend, retry billable requests automatically, or raise a cap.
+
+          Build card #$CARD_NUMBER — $CARD_TITLE
+
+          $TASK_MODE
+
+          CARD / TASK DESCRIPTION:
+          $CARD_BODY
+
+          OWNER'S TRIGGER COMMENT:
+          $TRIGGER_COMMENT
+
+          SHARED STUDIO PROJECT CONTEXT (generated from the same knowledge modules used by Studio chat):
+          $PROJECT_CONTEXT
+
+          Use the read-only Airline Project MCP tools only when local source and compact context are insufficient. Search narrowly and read only relevant file ranges. Request database metadata only when required. Never attempt database writes. If live schema and committed migrations disagree, report the discrepancy; do not modify the database directly.
+
+          The branch already checked out is the required Studio branch: $BRANCH.
+          For a master child task, never create a pull request; the coordinator creates one master PR after all child commits are complete. For legacy cards, create exactly one PR. For a fix request, update the existing branch/PR only.
+          EOF
+          )"
+
+          opencode run --standalone --model "$MODEL" --agent build --auto "$PROMPT"
+
+      - name: Verify master child commit
+        if: success() && steps.task.outputs.is_master_child == 'true'
+        env:
+          BASE_SHA: ${{ steps.task.outputs.base_sha }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+          CHILD_KEY: ${{ steps.task.outputs.child_key }}
+          CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
+        run: node studio/scripts/verify-child-commit.js
+
+      - name: Finalize private build gateway session
+        if: always()
+        continue-on-error: true
+        env:
+          STUDIO_BUILD_SIGNING_KEY: ${{ secrets.STUDIO_BUILD_SIGNING_KEY }}
+        run: |
+          if [ -n "${BUILD_GATEWAY_SESSION_ID:-}" ]; then
+            PAYLOAD="$(jq -n --arg id "$BUILD_GATEWAY_SESSION_ID" --arg outcome "${{ job.status }}" '{action:"finalize",session_id:$id,outcome:$outcome}')"
+            if curl -fsS https://airline-dev-studio.vercel.app/api/build-ledger -H "X-Studio-Build-Key: $STUDIO_BUILD_SIGNING_KEY" -H 'Content-Type: application/json' -d "$PAYLOAD" >/dev/null; then
+              echo "Private build cost ledger finalized."
+            else
+              echo "::warning::Could not finalize the private build gateway session."
+            fi
+          fi
+          echo "STUDIO_GATEWAY_TOKEN=" >> "$GITHUB_ENV"
+          echo "BUILD_GATEWAY_SESSION_ID=" >> "$GITHUB_ENV"
+
+      - name: Report implementation complete
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: bash studio/scripts/update-build-progress.sh "Implementation complete" "OpenCode finished the child implementation. The workflow is verifying its scoped commit before advancing." building 99 green true 1 true || echo "::warning::Could not publish Studio progress; build will continue."
+
+      - name: Advance sequential master build
+        id: advance
+        if: success() && steps.task.outputs.is_master_child == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          CHILD_INDEX: ${{ steps.task.outputs.child_index }}
+          CHILD_COUNT: ${{ steps.task.outputs.child_count }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+        run: |
+          bash studio/scripts/update-build-progress.sh "Child completed" "The child changes are committed and its scoped checks passed." completed 53 green true || true
+          node studio/scripts/master-build-orchestrator.js advance
+
+      - name: Report completed master pull request
+        if: success() && steps.task.outputs.is_master_child == 'true' && steps.advance.outputs.master_complete == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.master_number }}
+          PR_URL: ${{ steps.advance.outputs.pr_url }}
+        run: |
+          bash studio/scripts/update-build-progress.sh "Master pull request created" "All child commits are accumulated in the single master pull request: $PR_URL" completed 99 green false || true
+          gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "Master build ready for review: $PR_URL. All child commits are preserved individually. Nothing has been merged."
+
+      - name: Verify pull request
+        id: verify
+        if: success() && steps.task.outputs.is_master_child != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+          IS_PR: ${{ steps.task.outputs.is_pr }}
+          PR_NUMBER: ${{ steps.task.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          if [ "$IS_PR" = "true" ]; then
+            PR_URL="$(gh pr view "$PR_NUMBER" --repo "$GH_REPOSITORY" --json url --jq '.url')"
+          else
+            PR_URL="$(gh pr list --repo "$GH_REPOSITORY" --head "$BRANCH" --state open --json url --jq '.[0].url // empty')"
+          fi
+          if [ -z "$PR_URL" ]; then
+            echo "OpenCode finished without creating or preserving an open pull request." >&2
+            exit 1
+          fi
+          echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Report pull request to the build card
+        if: success() && steps.task.outputs.is_master_child != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          PR_URL: ${{ steps.verify.outputs.url }}
+        run: |
+          gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "Build ready for review: $PR_URL
+
+          The Studio will track the pull request checks. Nothing has been merged."
+          bash studio/scripts/update-build-progress.sh "Pull request created" "The pull request is open and GitHub validation checks are running." || echo "::warning::Could not publish Studio progress; build will continue."
+
+      - name: Report build failure
+        if: failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ -z "$CARD_NUMBER" ]; then
+            EVENT_BODY="$(gh api "repos/$GH_REPOSITORY/issues/$EVENT_ISSUE_NUMBER" --jq '.body // ""' 2>/dev/null || true)"
+            if printf '%s' "$EVENT_BODY" | grep -q '"kind":"master"'; then
+              CARD_NUMBER="$EVENT_ISSUE_NUMBER"
+              MASTER_NUMBER="$EVENT_ISSUE_NUMBER"
+              IS_MASTER_CHILD="true"
+            else
+              CARD_NUMBER="$EVENT_ISSUE_NUMBER"
+            fi
+          fi
+          BLOCKER_COMMENT="$(gh api "repos/$GH_REPOSITORY/issues/$CARD_NUMBER/comments?per_page=100" --jq '[.[] | select(.body | contains("<!-- studio-build-blocker:"))] | last | .body // empty' 2>/dev/null || true)"
+          if [ -n "$BLOCKER_COMMENT" ]; then
+            bash studio/scripts/update-build-progress.sh "Decision required" "The agent stopped safely and needs an owner decision. Open the blocker discussion from this child card." blocked 53 red false 1 true || true
+            gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "This child is blocked pending an owner decision. Use Discuss blocker in Studio to resolve it."
+          else
+            bash studio/scripts/update-build-progress.sh "Build failed" "The workflow stopped before producing a reviewable deliverable. Open the run log for the failing step." failed 53 red false 1 true || true
+            gh issue comment "$CARD_NUMBER" --repo "$GH_REPOSITORY" --body "The child build did not finish successfully. See the [GitHub Actions run]($GITHUB_SERVER_URL/$GH_REPOSITORY/actions/runs/$GITHUB_RUN_ID) for the exact error. Later children remain paused."
+          fi
+          if [ "$IS_MASTER_CHILD" = "true" ]; then
+            if [ -n "$BLOCKER_COMMENT" ]; then
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Owner decision required" "A child is blocked. Later children remain paused until the owner resolves the blocker." blocked 99 red false 1 true || true
+            else
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master build blocked" "A child failed. Later children are paused until Fix It succeeds." failed 99 red false 1 true || true
+            fi
+          fi
+; then
+            echo "Invalid model reference in build card." >&2
+            exit 1
+          fi
+
+          # Reuse an earlier attempt's branch, or create it from the current default branch.
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$BRANCH"
+            git switch -C "$BRANCH" FETCH_HEAD
+          else
+            git switch -c "$BRANCH"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          echo "is_master_child=false" >> "$GITHUB_OUTPUT"
+          echo "master_number=$CARD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "child_key=execution" >> "$GITHUB_OUTPUT"
+          echo "master_start=false" >> "$GITHUB_OUTPUT"
+          echo "master_estimate_seconds=99" >> "$GITHUB_OUTPUT"
+          echo "card_number=$CARD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "card_title_b64=$(printf '%s' "$CARD_TITLE" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "card_body_b64=$(printf '%s' "$CARD_BODY" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "comment_b64=$(jq -r '.comment.body // ""' "$EVENT_PATH" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "model_ref=$MODEL_REF" >> "$GITHUB_OUTPUT"
+          echo "is_pr=$IS_PR" >> "$GITHUB_OUTPUT"
+          echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Report build started
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          MASTER_START: ${{ steps.task.outputs.master_start }}
+        run: |
+          if [ "$IS_MASTER_CHILD" = "true" ]; then
+            if [ "$MASTER_START" = "true" ]; then
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master Issue created" "The master Issue and child plan are recorded in GitHub." building 10 orange false || true
+            else
+              CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master build resumed" "The failed child is being repaired; master progress resumes from its previous position." building 99 green false 1 true || true
+            fi
+            bash studio/scripts/update-build-progress.sh "Child Issue created" "This child has started its turn in the sequential master build." building 10 orange false || true
+          else
+            bash studio/scripts/update-build-progress.sh "Starting build" "GitHub Actions accepted the request and is preparing the build environment." || echo "::warning::Could not publish Studio progress; build will continue."
+          fi
+
+      - name: Install OpenCode CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          "$HOME/.opencode/bin/opencode" --version
+
+      - name: Report project context preparation
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: bash studio/scripts/update-build-progress.sh "Preparing project context" "Loading repository structure, relevant source references and live database schema metadata." || echo "::warning::Could not publish Studio progress; build will continue."
+
+      - name: Prepare shared Studio project and database context
+        id: context
+        env:
+          GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          STUDIO_DATABASE_URL: ${{ secrets.STUDIO_DATABASE_URL }}
+          CARD_TITLE_B64: ${{ steps.task.outputs.card_title_b64 }}
+          CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
+        run: |
+          set -euo pipefail
+          npm install --prefix studio --no-save --package-lock=false --no-audit --no-fund
+          export CARD_TITLE="$(printf '%s' "$CARD_TITLE_B64" | base64 -d)"
+          export CARD_BODY="$(printf '%s' "$CARD_BODY_B64" | base64 -d)"
+          # Context must be read from the repository base branch, not the ephemeral OpenCode task branch.
+          export VERCEL_GIT_COMMIT_REF="main"
+          export PROJECT_CONTEXT_FILE="$RUNNER_TEMP/airline-game-project-context.json"
+          node studio/scripts/export-agent-context.js
+          echo "path=$PROJECT_CONTEXT_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Report project context ready
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+        run: bash studio/scripts/update-build-progress.sh "Project context ready" "Repository and database context is prepared." building 99 green true 1 true || echo "::warning::Could not publish Studio progress; build will continue."
+
+      - name: Report implementation started
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          MASTER_START: ${{ steps.task.outputs.master_start }}
+          MASTER_ESTIMATE: ${{ steps.task.outputs.master_estimate_seconds }}
+          CHILD_COUNT: ${{ steps.task.outputs.child_count }}
+        run: |
+          bash studio/scripts/update-build-progress.sh "Analysing and implementing" "OpenCode is implementing this child on the shared master branch." building 99 green true 1 true || true
+          if [ "$IS_MASTER_CHILD" = "true" ] && [ "$MASTER_START" = "true" ]; then
+            CARD_NUMBER="$MASTER_NUMBER" bash studio/scripts/update-build-progress.sh "Master build in progress" "The master perimeter tracks the complete sequential workflow." building "$MASTER_ESTIMATE" green true "$CHILD_COUNT" || true
+          fi
+
+      - name: Start isolated read-only project MCP server
+        env:
+          GITHUB_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          STUDIO_DATABASE_URL: ${{ secrets.STUDIO_DATABASE_URL }}
+          VERCEL_GIT_COMMIT_REF: ${{ steps.task.outputs.branch }}
+        run: |
+          set -euo pipefail
+          nohup node studio/scripts/project-mcp-http-server.js > "$RUNNER_TEMP/project-mcp.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/project-mcp.pid"
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/health >/dev/null; then
+              echo "Read-only project MCP is ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/project-mcp.log" >&2
+          echo "Project MCP did not start." >&2
+          exit 1
+
+      - name: Create private build gateway session
+        id: gateway_session
+        env:
+          STUDIO_BUILD_SIGNING_KEY: ${{ secrets.STUDIO_BUILD_SIGNING_KEY }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          CHILD_KEY: ${{ steps.task.outputs.child_key }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          MODEL_REF: ${{ steps.task.outputs.model_ref }}
+        run: |
+          set -euo pipefail
+          GATEWAY_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$GATEWAY_TOKEN"
+          LEDGER_ISSUE="$CARD_NUMBER"
+          LEDGER_CHILD="execution"
+          if [ "$IS_MASTER_CHILD" = "true" ]; then LEDGER_ISSUE="$MASTER_NUMBER"; LEDGER_CHILD="$CHILD_KEY"; fi
+          PAYLOAD="$(jq -n --arg token "$GATEWAY_TOKEN" --arg model "$MODEL_REF" --arg child "$LEDGER_CHILD" --argjson issue "$LEDGER_ISSUE" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" '{action:"start",issue_number:$issue,child_key:$child,gateway_token:$token,model:$model,workflow_run_id:$run,run_attempt:$attempt}')"
+          RESPONSE="$(curl -sS https://airline-dev-studio.vercel.app/api/build-ledger -H "X-Studio-Build-Key: $STUDIO_BUILD_SIGNING_KEY" -H 'Content-Type: application/json' -d "$PAYLOAD")"
+          SESSION_ID="$(printf '%s' "$RESPONSE" | jq -r '.session_id // empty')"
+          if [ -z "$SESSION_ID" ]; then
+            ERROR="$(printf '%s' "$RESPONSE" | jq -r '.error // "unknown error"')"
+            echo "Studio refused to create the budget session: $ERROR" >&2
+            exit 1
+          fi
+          MODEL_CONTEXT="$(printf '%s' "$RESPONSE" | jq -r '.context_tokens // 131072')"
+          RESOLVED_MODEL_REF="$(printf '%s' "$RESPONSE" | jq -r '.model // empty')"
+          if ! printf '%s' "$RESOLVED_MODEL_REF" | grep -qE '^(openrouter|sarvam|indierouter)::[A-Za-z0-9._-]+$'; then
+            echo "Studio did not return a resolved provider/model reference." >&2
+            exit 1
+          fi
+          RESOLVED_PROVIDER="${RESOLVED_MODEL_REF%%::*}"
+          RESOLVED_MODEL_KEY="${RESOLVED_MODEL_REF#*::}"
+          echo "STUDIO_GATEWAY_TOKEN=$GATEWAY_TOKEN" >> "$GITHUB_ENV"
+          echo "MODEL_REF=$RESOLVED_MODEL_REF" >> "$GITHUB_ENV"
+          echo "MODEL=studio-$RESOLVED_PROVIDER/$RESOLVED_MODEL_KEY" >> "$GITHUB_ENV"
+          echo "MODEL_CONTEXT=$MODEL_CONTEXT" >> "$GITHUB_ENV"
+          echo "BUILD_GATEWAY_SESSION_ID=$SESSION_ID" >> "$GITHUB_ENV"
+          echo "Build-scoped gateway session created; provider credentials remain in Supabase Vault."
+
+      - name: Run OpenCode v2
+        env:
+          GH_TOKEN: ${{ secrets.STUDIO_GITHUB_TOKEN }}
+          VERCEL_GIT_COMMIT_REF: ${{ steps.task.outputs.branch }}
+          CARD_NUMBER: ${{ steps.task.outputs.card_number }}
+          CARD_TITLE_B64: ${{ steps.task.outputs.card_title_b64 }}
+          CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
+          COMMENT_B64: ${{ steps.task.outputs.comment_b64 }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+          IS_PR: ${{ steps.task.outputs.is_pr }}
+          PR_NUMBER: ${{ steps.task.outputs.pr_number }}
+          PROJECT_CONTEXT_FILE: ${{ steps.context.outputs.path }}
+          IS_MASTER_CHILD: ${{ steps.task.outputs.is_master_child }}
+          MASTER_NUMBER: ${{ steps.task.outputs.master_number }}
+          CHILD_KEY: ${{ steps.task.outputs.child_key }}
+          CHILD_INDEX: ${{ steps.task.outputs.child_index }}
+          CHILD_COUNT: ${{ steps.task.outputs.child_count }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STUDIO_GATEWAY_TOKEN:-}" ]; then
+            echo "The build-scoped Studio gateway token was not provisioned." >&2
+            exit 1
+          fi
+
+          CARD_TITLE="$(printf '%s' "$CARD_TITLE_B64" | base64 -d)"
+          CARD_BODY="$(printf '%s' "$CARD_BODY_B64" | base64 -d)"
+          TRIGGER_COMMENT="$(printf '%s' "$COMMENT_B64" | base64 -d)"
+
+          if [ "$IS_MASTER_CHILD" = "true" ]; then
+            TASK_MODE="This is child $((CHILD_INDEX + 1)) of $CHILD_COUNT in Master Issue #$MASTER_NUMBER. Work only on this child. Commit the completed child as one identifiable commit (include child key $CHILD_KEY in the commit message) and push to the existing shared master integration branch. Do NOT create a pull request; the coordinator creates exactly one final master PR after all children pass. If this is a Fix It run, first inspect the latest failed GitHub Actions run logs and the existing branch diff, identify the root cause, then repair this same child on the same branch and preserve prior commits."
+          elif [ "$IS_PR" = "true" ]; then
+            TASK_MODE="This is a fix request on existing pull request #$PR_NUMBER. Stay on the checked-out branch, fix the requested issue, commit and push to this same branch. Do not create a second pull request."
+          else
+            TASK_MODE="This is a new build card. After the change and checks are complete, commit and push the checked-out branch, then open a pull request against main, using the card title and linking it with Closes #$CARD_NUMBER. Do not merge it."
+          fi
+
+          export CARD_TITLE CARD_NUMBER BRANCH PR_NUMBER
+          PROJECT_CONTEXT="$(cat "$PROJECT_CONTEXT_FILE")"
+          export PROJECT_CONTEXT
+
+          # Use the custom OpenAI-compatible Studio provider. The gateway maps
+          # the provider-qualified model reference to the real upstream model ID.
+          PROVIDER_ID="studio-${MODEL_REF%%::*}"
+          MODEL_KEY="${MODEL_REF#*::}"
+          MODEL_CONTEXT="${MODEL_CONTEXT:-131072}"
+          TMP_CONFIG="$(mktemp)"
+          jq --arg provider "$PROVIDER_ID" --arg model "$MODEL_KEY" --arg model_id "$MODEL_REF" --argjson context "$MODEL_CONTEXT" '
+            .providers = (.providers // {}) |
+            .providers[$provider] = {
+              name: "Studio budget gateway",
+              env: ["STUDIO_GATEWAY_TOKEN"],
+              package: "@opencode/ai/providers/openai-compatible",
+              settings: { baseURL: "https://airline-dev-studio.vercel.app/api/openrouter-gateway/v1" },
+              models: { ($model): { name: $model, modelID: $model_id, limit: { context: $context, output: 16384 } } }
+            }
+          ' opencode.json > "$TMP_CONFIG"
+          mv "$TMP_CONFIG" opencode.json
+          grep -q 'https://airline-dev-studio.vercel.app/api/openrouter-gateway' opencode.json
+
+
+          PROMPT="$(cat <<EOF
+          You are the implementation agent for the airline-game repository.
+
+          Follow canonical engineering standards, game rules and build governance. Read only relevant sections/files; inspect exact source before changing it and verify any reported defect. Do not repeat broad repository discovery.
+          Every model request must use the provider-neutral server-side Studio gateway. STUDIO_GATEWAY_TOKEN is a short-lived session token, never a provider credential. Do not bypass the gateway or change providers. The gateway enforces ₹23.393125 per child and ₹46.78625 per master, GST-inclusive INR reservations and reconciliation, the 70% warning, 85% approval stop, one in-flight request per build and the 16,384 output-token ceiling. Unknown usage blocks further requests. Never reset spend, retry billable requests automatically, or raise a cap.
+
+          Build card #$CARD_NUMBER — $CARD_TITLE
+
+          $TASK_MODE
+
+          CARD / TASK DESCRIPTION:
+          $CARD_BODY
+
+          OWNER'S TRIGGER COMMENT:
+          $TRIGGER_COMMENT
+
+          SHARED STUDIO PROJECT CONTEXT (generated from the same knowledge modules used by Studio chat):
+          $PROJECT_CONTEXT
+
+          Use the read-only Airline Project MCP tools only when local source and compact context are insufficient. Search narrowly and read only relevant file ranges. Request database metadata only when required. Never attempt database writes. If live schema and committed migrations disagree, report the discrepancy; do not modify the database directly.
+
+          The branch already checked out is the required Studio branch: $BRANCH.
+          For a master child task, never create a pull request; the coordinator creates one master PR after all child commits are complete. For legacy cards, create exactly one PR. For a fix request, update the existing branch/PR only.
+          EOF
+          )"
+
+          opencode run --standalone --model "$MODEL" --agent build --auto "$PROMPT"
+
+      - name: Verify master child commit
+        if: success() && steps.task.outputs.is_master_child == 'true'
+        env:
+          BASE_SHA: ${{ steps.task.outputs.base_sha }}
+          BRANCH: ${{ steps.task.outputs.branch }}
+          CHILD_KEY: ${{ steps.task.outputs.child_key }}
+          CARD_BODY_B64: ${{ steps.task.outputs.card_body_b64 }}
+        run: node studio/scripts/verify-child-commit.js
+
+      - name: Finalize private build gateway session
+        if: always()
+        continue-on-error: true
+        env:
+          STUDIO_BUILD_SIGNING_KEY: ${{ secrets.STUDIO_BUILD_SIGNING_KEY }}
+        run: |
+          if [ -n "${BUILD_GATEWAY_SESSION_ID:-}" ]; then
+            PAYLOAD="$(jq -n --arg id "$BUILD_GATEWAY_SESSION_ID" --arg outcome "${{ job.status }}" '{action:"finalize",session_id:$id,outcome:$outcome}')"
+            if curl -fsS https://airline-dev-studio.vercel.app/api/build-ledger -H "X-Studio-Build-Key: $STUDIO_BUILD_SIGNING_KEY" -H 'Content-Type: application/json' -d "$PAYLOAD" >/dev/null; then
+              echo "Private build cost ledger finalized."
+            else
+              echo "::warning::Could not finalize the private build gateway session."
+            fi
+          fi
+          echo "STUDIO_GATEWAY_TOKEN=" >> "$GITHUB_ENV"
           echo "BUILD_GATEWAY_SESSION_ID=" >> "$GITHUB_ENV"
 
       - name: Report implementation complete

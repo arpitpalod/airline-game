@@ -4,10 +4,9 @@ import { Script } from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { makeTitle, normaliseMessages, validConversationId } from './lib/history-validation.js';
 import { isSuccessfulBuildPlanValidation } from './lib/build-plan-recovery.js';
-import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, TEMPORARY_BUILD_TRIAL_ISSUE, isTemporaryBuildTrial, budgetStatus, buildGovernanceContext, validateBuildPlan, validateBuildCardHandoff } from './lib/build-governance.js';
+import { calculateModelCostInr, parseProviderModelPricing } from './lib/provider-registry.js';
+import { BUILD_BUDGETS, BUILD_GOVERNANCE_VERSION, budgetStatus, buildGovernanceContext, validateBuildPlan, validateBuildCardHandoff } from './lib/build-governance.js';
 import { calculateRequestReservation, extractGenerationId, extractSettledCost, isDefinitiveProviderRejection, MAX_BUILD_OUTPUT_TOKENS, requestFingerprint } from './lib/build-meter.js';
-import { encryptProviderKey, decryptProviderKey } from './lib/build-ledger-store.js';
-import { remainingChildBudget } from './lib/openrouter-keys.js';
 import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from './lib/data-dictionary.js';
 import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib/project-documents.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent, buildProgress, aggregateBuildProgress } from './lib/cards.js';
@@ -57,12 +56,12 @@ const masterCard = {
     tidy({ kind: 'child', title: 'Second child', task: 'Build second part', child_key: 'child-2', order: 1, files: ['studio/ui/'] })
   ]
 };
-const masterIssueBody = body(masterCard, 'z-ai/glm-5.3-flash');
+const masterIssueBody = body(masterCard, 'openrouter::glm-5.3-flash');
 const restoredMaster = read({ body: masterIssueBody, number: 180, title: 'Master feature', state: 'open' });
 assert.equal(restoredMaster.kind, 'master');
 assert.equal(restoredMaster.children.length, 2);
-assert.equal(tidy({ kind: 'master', estimated_cost: 0.40 }).estimated_cost, 0.40);
-assert.equal(tidy({ kind: 'child', estimated_cost: 0.30 }).estimated_cost, 0.25);
+assert.equal(tidy({ kind: 'master', estimated_cost: 40 }).estimated_cost, 40);
+assert.equal(tidy({ kind: 'child', estimated_cost: 30 }).estimated_cost, 23.393125);
 assert.equal(restoredMaster.children[1].child_key, 'child-2');
 const childIssueBody = body(tidy({ kind: 'child', title: 'First child', task: 'Build first part', parent_issue: 180, child_key: 'child-1', order: 0, files: ['studio/api/'] }), 'z-ai/glm-5.3-flash');
 const restoredChild = read({ body: childIssueBody, number: 181, title: 'First child', state: 'open' });
@@ -72,7 +71,7 @@ assert.equal(restoredChild.child_key, 'child-1');
 assert.equal(restoredChild.order, 0);
 const estimatedCard = tidy({ title: 'Estimate', task: 'Implement', acceptance_criteria: 'Checks pass', estimated_cost: 0.12, files: ['studio/'] });
 assert.equal(estimatedCard.estimated_cost, 0.12);
-assert.match(body(estimatedCard), /Estimated model cost.*\$0\.120/);
+assert.match(body(estimatedCard), /Estimated model cost.*₹0\.120000/);
 assert.equal(stage({ kind: 'child' }, null, Date.parse('2027-01-01T12:00:00Z'), { state: 'completed' }), 'done');
 assert.equal(stage({ kind: 'child' }, null, Date.parse('2027-01-01T12:00:00Z'), { state: 'failed' }), 'failed');
 assert.equal(stage({ kind: 'child' }, null, Date.parse('2027-01-01T12:00:00Z'), { state: 'building' }), 'building');
@@ -130,13 +129,15 @@ assert.deepEqual(docHeadings.map(h => [h.title, h.level, h.parent]), [
 ]);
 assert.equal(sectionId('Rules', 3), docHeadings[1].id);
 // Shared build governance is the single policy contract consumed by Studio and OpenCode.
-assert.equal(BUILD_GOVERNANCE_VERSION, 1);
-assert.equal(BUILD_BUDGETS.child_hard_cap, 0.25);
-assert.equal(BUILD_BUDGETS.master_hard_cap, 0.50);
+assert.equal(BUILD_GOVERNANCE_VERSION, 2);
+assert.equal(BUILD_BUDGETS.currency, 'INR');
+assert.equal(BUILD_BUDGETS.usd_inr_fixed_rate, 93.5725);
+assert.equal(BUILD_BUDGETS.child_hard_cap, 23.393125);
+assert.equal(BUILD_BUDGETS.master_hard_cap, 46.78625);
 assert.equal(buildGovernanceContext().enforcement_status, 'build_workflow_enforced');
-const validPlan = { estimated_cost: 0.40, children: [
-  { id: 'schema', objective: 'Inspect schema', deliverable: 'Schema report', acceptance_criteria: 'Report reviewed', allowed_files: ['docs/'], dependencies: [], estimated_cost: 0.20 },
-  { id: 'ui', objective: 'Build UI', deliverable: 'UI PR', acceptance_criteria: 'Tests pass', allowed_files: ['studio/'], dependencies: ['schema'], estimated_cost: 0.20 }
+const validPlan = { estimated_cost: 40, children: [
+  { id: 'schema', objective: 'Inspect schema', deliverable: 'Schema report', acceptance_criteria: 'Report reviewed', allowed_files: ['docs/'], dependencies: [], estimated_cost: 20 },
+  { id: 'ui', objective: 'Build UI', deliverable: 'UI PR', acceptance_criteria: 'Tests pass', allowed_files: ['studio/'], dependencies: ['schema'], estimated_cost: 20 }
 ] };
 assert.equal(validateBuildPlan(validPlan).valid, true);
 assert.equal(validateBuildCardHandoff(validPlan, [
@@ -158,7 +159,7 @@ assert.ok(validateBuildPlan({ ...validPlan, children: [
   { ...validPlan.children[0], id: 'estimate' },
   { ...validPlan.children[1], id: 'child-2', dependencies: ['bench'] }
 ] }).errors.some(e => e.includes('unknown child bench') && e.includes('child_key')), 'Unknown dependency identifiers must explain the canonical child_key contract.');
-assert.equal(validateBuildPlan({ estimated_cost: 0.40, children: [
+assert.equal(validateBuildPlan({ estimated_cost: 40, children: [
   { ...validPlan.children[0], id: 'bench', dependencies: [] },
   { ...validPlan.children[1], id: 'child-2', dependencies: ['bench'] }
 ] }).valid, true, 'A dependency must resolve when it exactly matches a declared child id.');
@@ -168,47 +169,70 @@ assert.ok(validateBuildPlan({ ...validPlan, children: [
 assert.ok(validateBuildPlan({ ...validPlan, children: [
   { ...validPlan.children[0], dependencies: ['not a child'] }, validPlan.children[1]
 ] }).errors.some(e => e.includes('invalid dependency id')), 'Malformed dependency identifiers must be rejected.');
-const manyChildrenPlan = { estimated_cost: 0.13, children: Array.from({ length: 13 }, (_, i) => ({
+const manyChildrenPlan = { estimated_cost: 13, children: Array.from({ length: 13 }, (_, i) => ({
   id: 'child-' + i, objective: 'Complete scoped part ' + i, deliverable: 'Part ' + i + ' result',
-  acceptance_criteria: 'Part ' + i + ' validated', allowed_files: ['studio/'], dependencies: [], estimated_cost: 0.01
+  acceptance_criteria: 'Part ' + i + ' validated', allowed_files: ['studio/'], dependencies: [], estimated_cost: 1
 })) };
 assert.equal(validateBuildPlan(manyChildrenPlan).valid, true, 'Decomposition is constrained by the budget and dependencies, not an arbitrary child-count ceiling.');
-assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: 0.60 }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: 60 }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: null }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: {} }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: [''] })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: ['../secrets'] })) }).valid, false);
-assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: '0.20' })) }).valid, false);
-assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: 0.30 })) }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: '20' })) }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: 30 })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: [] })) }).valid, false);
 assert.ok(validateBuildPlan({ ...validPlan, children: [
   { ...validPlan.children[0], dependencies: ['ui'] }, { ...validPlan.children[1], dependencies: ['schema'] }
 ] }).errors.some(e => e.includes('acyclic')));
-assert.equal(budgetStatus({ spent: 0.18, cap: 0.25 }).status, 'warning');
-assert.equal(budgetStatus({ spent: 0.22, cap: 0.25 }).status, 'approval_required');
-assert.equal(budgetStatus({ spent: 0.25, cap: 0.25 }).status, 'hard_stop');
-assert.equal(TEMPORARY_BUILD_TRIAL_ISSUE, 174);
-assert.equal(isTemporaryBuildTrial(174), true);
-assert.equal(isTemporaryBuildTrial(175), false, 'The temporary bypass must not apply to any other issue.');
+assert.equal(budgetStatus({ spent: 16.3751875, cap: 23.393125 }).status, 'warning');
+assert.equal(budgetStatus({ spent: 19.88415625, cap: 23.393125 }).status, 'approval_required');
+assert.equal(budgetStatus({ spent: 23.393125, cap: 23.393125 }).status, 'hard_stop');
+
+const sarvamCost = calculateModelCostInr({ provider: 'sarvam', input_inr_per_million: 14, cached_input_inr_per_million: 0.25, output_inr_per_million: 55, gst_rate: 0.18, rate_includes_gst: false }, { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 });
+assert.equal(sarvamCost.cost_inr, 69);
+assert.equal(sarvamCost.tax_inr, 12.42);
+assert.equal(sarvamCost.total_inr, 81.42, 'Sarvam GST is added once to ex-GST token rates.');
+const indieCachedCost = calculateModelCostInr({ provider: 'indierouter', input_inr_per_million: 7.5, cached_input_inr_per_million: 0.3, output_inr_per_million: 52, gst_rate: 0.18, rate_includes_gst: false }, { prompt_tokens: 1_000_000, completion_tokens: 1_000_000, cache_read_input_tokens: 500_000 });
+assert.equal(indieCachedCost.cost_inr, 55.9);
+assert.equal(indieCachedCost.tax_inr, 10.062);
+assert.equal(indieCachedCost.total_inr, 65.962, 'IndieRouter cached input is charged at its separate rate before GST.');
+const openRouterCost = calculateModelCostInr({ provider: 'openrouter', gst_rate: 0, rate_includes_gst: false }, { cost: 0.01 }, 93.5725);
+assert.equal(openRouterCost.total_inr, 0.935725, 'OpenRouter actual USD cost is converted using the one frozen FX rate.');
+const openRouterRate = parseProviderModelPricing('openrouter', { id: 'deepseek/deepseek-v4.1-flash-1214', pricing: { prompt: '0.000000015', completion: '0.00000006', input_cache_read: '0.0000000003' } });
+assert.equal(openRouterRate.input_inr_per_million, 1.4035875);
+assert.equal(openRouterRate.output_inr_per_million, 5.61435);
+const sarvamRate = parseProviderModelPricing('sarvam', { id: 'deepseekv4.1-flash-1214', context_length: 1048576, pricing: { input_per_million_tokens: 14, output_per_million_tokens: 55, cached_input_per_million_tokens: 0.25 } });
+assert.equal(sarvamRate.input_inr_per_million, 14);
+assert.equal(sarvamRate.cached_input_inr_per_million, 0.25);
+assert.equal(sarvamRate.context_tokens, 1048576);
+const sarvamTextRate = parseProviderModelPricing('sarvam', {
+  id: 'deepseekv4.1-flash-1214',
+  context_length: 1048576,
+  pricing: { input: '₹14 / 1M tokens', output: '₹55 / 1M tokens' }
+});
+assert.equal(sarvamTextRate.input_inr_per_million, 14);
+assert.equal(sarvamTextRate.output_inr_per_million, 55);
+const indieRate = parseProviderModelPricing('indierouter', { id: 'deepseek-v4.1-flash', pricing: { input_inr_per_million: 7.5, output_inr_per_million: 52, cached_input_inr_per_million: 0.3 } });
+assert.equal(indieRate.output_inr_per_million, 52);
+assert.ok(!buildGovernanceContext().rules.some(rule => rule.includes('Temporary exception')));
 
 // OpenRouter build gateway: conservative reservations, settled-cost reconciliation and fail-closed unknown usage.
 const gatewayBody = { model: 'test/model', messages: [{ role: 'user', content: 'Implement a tiny change.' }], max_tokens: 4096, stream: false };
 const gatewayPricing = { prompt: '0.000001', completion: '0.000002' };
 const reservation = calculateRequestReservation({ body: gatewayBody, pricing: gatewayPricing });
 assert.ok(reservation.reservation > 0);
-const trialReservation = calculateRequestReservation({ body: gatewayBody, pricing: null, childSpent: 0.24, masterSpent: 0.24, trialMode: true });
-assert.equal(trialReservation.reservation, 0, 'The temporary trial bypasses predictive cost reservations.');
+assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: null }), /verified prompt\/completion pricing/);
 assert.equal(MAX_BUILD_OUTPUT_TOKENS, 16384);
-assert.equal(trialReservation.forwardedBody.max_tokens, gatewayBody.max_tokens, 'Trial requests below the ceiling retain their requested output allowance.');
-const oversizedTrial = calculateRequestReservation({ body: { ...gatewayBody, max_tokens: 128000 }, pricing: null, trialMode: true });
-assert.equal(oversizedTrial.forwardedBody.max_tokens, 16384, 'Trial requests must enforce the gateway output ceiling independently of predictive estimation.');
-assert.equal(oversizedTrial.requested_output_tokens, 128000);
+const oversizedRequest = calculateRequestReservation({ body: { ...gatewayBody, max_tokens: 128000 }, pricing: gatewayPricing });
+assert.equal(oversizedRequest.forwardedBody.max_tokens, 16384, 'Every build request must enforce the gateway output ceiling.');
+assert.equal(oversizedRequest.requested_output_tokens, 128000);
 const oversizedNormal = calculateRequestReservation({ body: { ...gatewayBody, max_tokens: 128000 }, pricing: gatewayPricing });
 assert.equal(oversizedNormal.forwardedBody.max_tokens, 16384, 'Normal builds must also enforce the per-request output ceiling.');
 assert.equal(isDefinitiveProviderRejection({ status: 402, payload: { error: { message: 'This request requires more credits, or fewer max_tokens.' } } }), true);
 assert.equal(isDefinitiveProviderRejection({ status: 402, payload: { error: { message: 'This request requires more credits.' }, id: 'gen-1' } }), false, 'A response with a generation ID must be reconciled, not assumed free.');
 assert.equal(isDefinitiveProviderRejection({ status: 500, payload: { error: { message: 'more credits' } } }), false);
-assert.equal(trialReservation.trial_mode, true);
+assert.equal(isDefinitiveProviderRejection({ status: 429, payload: { error: { message: 'rate limited' } } }), true, 'A pre-generation rate-limit rejection may safely use a bounded fallback.');
 const largeBuildPrompt = { ...gatewayBody, messages: [{ role: 'user', content: 'Implement the requested feature. '.repeat(1800) }] };
 const largePromptReservation = calculateRequestReservation({ body: largeBuildPrompt, pricing: { prompt: '0.0000025', completion: '0.00001' } });
 assert.ok(largePromptReservation.input_upper_bound_tokens < Buffer.byteLength(JSON.stringify(largeBuildPrompt), 'utf8'), 'Large serialized prompt bytes must not be counted one-for-one as model tokens');
@@ -218,11 +242,11 @@ assert.equal(requestFingerprint(gatewayBody), requestFingerprint({ ...gatewayBod
 assert.notEqual(requestFingerprint(gatewayBody), requestFingerprint({ ...gatewayBody, temperature: 0.1 }));
 const freeReservation = calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0', completion: '0' } });
 assert.equal(freeReservation.reservation, 0, 'Verified free models can be metered without a fictitious charge');
-assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0', completion: '0' }, childSpent: 0.2125 }), /Budget approval threshold/, 'The 85% approval stop applies even to zero-priced model calls.');
+assert.throws(() => calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0', completion: '0' }, childSpent: 19.88415625 }), /budget approval threshold/i, 'The 85% approval stop applies even to zero-priced model calls.');
 assert.ok(reservation.output_token_limit <= gatewayBody.max_tokens);
 assert.ok(reservation.reservation <= BUILD_BUDGETS.child_hard_cap * BUILD_BUDGETS.approval_required_at);
 assert.equal(reservation.forwardedBody.max_tokens, reservation.output_token_limit);
-const expensiveReservation = calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0.0001', completion: '0.0001' } });
+const expensiveReservation = calculateRequestReservation({ body: gatewayBody, pricing: { prompt: '0.01', completion: '0.01' } });
 assert.ok(expensiveReservation.output_token_limit < gatewayBody.max_tokens, 'Expensive models must have output tokens clamped to the remaining budget');
 assert.throws(() => calculateRequestReservation({ body: { ...gatewayBody, models: ['other/model'] }, pricing: gatewayPricing }), /Fallback model lists/);
 assert.throws(() => calculateRequestReservation({ body: { ...gatewayBody, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'https://example.com/x.png' } }] }] }, pricing: gatewayPricing }), /Only text model requests/);
@@ -231,41 +255,41 @@ assert.equal(extractSettledCost({ data: { total_cost: 0.045 } }), 0.045);
 assert.equal(extractSettledCost({ usage: {} }), null);
 const masterConstrained = calculateRequestReservation({
   body: gatewayBody, pricing: gatewayPricing,
-  childSpent: 0.01, childReserved: 0, masterSpent: 0.40, masterReserved: 0
+  childSpent: 0.01, childReserved: 0, masterSpent: 39.75, masterReserved: 0
 });
 assert.ok(masterConstrained.reservation <= 0.025 + 1e-9, 'Master balance constrains output independently of child balance');
 assert.throws(() => calculateRequestReservation({
   body: gatewayBody, pricing: gatewayPricing,
-  childSpent: 0.01, masterSpent: 0.424
-}), /Budget approval threshold|Insufficient remaining budget/);
+  childSpent: 0.01, masterSpent: 39.768
+}), /budget approval threshold|insufficient remaining budget/i);
 assert.throws(() => calculateRequestReservation({
   body: { ...gatewayBody, provider: { only: ['some-provider'] } }, pricing: gatewayPricing
 }), /Provider selection overrides/);
 
 assert.equal(extractGenerationId({ id: 'gen-123' }), 'gen-123');
-const previousSigningKey = process.env.STUDIO_BUILD_SIGNING_KEY;
-process.env.STUDIO_BUILD_SIGNING_KEY = 'test-only-build-signing-secret';
-const encryptedProviderKey = encryptProviderKey('sk-or-v1-test-provider-secret');
-assert.notEqual(encryptedProviderKey.ciphertext, 'sk-or-v1-test-provider-secret');
-assert.equal(decryptProviderKey({
-  provider_key_ciphertext: encryptedProviderKey.ciphertext,
-  provider_key_iv: encryptedProviderKey.iv,
-  provider_key_tag: encryptedProviderKey.tag
-}), 'sk-or-v1-test-provider-secret');
-if (previousSigningKey === undefined) delete process.env.STUDIO_BUILD_SIGNING_KEY;
-else process.env.STUDIO_BUILD_SIGNING_KEY = previousSigningKey;
-
-
 // Build spend is private and the OpenCode runner receives only a scoped proxy token.
 const buildLedgerMigration = readFileSync(new URL('../supabase/migrations/0089_studio_build_cost_ledger.sql', import.meta.url), 'utf8');
 assert.ok(buildLedgerMigration.includes('studio_private.build_runs'));
 assert.ok(buildLedgerMigration.includes('studio_private.build_gateway_sessions'));
 assert.ok(buildLedgerMigration.includes('token_hash'));
-assert.ok(buildLedgerMigration.includes('provider_key_ciphertext'));
-assert.ok(buildLedgerMigration.includes('provider_key_tag'));
 assert.ok(buildLedgerMigration.includes('request_hash text NOT NULL'));
 assert.ok(buildLedgerMigration.includes('studio_build_generation_provider_id_idx'));
 assert.ok(buildLedgerMigration.includes('studio_history_access'));
+const providerMigration = readFileSync(new URL('../supabase/migrations/0091_studio_provider_catalogue_inr.sql', import.meta.url), 'utf8');
+assert.ok(providerMigration.includes('studio_private.studio_provider_settings'));
+assert.ok(providerMigration.includes('studio_private.studio_model_catalogue'));
+assert.ok(!providerMigration.includes('INSERT INTO studio_private.studio_model_catalogue'), 'Curated catalogue rows and live rates are not duplicated in Git.');
+assert.ok(providerMigration.includes('studio_private.read_studio_provider_secret'));
+assert.ok(providerMigration.includes("('default_chat_model_ref'") && providerMigration.includes("('default_build_model_ref'") && providerMigration.includes('openrouter::deepseek-v4.1-flash-1214'), 'Chat and build defaults are separately configurable in Supabase.');
+assert.ok(providerMigration.includes('studio_private.claim_due_provider_pricing'));
+assert.ok(providerMigration.includes('studio_private.apply_provider_model_pricing'));
+assert.ok(providerMigration.includes('studio_private.studio_model_health'));
+assert.ok(providerMigration.includes('provider_retry_count'));
+assert.ok(providerMigration.includes('GRANT SELECT ON studio_private.studio_provider_settings,studio_private.studio_model_catalogue TO studio_history_access'));
+assert.ok(!providerMigration.includes('GRANT SELECT,INSERT,UPDATE ON studio_private.studio_provider_settings'));
+assert.equal((providerMigration.match(/SECURITY DEFINER/g) || []).length, 1, 'Only the allowlisted Vault secret reader is SECURITY DEFINER.');
+assert.ok(providerMigration.includes("SET search_path = ''"), 'Vault secret reader uses an empty search_path.');
+assert.ok(providerMigration.includes('GRANT UPDATE (pricing_last_synced_at, pricing_stale, updated_at)'), 'Pricing sync receives only column-scoped update privileges.');
 const buildLedgerStore = readFileSync(new URL('./lib/build-ledger-store.js', import.meta.url), 'utf8');
 assert.ok(buildLedgerStore.includes('getBuildSessionByToken'));
 assert.ok(buildLedgerStore.includes('FOR UPDATE'));
@@ -278,18 +302,17 @@ const scopeClaimMigration = readFileSync(new URL('../supabase/migrations/0090_st
 assert.ok(scopeClaimMigration.includes('studio_private.build_scope_claims'));
 assert.ok(scopeClaimMigration.includes('studio_history_access'));
 const buildLedgerApi = readFileSync(new URL('./api/build-ledger.js', import.meta.url), 'utf8');
-const openRouterKeys = readFileSync(new URL('./lib/openrouter-keys.js', import.meta.url), 'utf8');
-assert.ok(openRouterKeys.includes('limit: Number(limitUsd)'));
-assert.equal(remainingChildBudget({ child_cap_usd: 0.25, spent_usd: 0.047377, reserved_usd: 0 }), 0.202623, 'Provider key limit must equal the remaining cumulative child budget.');
-assert.equal(remainingChildBudget({ child_cap_usd: 0.25, spent_usd: 0.25, reserved_usd: 0 }), 0, 'No provider key is issued after the child cap is exhausted.');
-assert.ok(openRouterKeys.includes('payload.key'));
-assert.ok(openRouterKeys.includes('payload.data?.hash'));
-assert.ok(openRouterKeys.includes('expires_at'));
 assert.ok(buildLedgerApi.includes('STUDIO_BUILD_SIGNING_KEY'));
 assert.ok(buildLedgerApi.includes('same(String(req.headers'));
 assert.ok(!buildLedgerApi.includes('api.github.com'));
 assert.ok(buildLedgerApi.includes('startBuildSession'));
-assert.ok(buildLedgerApi.includes('remainingChildBudget'), 'Provider key receives only the remaining cumulative child budget.');
+assert.ok(!buildLedgerApi.includes('createOpenRouterBuildKey'), 'Build sessions do not mint temporary provider keys.');
+assert.ok(!buildLedgerApi.includes('OPENROUTER_API_KEY'), 'Provider credentials never pass through the build runner.');
+assert.ok(buildLedgerStore.includes('read_studio_provider_secret'), 'Build gateway credentials are resolved from Supabase Vault.');
+assert.ok(buildLedgerStore.includes('master_cap_inr') && buildLedgerStore.includes('reserved_inr'), 'Build ledger accounting is INR-only.');
+assert.ok(buildLedgerStore.includes('provider_retry_count') && buildLedgerStore.includes('Number(task.provider_retry_count || 0) >= 2'), 'Fallback retries are capped at two across each child task.');
+assert.ok(buildLedgerStore.includes('Math.min(Number(run.master_cap_inr), BUILD_BUDGETS.master_hard_cap)') && buildLedgerStore.includes('Math.min(Number(task.child_cap_inr), BUILD_BUDGETS.child_hard_cap)'), 'Persisted cap changes cannot increase the approved master or child hard caps.');
+assert.ok(!buildLedgerStore.includes('provider_key_ciphertext'), 'Provider keys are not encrypted into the build-session table.');
 const openRouterGateway = readFileSync(new URL('./lib/openrouter-gateway.js', import.meta.url), 'utf8');
 const openRouterRoute = readFileSync(new URL('./api/openrouter-gateway.js', import.meta.url), 'utf8');
 const conversationsRoute = readFileSync(new URL('./api/conversations.js', import.meta.url), 'utf8');
@@ -305,15 +328,23 @@ assert.ok(conversationsRoute.includes('appendMessages'));
 assert.ok(conversationsRoute.includes('getConversation'));
 assert.ok(openRouterGateway.includes('getBuildSessionByToken'));
 assert.ok(openRouterGateway.includes('reserveBuildSpend'));
-assert.ok(openRouterGateway.includes('isTemporaryBuildTrial'), 'Gateway trial bypass must be issue-scoped.');
+assert.ok(!openRouterGateway.includes('isTemporaryBuildTrial'), 'No issue-scoped trial bypass may remain in the gateway.');
 assert.ok(openRouterGateway.includes('settleBuildSpend'));
 assert.ok(openRouterGateway.includes('session.provider_api_key'));
-assert.ok(openRouterGateway.includes('requestFingerprint(body)'));
+assert.ok(openRouterGateway.includes('providerPricing'));
+assert.ok(openRouterGateway.includes('calculateModelCostInr'));
+assert.ok(openRouterGateway.includes('reserved_inr'));
+assert.ok(openRouterGateway.includes('selectStudioModel'));
+assert.ok(openRouterGateway.includes('attempt < 3'), 'Provider fallback is limited to three total attempts per request.');
+assert.ok(openRouterGateway.includes('include_usage: true'), 'Streaming provider responses request usage for INR reconciliation.');
+assert.ok(openRouterGateway.includes('requestFingerprint({ ...body, model: modelRef })'), 'Duplicate-request fingerprints must include the resolved provider/model so a retry on a different model is independently accounted for.');
 assert.ok(openRouterGateway.includes('calculateRequestReservation'));
-assert.ok(buildLedgerStore.includes('isTemporaryBuildTrial'), 'Ledger threshold bypass must use the same issue-scoped trial gate.');
-assert.ok(buildLedgerStore.includes('provider-backed hard budget'), 'Trial must retain a hard-stop guard.');
-assert.ok(buildLedgerStore.includes("status IN ('failed','completed','blocked_usage_unknown','over_budget')"), 'Late usage reconciliation must not overwrite terminal or blocked ledger states');
-assert.ok(buildLedgerStore.includes("status='approval_required' AND $3::boolean=false"), 'The 85% approval state is bypassed only for the temporary trial issue.');
+const failedProviderBranch = openRouterGateway.slice(openRouterGateway.indexOf('if (!upstream.ok) {'), openRouterGateway.indexOf('if (!body.stream) {'));
+assert.ok(failedProviderBranch.includes('recordStudioModelHealth(modelConfig, false'), 'Non-2xx provider responses reduce observed reliability.');
+assert.ok(!failedProviderBranch.includes('recordStudioModelHealth(modelConfig, true'), 'A failed provider response must never also be recorded as a success.');
+assert.ok(!buildLedgerStore.includes('isTemporaryBuildTrial'), 'No issue-scoped trial bypass may remain in the ledger.');
+assert.ok(buildLedgerStore.includes("status IN ('failed','completed','blocked_usage_unknown','over_budget','approval_required')"), 'Late usage reconciliation must not overwrite terminal or blocked ledger states');
+assert.ok(buildLedgerStore.includes("'over_budget','approval_required') THEN status"), 'The 85% approval state remains enforced for every issue.');
 assert.ok(openRouterRoute.includes("path === 'v1/models'"));
 assert.ok(openRouterRoute.includes("path === 'v1/chat/completions'"));
 assert.ok(openRouterRoute.includes("bodyParser: false"));
@@ -372,12 +403,16 @@ const openCodeStep = buildWorkflow.split('Run OpenCode v2')[1].split('Finalize p
 assert.ok(!openCodeStep.includes('STUDIO_BUILD_SIGNING_KEY'), 'The signing secret must not reach OpenCode.');
 assert.ok(!openCodeStep.includes('OPENROUTER_MANAGEMENT_KEY'), 'The provider management key must not reach OpenCode.');
 assert.ok(!buildWorkflow.includes('secrets.OPENROUTER_API_KEY'), 'The real OpenRouter key must never be passed to GitHub Actions/OpenCode.');
+assert.ok(!buildWorkflow.includes('OPENROUTER_API_KEY'), 'The build runner must not receive any provider credential.');
+assert.ok(buildWorkflow.includes('STUDIO_GATEWAY_TOKEN') && buildWorkflow.includes('@opencode/ai/providers/openai-compatible'), 'OpenCode uses the provider-neutral Studio gateway.');
+assert.ok(buildWorkflow.includes('MODEL_REF=$RESOLVED_MODEL_REF'), 'The model selected by Auto is resolved before OpenCode starts.');
+assert.ok(buildWorkflow.includes('MODEL_REF="${MODEL_REF:-default}"'), 'The workflow delegates its default model choice to Supabase.');
 assert.ok(!buildWorkflow.includes('OPENROUTER_MANAGEMENT_KEY'));
 assert.ok(!buildWorkflow.includes('8766'), 'No runner-local gateway may share the OpenCode runner account.');
 
 const syntaxFiles = [
-  './lib/build-governance.js', './lib/build-meter.js', './lib/build-ledger-store.js',
-  './lib/openrouter-gateway.js', './lib/openrouter-keys.js', './api/build-ledger.js',
+  './lib/build-governance.js', './lib/build-meter.js', './lib/build-ledger-store.js', './lib/provider-registry.js',
+  './lib/openrouter-gateway.js', './api/build-ledger.js',
   './api/openrouter-gateway.js', './api/build.js', './api/chat.js', './api/build-history.js', './api/drafts/[id]/add.js',
   './lib/cards.js', './scripts/master-build-orchestrator.js', './scripts/verify-child-commit.js'
 ];
@@ -462,6 +497,18 @@ new Script(html.slice(scriptStart + 8, scriptEnd), { filename: 'studio/index.htm
 assert.ok(html.trimEnd().endsWith('</script>'), 'No content may appear after the inline script');
 
 const modelApi = readFileSync(new URL('./api/models.js', import.meta.url), 'utf8');
-assert.ok(modelApi.includes('anthropic/claude-sonnet-5.6'), 'Curated primary model is present');
-assert.ok(modelApi.includes('openai/gpt-6.2-sol'), 'Curated reasoning model is present');
-assert.ok(modelApi.includes('z-ai/glm-5.4'), 'Curated value model is present');
+const providerRegistry = readFileSync(new URL('./lib/provider-registry.js', import.meta.url), 'utf8');
+assert.ok(modelApi.includes('listStudioModels'), 'The model picker is sourced from the Supabase catalogue.');
+assert.ok(providerRegistry.includes('read_studio_provider_secret'), 'Provider credentials are resolved from Supabase Vault.');
+assert.ok(providerRegistry.includes('default_chat_model_ref') && providerRegistry.includes('default_build_model_ref'), 'Chat and build defaults are independently configurable.');
+assert.ok(providerRegistry.includes('calculateModelCostInr'), 'Provider token usage is accounted for in INR.');
+assert.ok(providerRegistry.includes('selectStudioModel') && providerRegistry.includes('health_successes'), 'Auto selection balances cost, capability and observed reliability.');
+assert.ok(providerRegistry.includes('resolveStudioModelRef') && providerRegistry.includes('default_build_model_ref') && providerRegistry.includes('provider_model_id=$1'), 'Default and legacy model references resolve from the Supabase catalogue.');
+assert.ok(providerRegistry.includes('BUILD_BUDGETS.usd_inr_fixed_rate'), 'Provider metering fails closed if the frozen FX rate changes.');
+assert.ok(providerMigration.includes("interval '24 hours'") && providerMigration.includes('pricing_stale=true'), 'Supabase pricing claims are daily and mark last-known rates stale before refresh.');
+assert.ok(providerRegistry.includes('mark_provider_pricing_stale') && providerRegistry.includes('retained last-known rates'), 'A failed provider refresh retains its previous INR rates and marks them stale.');
+assert.ok(!providerRegistry.includes('UPDATE studio_private.studio_model_catalogue'), 'Runtime pricing writes use narrow SECURITY DEFINER functions, not table-wide UPDATE grants.');
+assert.ok(!modelApi.includes('openrouter.ai/api/v1/models'), 'The model picker is not hard-wired to OpenRouter.');
+const providerChatApi = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
+assert.ok(providerChatApi.includes('getStudioModel'), 'Chat resolves the selected provider/model from Supabase.');
+assert.ok(!providerChatApi.includes('process.env.OPENROUTER_API_KEY'), 'Chat does not read provider keys from Vercel environment variables.');

@@ -13,7 +13,7 @@ export const tidy = c => ({
   dependencies: (Array.isArray(c.dependencies) ? c.dependencies : [])
     .map(value => clean(value, 40)).filter(Boolean).slice(0, 20),
   estimated_cost: typeof c.estimated_cost === 'number' && Number.isFinite(c.estimated_cost) && c.estimated_cost >= 0
-    ? Math.min(c.kind === 'master' ? 0.50 : 0.25, c.estimated_cost) : null,
+    ? Math.min(c.kind === 'master' ? 46.78625 : 23.393125, c.estimated_cost) : null,
   database: !!c.database,
   size: Math.min(3, Math.max(1, Math.round(c.size) || 2)),
   bundle: clean(c.bundle, 60).trim(),
@@ -35,7 +35,7 @@ export const body = (data, model) => {
     '**Could break:** ' + data.risk
   ];
   if (data.acceptance_criteria) lines.push('', '**Acceptance criteria:**', data.acceptance_criteria);
-  lines.push('', '**Estimated model cost:** ' + (typeof data.estimated_cost === 'number' ? '$' + data.estimated_cost.toFixed(3) : 'not supplied'));
+  lines.push('', '**Estimated model cost:** ' + (typeof data.estimated_cost === 'number' ? '₹' + data.estimated_cost.toFixed(6) : 'not supplied'));
   lines.push('', '**Task:**', data.task);
   return shown(lines.join('\n')) + '\n\n' + hidden(data) + (model ? '\n<!-- model:' + model + ' -->' : '');
 };
