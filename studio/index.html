@@ -1018,8 +1018,10 @@ $('tab').onclick = () => {
   $('buildHistoryView').hidden = true;
   $('projectDocsView').hidden = true; $('docsBtn').classList.remove('active');
   $('board').hidden = !toBoard;
-  const modeModel = toBoard ? (store('buildModel') || defaultBuildModel || defaultChatModel) : (store('chatModel') || defaultChatModel);
-  if (modeModel && [...$('model').options].some(o => o.value === modeModel)) { $('model').value = modeModel; store('model', modeModel); }
+  const availableModels = [...$('model').options].map(o => o.value);
+  const preferredModels = toBoard ? [store('buildModel'), defaultBuildModel, defaultChatModel] : [store('chatModel'), defaultChatModel];
+  const modeModel = preferredModels.find(value => value && availableModels.includes(value));
+  if (modeModel) { $('model').value = modeModel; store('model', modeModel); }
   $('model').setAttribute('aria-label', toBoard ? 'Build model' : 'Chat model');
   $('log').hidden = $('foot').hidden = toBoard;
   $('buildHistoryBtn').classList.remove('active');
