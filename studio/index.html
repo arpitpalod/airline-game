@@ -180,7 +180,7 @@ let msgs = [];
 let defaultChatModel = null, defaultBuildModel = null;
 let activeConversationId = store('activeConversation') || '';
 let spent = +store('spent') || 0;
-let browserInspectionEnabled = store('browserInspectionEnabled') === 'true';
+let browserInspectionEnabled = store('browserInspectionEnabledV2') !== 'false';
 function renderBrowserToggle() {
   const toggle = $('browserToggle');
   if (!toggle) return;
@@ -191,7 +191,7 @@ function renderBrowserToggle() {
 renderBrowserToggle();
 $('browserToggle').onclick = () => {
   browserInspectionEnabled = !browserInspectionEnabled;
-  store('browserInspectionEnabled', String(browserInspectionEnabled));
+  store('browserInspectionEnabledV2', String(browserInspectionEnabled));
   renderBrowserToggle();
   notice(browserInspectionEnabled ? 'Production browser inspection enabled. Game investigations may create a billable Vercel Sandbox.' : 'Production browser inspection disabled. Game investigations will not create a Sandbox.', false);
 };
