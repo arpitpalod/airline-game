@@ -216,7 +216,7 @@ export async function reserveBuildSpend(input) {
   const modelConfig = await getStudioModel(model);
   if (!validIssue(issueNumber) || !validChild(childKey) || !validUuid(requestId) || !validUuid(sessionId)
     || typeof requestHash !== 'string' || !/^[a-f0-9]{64}$/i.test(requestHash)
-    || !Number.isFinite(amount) || amount < 0 || amount > 46.78625 || !model) throw new Error('Invalid model-cost reservation.');
+    || !Number.isFinite(amount) || amount < 0 || amount > BUILD_BUDGETS.master_hard_cap || !model) throw new Error('Invalid model-cost reservation.');
   return transaction(async client => {
     const run = await ensureRun(client, issueNumber);
     const task = await ensureTask(client, run.id, childKey);
