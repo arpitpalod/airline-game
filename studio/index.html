@@ -711,29 +711,6 @@ function el(tag, text, cls) { const e = document.createElement(tag); if (text) e
 function button(text, fn) { const b = el('button', text); b.onclick = () => busy(b, fn); return b }
 function offer(cards) {
   if (!cards?.length) return;
-  if (cards.some(card => card.resume_child)) {
-    if (cards.length !== 1 || !cards[0].parent_issue || !cards[0].child_key) {
-      add('Recovery proposal could not be applied', 'A blocker recovery must update exactly one existing child task. Ask the assistant to produce one revised child card.');
-      return;
-    }
-    const c = cards[0];
-    const draft = add('Updated child task · ' + c.title + '\n\nThis proposal updates the existing Child Issue #' + c.parent_issue + ' / ' + c.child_key + '. It will not create another child or PR.');
-    if (c.status === 'added') { draft.append(el('div', 'This recovery was already applied.')); return; }
-    const apply = button('Apply decision & resume child', async () => {
-      apply.disabled = true; apply.textContent = 'Applying and resuming…';
-      try {
-        const result = await api('/api/build', {
-          action: 'resume_child', number: c.parent_issue, child_key: c.child_key,
-          child: c, draft_id: c.draftId, model: $('model').value
-        });
-        c.status = 'added';
-        draft.append(el('div', 'Updated the existing child Issue #' + result.child_issue + ' and resumed its workflow on the same master branch.'));
-        apply.remove();
-      } catch (error) { apply.disabled = false; apply.textContent = 'Retry applying decision'; notice(error.message, true); }
-    });
-    draft.append(apply);
-    return;
-  }
   if (cards.length > 1) {
     const title = cards[0].bundle || cards[0].title || 'Master build';
     const draft = add('Master build proposal\n\n' + title + '\n\n' + cards.length + ' sequential child tasks. Each child will become a linked GitHub Issue when its turn begins. All child commits will accumulate on one integration branch and one final PR.');
@@ -846,8 +823,7 @@ function addIssueLink(container, c) {
 async function discussBlocker(c) {
   const blocker = c.progress?.blocker || {};
   const prompt = [
-    'STUDIO_CHILD_RECOVERY',
-    'This is a blocker-resolution discussion for an existing child build. Do not create a new child or start a new build.',
+    'This is a read-only investigation of a blocker in an existing child build. Do not modify, resume or replace the child task.',
     'Master Issue: #' + c.parent_issue,
     'Child Issue: #' + c.number,
     'Child key: ' + c.child_key,
@@ -862,8 +838,8 @@ async function discussBlocker(c) {
     'Diagnostic blocker:',
     JSON.stringify(blocker, null, 2),
     '',
-    'Help me understand and resolve the decision or blocker. Ask me for decisions when needed; do not guess.',
-    'Only after I explicitly say to apply the agreed resolution, return exactly one structured build card with resume_child=true and the SAME parent_issue, child_key and order. Preserve the original child identity. Update its title, task, acceptance criteria, allowed files, database flag and estimated cost as needed. The Studio will update the existing child Issue and resume it automatically.'
+    'Investigate the blocker using project rules, live data and project artefacts. Explain verified cause, evidence, options and recommended resolution. Ask for decisions when needed; do not guess.',
+    'Studio Chat cannot update or resume an existing child. If the agreed resolution requires changing project work, propose a separate Build Card only for genuinely new scope. To resume or fix the existing child, use the Build tab Build Engine controls after reviewing the diagnosis.'
   ].join('\n');
   const made = await api('/api/conversations', { title: 'Resolve blocker · ' + c.title, model: $('model').value });
   const id = made.conversation.id;
@@ -871,7 +847,7 @@ async function discussBlocker(c) {
   await openConversation(id);
   $('box').value = prompt;
   $('send').click();
-  notice('Opened a new recovery chat. The original child Issue and branch remain unchanged until you approve the revised task.');
+  notice('Opened a read-only blocker investigation. Use the Build tab to apply any approved fix or resume action.');
 }
 function open_(c) {
   const sheet = $('sheet'), pr = c.pr || (c.stage && !c.kind ? null : (!c.stage ? c : null));

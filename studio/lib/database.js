@@ -141,17 +141,18 @@ async function directInspect(section = 'all', tableName) {
   });
 }
 
-async function directQuery({ table, columns = ['*'], filters = [], limit = 30 }) {
-  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(String(table || ''))) throw new Error('Invalid public table name.');
+async function directQuery({ schema = 'public', table, columns = ['*'], filters = [], limit = 30 }) {
+  if (!['public', 'game'].includes(schema)) throw new Error('Only public and game schemas are supported.');
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(String(table || ''))) throw new Error('Invalid table name.');
   return withReadOnly(async client => {
     const exists = await client.query(
-      "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1 AND table_type IN ('BASE TABLE', 'VIEW', 'FOREIGN')",
-      [table]
+      "SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2 AND table_type IN ('BASE TABLE', 'VIEW', 'FOREIGN')",
+      [schema, table]
     );
-    if (!exists.rowCount) throw new Error('Unknown public table. Run inspect_database(section="tables") first.');
+    if (!exists.rowCount) throw new Error('Unknown table in the selected schema. Run inspect_database(section=\"tables\") first.');
     const columnResult = await client.query(
-      "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
-      [table]
+      "SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2",
+      [schema, table]
     );
     const known = new Set(columnResult.rows.map(row => row.column_name));
     const selected = !Array.isArray(columns) || columns.length === 0 || (columns.length === 1 && columns[0] === '*') ? '*' : columns;
@@ -168,12 +169,12 @@ async function directQuery({ table, columns = ['*'], filters = [], limit = 30 })
     }
     const safeLimit = Math.max(1, Math.min(100, Number(limit) || 30));
     values.push(safeLimit);
-    const sql = 'SELECT ' + projection + ' FROM public.' + quoteIdent(table)
+    const sql = 'SELECT ' + projection + ' FROM ' + quoteIdent(schema) + '.' + quoteIdent(table)
       + (where.length ? ' WHERE ' + where.join(' AND ') : '')
       + ' LIMIT $' + values.length;
     const result = await client.query(sql, values);
     return trim({
-      table,
+      schema, table,
       rows_returned: result.rows.length,
       limit: safeLimit,
       access_mode: 'direct read-only role (BYPASSRLS)',
@@ -407,7 +408,23 @@ export async function searchDatabaseCatalogue(query, options = {}) {
 export async function inspectDatabase(section = 'all', tableName) {
   return directUrl() ? directInspect(section, tableName) : restInspect(section, tableName);
 }
+export async function searchProjectMemory(query, category = null) {
+  if (!directUrl()) throw new Error('Project memory search requires the direct read-only database connection.');
+  const text = String(query || '').trim().slice(0, 1200);
+  if (text.length < 2) throw new Error('Enter a more specific project-memory search phrase.');
+  return withReadOnly(async client => {
+    const result = await client.query('SELECT id, category, title, body, why, status, approved_at FROM memory.search($1, $2, false)', [text, category || null]);
+    return trim({
+      query: text,
+      scope: 'approved project memory only; historical and draft entries are excluded',
+      entries: result.rows,
+      provenance_note: 'The current memory.search contract does not return source records. Treat entries as contextual memory and verify material claims against their underlying project artefacts.'
+    });
+  });
+}
+
 export async function queryDatabase(args) {
+  if (!directUrl() && args?.schema && args.schema !== 'public') throw new Error('The REST fallback supports public tables only; game schema row reads require direct read-only database access.');
   return directUrl() ? directQuery(args) : restQueryDatabase(args);
 }
 

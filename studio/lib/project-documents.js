@@ -4,6 +4,7 @@ export const DOCUMENTS = [
   { id: 'plan', title: 'Project plan', path: 'docs/PLAN.md', group: 'Decisions & plans', description: 'Working rules, proposed order of work, risks and items that still need the owner’s word.', status: 'Proposal · not fully agreed', tone: 'warning' },
   { id: 'markets', title: 'Moving markets strategy', path: 'docs/MOVING-MARKETS.md', group: 'Decisions & plans', description: 'The agreed direction for markets that evolve over time; detailed choices remain open.', status: 'Direction agreed · details open', tone: 'warning' },
   { id: 'memory', title: 'Project memory design', path: 'docs/PROJECT-MEMORY.md', group: 'Architecture', description: 'How decisions, provenance, approval, versioning and retrieval are intended to work.', status: 'Design approved · phased delivery', tone: 'good' },
+  { id: 'engineering-standards', title: 'Engineering standards', path: 'docs/ENGINEERING-STANDARDS.md', group: 'Engineering', description: 'Canonical engineering standards, scope discipline, verification requirements and defect-investigation rules.', status: 'Canonical policy', tone: 'good' },
   { id: 'build-notes', title: 'Build notes & decisions', path: 'CLAUDE.md', group: 'Engineering', description: 'Implementation history, live-state notes, build constraints and engineering rules.', status: 'Engineering reference', tone: 'neutral' }
 ];
 const REPO = 'arpitpalod/airline-game', TTL = 5 * 60 * 1000, cache = new Map();
