@@ -49,7 +49,7 @@ const proposeCardsTool = {
               acceptance_criteria: { type: 'string', description: 'Observable completion criteria the builder must satisfy' },
               estimated_cost: { type: 'number', description: 'Estimated total inference cost in INR for this child, including applicable GST; must be no more than 23.393125' },
               child_key: { type: 'string', description: 'Canonical stable child ID. For master plans this must exactly equal the corresponding id passed to validate_build_plan.' },
-              order: { type: 'integer' },
+              order: { type: 'integer', description: 'Optional zero-based execution position; must match this card’s position in the array.' },
               allowed_files: { type: 'array', minItems: 1, items: { type: 'string' }, description: 'Explicit repository-relative file scope for this child. Use the same exact paths passed to validate_build_plan.' },
               database: { type: 'boolean' },
               size: { type: 'integer', description: '1 small, 2 medium, 3 large' },
@@ -293,11 +293,14 @@ function cardTool(name, args, validatedPlan = null) {
       && (allowed_files.length !== files.length || allowed_files.some((value, i) => value !== files[i]))) {
       throw new Error('Conflicting allowed_files and legacy files scopes were supplied.');
     }
+    if (card.order !== undefined && card.order !== index) {
+      throw new Error('Card order must preserve the validated child sequence and use zero-based array positions.');
+    }
     return {
       ...proposal,
       files: Array.isArray(allowed_files) ? allowed_files : files,
       bundle: args.cards.length > 1 ? args.bundle || args.cards[0].title : '',
-      step: Number.isInteger(card.order) && card.order >= 0 ? card.order : index
+      step: index
     };
   });
   if (cards.length > 1 && !validatedPlan) throw new Error('A master/child proposal must pass validate_build_plan before cards can be presented.');
