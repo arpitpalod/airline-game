@@ -51,8 +51,10 @@ function providerPricing(session) {
 }
 function modelCost(session, usage) {
   if (!usage) return null;
-  const result = calculateModelCostInr(session, usage, Number(session.usd_inr_fixed_rate));
-  return result;
+  const hasTokens = ['prompt_tokens','input_tokens','completion_tokens','output_tokens'].some(key => usage[key] !== undefined && usage[key] !== null);
+  const hasOpenRouterCost = session.provider === 'openrouter' && usage.cost !== undefined && usage.cost !== null;
+  if (!hasTokens && !hasOpenRouterCost) return null;
+  return calculateModelCostInr(session, usage, Number(session.usd_inr_fixed_rate));
 }
 async function generationCost(id, key) {
   if (!id || !key) return null;
