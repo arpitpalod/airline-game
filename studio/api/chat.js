@@ -310,8 +310,9 @@ function boundConversationMessages(messages, maxChars = 40_000) {
   for (let index = selected.length - 1; index >= 0; index--) {
     const message = selected[index];
     const content = String(message.content || '');
-    const kept = content.length <= remaining ? content
-      : message.role === 'user' ? content.slice(0, remaining) : content.slice(-remaining);
+    const kept = remaining <= 0 ? ''
+      : content.length <= remaining ? content
+        : message.role === 'user' ? content.slice(0, remaining) : content.slice(-remaining);
     if (kept.length !== content.length) truncated = true;
     if (kept) bounded.unshift({ role: message.role, content: kept });
     remaining = Math.max(0, remaining - kept.length);
