@@ -368,7 +368,7 @@ assert.ok(!buildWorkflow.includes('8766'), 'No runner-local gateway may share th
 
 const syntaxFiles = [
   './lib/build-governance.js', './lib/build-meter.js', './lib/build-ledger-store.js', './lib/provider-registry.js',
-  './lib/openrouter-gateway.js', './lib/openrouter-keys.js', './api/build-ledger.js',
+  './lib/openrouter-gateway.js', './api/build-ledger.js',
   './api/openrouter-gateway.js', './api/build.js', './api/chat.js', './api/build-history.js', './api/drafts/[id]/add.js',
   './lib/cards.js', './scripts/master-build-orchestrator.js', './scripts/verify-child-commit.js'
 ];
