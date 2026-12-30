@@ -3,7 +3,7 @@ import { BUILD_BUDGETS } from './build-governance.js';
 
 export const MAX_BUILD_OUTPUT_TOKENS = 16384;
 
-const money = value => Math.round((Number(value) + Number.EPSILON) * 1e6) / 1e6;
+const money = value => Math.round((Number(value) + Number.EPSILON) * 1e8) / 1e8;
 const number = value => {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : null;
