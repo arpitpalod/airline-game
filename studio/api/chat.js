@@ -415,8 +415,6 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
     error.costUnknown = true;
     throw error;
   }
-  const call = data.choices[0].message?.tool_calls?.find(c => c.function?.name === 'propose_cards');
-  if (!call) throw new Error('The model did not return a structured build card. Please retry once.');
   const usageCost = calculateKnownUsageCost(modelConfig, data.usage);
   let costUnknown = !usageCost;
   if (usageCost) {
@@ -426,8 +424,26 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
       console.error('Could not persist Studio chat usage:', String(error?.message || error));
     }
   }
-  const proposed = cardTool('propose_cards', JSON.parse(call.function.arguments || '{}'), validatedPlan);
-  if (!proposed.length || proposed.some(c => !c.title || !c.task)) throw new Error('The model returned an incomplete build card. Please retry.');
+  const call = data.choices[0].message?.tool_calls?.find(c => c.function?.name === 'propose_cards');
+  if (!call) {
+    const error = new Error('The model did not return a structured build card. No automatic retry was made.');
+    error.costUnknown = costUnknown;
+    error.costInr = usageCost?.total_inr || 0;
+    throw error;
+  }
+  let proposed;
+  try { proposed = cardTool('propose_cards', JSON.parse(call.function.arguments || '{}'), validatedPlan); }
+  catch (error) {
+    error.costUnknown = costUnknown;
+    error.costInr = usageCost?.total_inr || 0;
+    throw error;
+  }
+  if (!proposed.length || proposed.some(c => !c.title || !c.task)) {
+    const error = new Error('The model returned an incomplete build card. No automatic retry was made.');
+    error.costUnknown = costUnknown;
+    error.costInr = usageCost?.total_inr || 0;
+    throw error;
+  }
   return { cards: proposed, cost: usageCost?.total_inr || 0, cost_unknown: costUnknown };
 }
 
@@ -668,7 +684,7 @@ export default async function handler(req, res) {
     return await finish('complete', { reply: cards.length ? 'Here are the cards.' : 'I read too much without finishing. Ask a narrower question.', cost, cost_unknown: costUnknown, cards, questions });
   } catch (error) {
     const message = String(error?.message || error || 'The chat request failed.').slice(0, 1200);
-    const failureData = { error: message, ...(error?.costUnknown ? { cost_unknown: true } : {}) };
+    const failureData = { error: message, ...(error?.costUnknown ? { cost_unknown: true } : {}), ...(Number.isFinite(error?.costInr) && error.costInr > 0 ? { cost_inr: error.costInr } : {}) };
     if (requestClaimed) {
       try {
         await completeStudioChatRequest(requestId, conversationId, { event: 'failure', data: failureData });
