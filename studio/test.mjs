@@ -62,8 +62,8 @@ const masterIssueBody = body(masterCard, 'z-ai/glm-5.3-flash');
 const restoredMaster = read({ body: masterIssueBody, number: 180, title: 'Master feature', state: 'open' });
 assert.equal(restoredMaster.kind, 'master');
 assert.equal(restoredMaster.children.length, 2);
-assert.equal(tidy({ kind: 'master', estimated_cost: 0.40 }).estimated_cost, 0.40);
-assert.equal(tidy({ kind: 'child', estimated_cost: 0.30 }).estimated_cost, 0.25);
+assert.equal(tidy({ kind: 'master', estimated_cost: 40 }).estimated_cost, 40);
+assert.equal(tidy({ kind: 'child', estimated_cost: 30 }).estimated_cost, 23.393125);
 assert.equal(restoredMaster.children[1].child_key, 'child-2');
 const childIssueBody = body(tidy({ kind: 'child', title: 'First child', task: 'Build first part', parent_issue: 180, child_key: 'child-1', order: 0, files: ['studio/api/'] }), 'z-ai/glm-5.3-flash');
 const restoredChild = read({ body: childIssueBody, number: 181, title: 'First child', state: 'open' });
@@ -131,13 +131,15 @@ assert.deepEqual(docHeadings.map(h => [h.title, h.level, h.parent]), [
 ]);
 assert.equal(sectionId('Rules', 3), docHeadings[1].id);
 // Shared build governance is the single policy contract consumed by Studio and OpenCode.
-assert.equal(BUILD_GOVERNANCE_VERSION, 1);
-assert.equal(BUILD_BUDGETS.child_hard_cap, 0.25);
-assert.equal(BUILD_BUDGETS.master_hard_cap, 0.50);
+assert.equal(BUILD_GOVERNANCE_VERSION, 2);
+assert.equal(BUILD_BUDGETS.currency, 'INR');
+assert.equal(BUILD_BUDGETS.usd_inr_fixed_rate, 93.5725);
+assert.equal(BUILD_BUDGETS.child_hard_cap, 23.393125);
+assert.equal(BUILD_BUDGETS.master_hard_cap, 46.78625);
 assert.equal(buildGovernanceContext().enforcement_status, 'build_workflow_enforced');
-const validPlan = { estimated_cost: 0.40, children: [
-  { id: 'schema', objective: 'Inspect schema', deliverable: 'Schema report', acceptance_criteria: 'Report reviewed', allowed_files: ['docs/'], dependencies: [], estimated_cost: 0.20 },
-  { id: 'ui', objective: 'Build UI', deliverable: 'UI PR', acceptance_criteria: 'Tests pass', allowed_files: ['studio/'], dependencies: ['schema'], estimated_cost: 0.20 }
+const validPlan = { estimated_cost: 40, children: [
+  { id: 'schema', objective: 'Inspect schema', deliverable: 'Schema report', acceptance_criteria: 'Report reviewed', allowed_files: ['docs/'], dependencies: [], estimated_cost: 20 },
+  { id: 'ui', objective: 'Build UI', deliverable: 'UI PR', acceptance_criteria: 'Tests pass', allowed_files: ['studio/'], dependencies: ['schema'], estimated_cost: 20 }
 ] };
 assert.equal(validateBuildPlan(validPlan).valid, true);
 assert.equal(validateBuildCardHandoff(validPlan, [
@@ -159,7 +161,7 @@ assert.ok(validateBuildPlan({ ...validPlan, children: [
   { ...validPlan.children[0], id: 'estimate' },
   { ...validPlan.children[1], id: 'child-2', dependencies: ['bench'] }
 ] }).errors.some(e => e.includes('unknown child bench') && e.includes('child_key')), 'Unknown dependency identifiers must explain the canonical child_key contract.');
-assert.equal(validateBuildPlan({ estimated_cost: 0.40, children: [
+assert.equal(validateBuildPlan({ estimated_cost: 40, children: [
   { ...validPlan.children[0], id: 'bench', dependencies: [] },
   { ...validPlan.children[1], id: 'child-2', dependencies: ['bench'] }
 ] }).valid, true, 'A dependency must resolve when it exactly matches a declared child id.');
@@ -169,25 +171,25 @@ assert.ok(validateBuildPlan({ ...validPlan, children: [
 assert.ok(validateBuildPlan({ ...validPlan, children: [
   { ...validPlan.children[0], dependencies: ['not a child'] }, validPlan.children[1]
 ] }).errors.some(e => e.includes('invalid dependency id')), 'Malformed dependency identifiers must be rejected.');
-const manyChildrenPlan = { estimated_cost: 0.13, children: Array.from({ length: 13 }, (_, i) => ({
+const manyChildrenPlan = { estimated_cost: 13, children: Array.from({ length: 13 }, (_, i) => ({
   id: 'child-' + i, objective: 'Complete scoped part ' + i, deliverable: 'Part ' + i + ' result',
-  acceptance_criteria: 'Part ' + i + ' validated', allowed_files: ['studio/'], dependencies: [], estimated_cost: 0.01
+  acceptance_criteria: 'Part ' + i + ' validated', allowed_files: ['studio/'], dependencies: [], estimated_cost: 1
 })) };
 assert.equal(validateBuildPlan(manyChildrenPlan).valid, true, 'Decomposition is constrained by the budget and dependencies, not an arbitrary child-count ceiling.');
-assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: 0.60 }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: 60 }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, estimated_cost: null }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: {} }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: [''] })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: ['../secrets'] })) }).valid, false);
-assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: '0.20' })) }).valid, false);
-assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: 0.30 })) }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: '20' })) }).valid, false);
+assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, estimated_cost: 30 })) }).valid, false);
 assert.equal(validateBuildPlan({ ...validPlan, children: validPlan.children.map(c => ({ ...c, allowed_files: [] })) }).valid, false);
 assert.ok(validateBuildPlan({ ...validPlan, children: [
   { ...validPlan.children[0], dependencies: ['ui'] }, { ...validPlan.children[1], dependencies: ['schema'] }
 ] }).errors.some(e => e.includes('acyclic')));
-assert.equal(budgetStatus({ spent: 0.18, cap: 0.25 }).status, 'warning');
-assert.equal(budgetStatus({ spent: 0.22, cap: 0.25 }).status, 'approval_required');
-assert.equal(budgetStatus({ spent: 0.25, cap: 0.25 }).status, 'hard_stop');
+assert.equal(budgetStatus({ spent: 16.3751875, cap: 23.393125 }).status, 'warning');
+assert.equal(budgetStatus({ spent: 19.88415625, cap: 23.393125 }).status, 'approval_required');
+assert.equal(budgetStatus({ spent: 23.393125, cap: 23.393125 }).status, 'hard_stop');
 
 const sarvamCost = calculateModelCostInr({ provider: 'sarvam', input_inr_per_million: 14, cached_input_inr_per_million: 0.25, output_inr_per_million: 55, gst_rate: 0.18, rate_includes_gst: false }, { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 });
 assert.equal(sarvamCost.cost_inr, 69);
