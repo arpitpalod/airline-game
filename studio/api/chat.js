@@ -232,7 +232,7 @@ const MCP_SERVERS = [
   { name: 'airline_project', url: projectMcpUrl, token: () => process.env.STUDIO_KEY }
 ];
 
-async function connectMcpRegistry() {
+async function connectMcpRegistry(deadline = Date.now() + 240_000) {
   const clients = [];
   const tools = [];
   const discovered = [];
@@ -245,7 +245,11 @@ async function connectMcpRegistry() {
       fetch: async (input, init = {}) => {
         const headers = new Headers(init.headers);
         if (token) headers.set('Authorization', 'Bearer ' + token);
-        return fetch(input, { ...init, signal: init.signal || AbortSignal.timeout(15_000), headers });
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new Error('Studio Chat execution time budget exhausted before an MCP request.');
+        const timeoutSignal = AbortSignal.timeout(Math.min(15_000, remaining));
+        const signal = init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal;
+        return fetch(input, { ...init, signal, headers });
       }
     });
     try {
@@ -436,7 +440,7 @@ export default async function handler(req, res) {
     if (!process.env.STUDIO_KEY) throw new Error('Studio MCP authentication is not configured.');
 
     progress('Connecting to project tools', 'Opening the shared Airline Project MCP connection.');
-    const registry = await connectMcpRegistry();
+    const registry = await connectMcpRegistry(deadline);
     mcpClients = registry.clients;
     const availableTools = [specialistTool, proposeQuestionsTool, proposeCardsTool, ...registry.tools.filter(tool => tool.function.name.endsWith('__validate_build_plan'))];
     progress('Project tools ready', registry.tools.length + ' tools discovered.');
