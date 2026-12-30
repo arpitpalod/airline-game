@@ -206,6 +206,13 @@ const sarvamRate = parseProviderModelPricing('sarvam', { id: 'deepseekv4.1-flash
 assert.equal(sarvamRate.input_inr_per_million, 14);
 assert.equal(sarvamRate.cached_input_inr_per_million, 0.25);
 assert.equal(sarvamRate.context_tokens, 1048576);
+const sarvamTextRate = parseProviderModelPricing('sarvam', {
+  id: 'deepseekv4.1-flash-1214',
+  context_length: 1048576,
+  pricing: { input: '₹14 / 1M tokens', output: '₹55 / 1M tokens' }
+});
+assert.equal(sarvamTextRate.input_inr_per_million, 14);
+assert.equal(sarvamTextRate.output_inr_per_million, 55);
 const indieRate = parseProviderModelPricing('indierouter', { id: 'deepseek-v4.1-flash', pricing: { input_inr_per_million: 7.5, output_inr_per_million: 52, cached_input_inr_per_million: 0.3 } });
 assert.equal(indieRate.output_inr_per_million, 52);
 assert.ok(!buildGovernanceContext().rules.some(rule => rule.includes('Temporary exception')));
