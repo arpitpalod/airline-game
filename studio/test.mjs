@@ -404,6 +404,9 @@ const projectMcp = readFileSync(new URL('./lib/project-mcp.js', import.meta.url)
 assert.ok(!projectMcp.includes("registerTool('cancel_workflow_run'"), 'Chat MCP does not expose workflow cancellation');
 assert.ok(projectMcp.includes("registerTool('list_project_issues'"));
 assert.ok(projectMcp.includes("registerTool('inspect_project_pull_request'"));
+assert.ok(projectMcp.includes("registerTool('search_project_memory'"), 'Rules investigators can retrieve approved project memory');
+assert.ok(projectMcp.includes('searchProjectMemory(query, category || null)'));
+assert.ok(databaseSource.includes('memory.search($1, $2, false)'), 'Memory retrieval is limited to approved current entries');
 assert.ok(projectMcp.includes("z.enum(['public', 'game'])"), 'Database MCP supports the game schema');
 const databaseSource = readFileSync(new URL('./lib/database.js', import.meta.url), 'utf8');
 assert.ok(databaseSource.includes("['public', 'game'].includes(schema)"), 'Bounded row reads support public and game schemas');
