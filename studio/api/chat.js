@@ -236,9 +236,9 @@ async function connectMcpRegistry() {
     });
     try {
       await client.connect(transport);
-      const discovered = await client.listTools();
+      const listedTools = await client.listTools();
       clients.push(client);
-      for (const tool of discovered.tools) {
+      for (const tool of listedTools.tools) {
         const name = server.name + '__' + tool.name;
         discovered.push({ server, tool });
         if (tool.name === 'cancel_workflow_run') continue;
@@ -273,7 +273,7 @@ function toolText(result) {
 function cardTool(name, args, validatedPlan = null) {
   if (name !== 'propose_cards') return null;
   if (!Array.isArray(args.cards) || !args.cards.length) throw new Error('The model supplied an invalid child task list.');
-  const cards = args.cards.map((card, index) => { const { resume_child, parent_issue, ...proposal } = card; return ({ ...proposal, bundle: args.cards.length > 1 ? args.bundle || args.cards[0].title : '', step: Number.isInteger(card.order) && card.order >= 0 ? card.order : index }); });
+  const cards = args.cards.map((card, index) => { const { parent_issue, ...proposal } = card; return ({ ...proposal, bundle: args.cards.length > 1 ? args.bundle || args.cards[0].title : '', step: Number.isInteger(card.order) && card.order >= 0 ? card.order : index }); });
   if (cards.length > 1 && !validatedPlan) throw new Error('A master/child proposal must pass validate_build_plan before cards can be presented.');
   if (cards.length > 1 && cards.some(card => !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(String(card.child_key || '')))) {
     throw new Error('Every child in a master plan must have a stable child_key. Each child_key must exactly match the id used for that child in validate_build_plan; dependencies must reference those same IDs.');
