@@ -396,8 +396,17 @@ const buildApiSource = readFileSync(new URL('./api/build.js', import.meta.url), 
 assert.ok(buildApiSource.includes("action === 'resume_child'"));
 assert.ok(buildApiSource.includes('updateBuildScope'));
 const chatApiSource = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
-assert.ok(chatApiSource.includes('STUDIO_CHILD_RECOVERY'));
-assert.ok(chatApiSource.includes('resume_child'));
+assert.ok(chatApiSource.includes('investigate_specialist'), 'Chat delegates read-only investigations to specialist agents');
+assert.ok(chatApiSource.includes('SPECIALIST_TOOL_ALLOWLIST'), 'Each specialist has a scoped tool allowlist');
+assert.ok(chatApiSource.includes('No interactive browser / Computer Use tool'), 'Chat reports the missing Production browser capability honestly');
+assert.ok(!chatApiSource.includes('STUDIO_CHILD_RECOVERY') && !chatApiSource.includes('resume_child'), 'Chat cannot resume or mutate an existing child build');
+const projectMcp = readFileSync(new URL('./lib/project-mcp.js', import.meta.url), 'utf8');
+assert.ok(!projectMcp.includes("registerTool('cancel_workflow_run'"), 'Chat MCP does not expose workflow cancellation');
+assert.ok(projectMcp.includes("registerTool('list_project_issues'"));
+assert.ok(projectMcp.includes("registerTool('inspect_project_pull_request'"));
+assert.ok(projectMcp.includes("z.enum(['public', 'game'])"), 'Database MCP supports the game schema');
+const databaseSource = readFileSync(new URL('./lib/database.js', import.meta.url), 'utf8');
+assert.ok(databaseSource.includes("['public', 'game'].includes(schema)"), 'Bounded row reads support public and game schemas');
 
 const openCodeStep = buildWorkflow.split('Run OpenCode v2')[1].split('Finalize private build gateway session')[0];
 assert.ok(!openCodeStep.includes('STUDIO_BUILD_SIGNING_KEY'), 'The signing secret must not reach OpenCode.');
