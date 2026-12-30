@@ -8,7 +8,7 @@ const RUNTIME_DIR = '/vercel/sandbox/browser-runtime';
 const PLAYWRIGHT_VERSION = '1.66.1';
 let sandboxPromise;
 
-function validateHashRoute(value) {
+export function validateProductionGameRoute(value) {
   const route = String(value || '').trim();
   if (!route) return '';
   if (route.length > 180 || !/^#\/[A-Za-z0-9/_?=&%-]*$/.test(route) || route.includes('..')) {
@@ -54,6 +54,7 @@ async function getBrowserSandbox() {
         });
       }
       await sandbox.update({
+        timeout: 90_000,
         networkPolicy: {
           allow: [
             'arpitpalod.github.io',
@@ -71,7 +72,7 @@ async function getBrowserSandbox() {
 }
 
 export async function inspectProductionGame({ route = '' } = {}) {
-  const hashRoute = validateHashRoute(route);
+  const hashRoute = validateProductionGameRoute(route);
   const sandbox = await getBrowserSandbox();
   const id = randomUUID();
   const script = `import { chromium } from 'playwright';
