@@ -568,6 +568,8 @@ assert.ok(html.includes('function renderQuestionnaire'), 'Studio renders dynamic
 assert.ok(html.includes('request_id: userMessage.id'), 'Chat retries reuse the persisted user-message UUID as an idempotency key.');
 assert.ok(html.includes('chatCostApplied:'), 'Replayed cached responses cannot double-count local Chat usage.');
 assert.ok(html.includes('Check request status'), 'Interrupted Chat requests can be checked without resubmitting inference.');
+assert.ok(html.includes('hasUnresolvedChatRequest(activeConversationId)'), 'A conversation cannot overtake an unresolved request and misassociate later replies.');
+assert.ok(html.includes('markChatRequestPending(payload, false)'), 'A confirmed terminal result releases the conversation request lock.');
 assert.ok(html.includes('function restoreUnresolvedChatRequests') || html.includes('showChatRequestStatus(wait, {'), 'Reopened conversations can recover unresolved Chat requests.');
 assert.ok(html.includes("type === 'pending'"), 'The SSE client distinguishes in-flight requests from transport failures.');
 assert.ok(!html.includes('Retry request'), 'The UI does not offer a blind duplicate-inference retry.');
