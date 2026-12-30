@@ -431,6 +431,7 @@ assert.ok(chatApiSource.includes('claimStudioChatRequest') && chatApiSource.incl
 assert.ok(chatApiSource.includes('planValidatedBeforeThisTurn'), 'Card proposals require validation from a prior model pass.');
 assert.ok(chatApiSource.includes('message.tool_calls.length !== 1'), 'Questionnaires and card proposals cannot be bundled with other tool actions.');
 assert.ok(chatApiSource.includes('requestSignal(deadline)'), 'Provider inference is bounded by the Chat execution deadline.');
+assert.ok(chatApiSource.includes('normaliseMessages(messages.slice(-50))'), 'Client-supplied history is restricted to valid user/assistant messages before model context construction.');
 assert.ok(chatApiSource.includes('specialistCalls >= 4'), 'Specialist delegation is bounded per request');
 assert.ok(chatApiSource.includes('search_project_documents'), 'Rules investigation is document-first');
 assert.ok(chatApiSource.includes('inspect_production_game'), 'Game Investigator has a real Production browser tool');
@@ -541,6 +542,8 @@ assert.ok(chatRequestMigration.includes("'processing', 'completed', 'uncertain'"
 assert.ok(chatRequestMigration.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON studio_private.chat_requests TO studio_history_access'));
 const historyLib = readFileSync(new URL('./lib/history.js', import.meta.url), 'utf8');
 assert.ok(historyLib.includes('claimStudioChatRequest') && historyLib.includes('completeStudioChatRequest'));
+assert.ok(historyLib.includes('chatRequests: chatRequests.rows'), 'Conversation restore exposes unanswered Chat requests for safe recovery.');
+assert.ok(historyLib.includes('CHAT_REQUEST_STALE_MS'), 'Abandoned requests become uncertain instead of being resubmitted.');
 assert.ok(historyLib.includes("archived_at IS NOT NULL"), 'Archived chats are queried separately from active chats');
 assert.ok(historyLib.includes("SET archived_at = NULL"), 'Archived chats can be restored without deleting history');
 const conversationsApi = readFileSync(new URL('./api/conversations.js', import.meta.url), 'utf8');
@@ -558,6 +561,7 @@ assert.ok(html.includes("if (archived) await api('/api/conversations/'"), 'Openi
 assert.ok(html.includes('function renderQuestionnaire'), 'Studio renders dynamic feature questionnaires');
 assert.ok(html.includes('request_id: userMessage.id'), 'Chat retries reuse the persisted user-message UUID as an idempotency key.');
 assert.ok(html.includes('Check request status'), 'Interrupted Chat requests can be checked without resubmitting inference.');
+assert.ok(html.includes('function restoreUnresolvedChatRequests') || html.includes('showChatRequestStatus(wait, {'), 'Reopened conversations can recover unresolved Chat requests.');
 assert.ok(html.includes("type === 'pending'"), 'The SSE client distinguishes in-flight requests from transport failures.');
 assert.ok(!html.includes('Retry request'), 'The UI does not offer a blind duplicate-inference retry.');
 assert.ok(html.includes('type === \'multiple\' ? \'checkbox\' : \'radio\''), 'Questionnaire supports multi-select and single-select controls');
