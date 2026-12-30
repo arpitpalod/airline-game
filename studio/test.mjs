@@ -273,6 +273,7 @@ assert.ok(providerMigration.includes('studio_private.studio_provider_settings'))
 assert.ok(providerMigration.includes('studio_private.studio_model_catalogue'));
 assert.ok(!providerMigration.includes('INSERT INTO studio_private.studio_model_catalogue'), 'Curated catalogue rows and live rates are not duplicated in Git.');
 assert.ok(providerMigration.includes('studio_private.read_studio_provider_secret'));
+assert.ok(providerMigration.includes("('default_chat_model_ref'") && providerMigration.includes("('default_build_model_ref'"), 'Chat and build defaults are separately configurable in Supabase.');
 assert.ok(providerMigration.includes('studio_private.claim_due_provider_pricing'));
 assert.ok(providerMigration.includes('studio_private.apply_provider_model_pricing'));
 assert.ok(providerMigration.includes('studio_private.studio_model_health'));
