@@ -486,6 +486,7 @@ assert.ok(providerRegistry.includes('default_chat_model_ref') && providerRegistr
 assert.ok(providerRegistry.includes('calculateModelCostInr'), 'Provider token usage is accounted for in INR.');
 assert.ok(providerRegistry.includes('selectStudioModel') && providerRegistry.includes('health_successes'), 'Auto selection balances cost, capability and observed reliability.');
 assert.ok(providerRegistry.includes("interval '24 hours'") && providerRegistry.includes('pricing_stale=true'), 'Pricing refresh is daily and retains last-known rates on failure.');
+assert.ok(!providerRegistry.includes('UPDATE studio_private.studio_model_catalogue'), 'Runtime pricing writes use narrow SECURITY DEFINER functions, not table-wide UPDATE grants.');
 assert.ok(!modelApi.includes('openrouter.ai/api/v1/models'), 'The model picker is not hard-wired to OpenRouter.');
 const providerChatApi = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
 assert.ok(providerChatApi.includes('getStudioModel'), 'Chat resolves the selected provider/model from Supabase.');
