@@ -129,7 +129,7 @@ export async function listStudioModels() {
   });
 }
 
-export async function selectStudioModel({ mode = 'chat', maxBudgetInr = null } = {}) {
+export async function selectStudioModel({ mode = 'chat', maxBudgetInr = null, exclude = [] } = {}) {
   const candidates = await withReader(async client => {
     const result = await client.query(`
       SELECT p.provider, p.api_base_url, p.api_key_secret_name, p.gst_rate AS gst_rate,
@@ -167,6 +167,7 @@ export async function selectStudioModel({ mode = 'chat', maxBudgetInr = null } =
     const reliability = Math.max(0, Math.min(1, Number(row.health_total) ? observedReliability : (metadata.reliability_score ?? 0.5)));
     return { row, estimated, capability, reliability };
   }).filter(item => Number.isFinite(item.estimated)
+    && !exclude.includes(item.row.provider + '::' + item.row.model_key)
     && (maxBudgetInr == null || item.estimated <= Number(maxBudgetInr)));
   if (!scored.length) throw new Error('No eligible provider/model fits the remaining approved INR budget.');
   const costs = scored.map(item => item.estimated);
