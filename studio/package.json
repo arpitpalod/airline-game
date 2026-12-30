@@ -2,12 +2,15 @@
   "name": "airline-dev-studio",
   "private": true,
   "type": "module",
-  "engines": { "node": "22.x" },
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/node": "2.1.3",
     "@modelcontextprotocol/server": "2.6.0",
     "pg": "8.16.3",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@vercel/sandbox": "5.4.1"
   }
 }
