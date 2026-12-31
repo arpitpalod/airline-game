@@ -11,7 +11,7 @@ export const CAPABILITIES = Object.freeze({
 export const CAPABILITY_OWNER = Object.freeze({documentation:'rules',repository:'project',database:'data',delivery:'project',runtime:'game'});
 
 const normalise = value => String(value || '').normalize('NFKC').toLowerCase()
-  .replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().replace(/\\s+/g, ' ');
+  .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
 const digest = value => createHash('sha256').update(String(value)).digest('hex');
 const bounded = (value, max = 600) => String(value || '').trim().slice(0, max);
 
