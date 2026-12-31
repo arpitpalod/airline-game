@@ -52,7 +52,7 @@ export function upsertInvestigationTask(tasks = [], task) {
  * Without an explicit identity, the normalised claim is the conservative fallback.
  */
 export function draftKnowledgeFromTask(task) {
-  if (!task || !Object.hasOwn(CAPABILITIES, task.capability) || !['completed','partial'].includes(task.status)) return [];
+  if (!task || task.capability !== 'documentation' || !['completed','partial'].includes(task.status)) return [];
   const byKey = new Map();
   for (const finding of (task.findings || []).slice(0,12)) {
     const claim = bounded(finding?.claim), source = bounded(finding?.source,400);
