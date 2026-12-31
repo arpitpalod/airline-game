@@ -362,3 +362,30 @@ export async function persistStudioChatOrchestration(requestId, conversationId, 
     return { sequence: state.sequence };
   });
 }
+
+/** Prior task notes are leads, not authoritative evidence. Never expose raw chat messages. */
+export async function findPriorInvestigationTasks({capability, question, requestId}) {
+  const terms = String(question || '').toLowerCase().match(/[a-z0-9_]{4,}/g) || [];
+  const stop = new Set(['with','that','this','from','what','where','which','find','inspect','identify','their','have','into','only','should','need','then']);
+  const keywords = [...new Set(terms.filter(t => !stop.has(t)))].slice(0, 8);
+  if (!keywords.length) return [];
+  return withHistory(async client => {
+    const result = await client.query(`
+      SELECT r.request_id, r.orchestration_state
+      FROM studio_private.chat_requests r
+      JOIN studio_private.conversations c ON c.id = r.conversation_id
+      WHERE c.owner_key = $1 AND c.archived_at IS NULL AND r.request_id <> $2
+        AND r.status = 'completed' AND r.orchestration_state ? 'investigation_tasks'
+      ORDER BY r.updated_at DESC LIMIT 40
+    `, [OWNER, requestId]);
+    const matches = [];
+    for (const row of result.rows) for (const task of row.orchestration_state?.investigation_tasks || []) {
+      if (task.capability !== capability || task.status !== 'completed') continue;
+      const haystack = (task.question + ' ' + task.summary).toLowerCase();
+      const score = keywords.filter(k => haystack.includes(k)).length;
+      if (score) matches.push({request_id:row.request_id, task_id:task.task_id, question:task.question,
+        summary:task.summary, findings:task.findings, score, status:'historical_unverified'});
+    }
+    return matches.sort((a,b)=>b.score-a.score).slice(0, 6);
+  });
+}
