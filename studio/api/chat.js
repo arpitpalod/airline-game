@@ -6,6 +6,7 @@ import { isSuccessfulBuildPlanValidation } from '../lib/build-plan-recovery.js';
 import { getStudioModel, resolveStudioModelRef, calculateModelCostInr, recordStudioChatUsage, recordStudioModelHealth } from '../lib/provider-registry.js';
 import { claimStudioChatRequest, completeStudioChatRequest } from '../lib/history.js';
 import { normaliseMessages } from '../lib/history-validation.js';
+import { normaliseModelToolCalls } from '../lib/model-tool-calls.js';
 
 export const config = { maxDuration: 300 };
 
@@ -189,7 +190,12 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
       throw error;
     }
     await recordUsage(data);
-    const message = data.choices[0].message || {};
+    const rawMessage = data.choices[0].message || {};
+    const parsedCalls = normaliseModelToolCalls(rawMessage);
+    if (parsedCalls.error) throw new Error(investigator + ' investigator returned an invalid structured tool call: ' + parsedCalls.error);
+    const message = parsedCalls.toolCalls.length
+      ? { ...rawMessage, ...(parsedCalls.detected ? { content: null } : {}), tool_calls: parsedCalls.toolCalls }
+      : rawMessage;
     if (!message.tool_calls?.length) return String(message.content || 'No findings returned.').slice(0, 14000);
     transcript.push(message);
     for (const [callIndex, call] of message.tool_calls.entries()) {
@@ -577,7 +583,17 @@ export default async function handler(req, res) {
         throw error;
       }
       await recordUsage(d);
-      const message = d.choices[0].message || {};
+      const rawMessage = d.choices[0].message || {};
+      const parsedCalls = normaliseModelToolCalls(rawMessage);
+      if (parsedCalls.error) {
+        return await finish('failure', {
+          error: 'The model emitted an invalid structured tool call: ' + parsedCalls.error + ' No automatic retry was made.',
+          cost, cost_unknown: costUnknown
+        });
+      }
+      const message = parsedCalls.toolCalls.length
+        ? { ...rawMessage, ...(parsedCalls.detected ? { content: null } : {}), tool_calls: parsedCalls.toolCalls }
+        : rawMessage;
       if (!message.tool_calls?.length) {
         if (!cards.length && !questions && validatedBuildPlan) {
           try {
