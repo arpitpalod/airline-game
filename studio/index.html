@@ -729,15 +729,22 @@ function renderQuestionnaire(container, questionnaire) {
     if (q.help) label.append(el('span', q.help, 'fq-help'));
     item.append(label);
     if (q.type === 'text') {
-      const input = el('textarea'); input.name = q.id; input.dataset.required = q.required ? 'true' : 'false'; input.placeholder = 'Your answer…'; item.append(input);
+      const input = el('textarea'); input.name = q.id + '__answer'; input.dataset.questionId = q.id; input.placeholder = 'Your answer or instructions…'; item.append(input);
     } else {
       const options = el('div', '', 'fq-options');
       q.options.forEach(option => {
         const row = el('label', '', 'fq-option');
-        const input = el('input'); input.type = q.type === 'multiple' ? 'checkbox' : 'radio'; input.name = q.id; input.value = option; input.dataset.required = q.required ? 'true' : 'false';
+        const input = el('input'); input.type = q.type === 'multiple' ? 'checkbox' : 'radio'; input.name = q.id; input.value = option;
         row.append(input, document.createTextNode(option)); options.append(row);
       });
       item.append(options);
+      const instructionLabel = el('label', 'Additional instructions or context (optional)');
+      instructionLabel.className = 'fq-label';
+      instructionLabel.style.marginTop = '11px';
+      const instructions = el('textarea'); instructions.name = q.id + '__instructions'; instructions.dataset.questionId = q.id;
+      instructions.placeholder = 'Tell the model how to approach this, add constraints, explain your choice, or override the options…';
+      instructions.setAttribute('aria-label', 'Additional instructions for ' + q.question);
+      item.append(instructionLabel, instructions);
     }
     form.append(item);
   });
@@ -746,14 +753,20 @@ function renderQuestionnaire(container, questionnaire) {
     event.preventDefault();
     const answers = [];
     for (const q of questionnaire.questions) {
-      let value = '';
-      if (q.type === 'text') value = form.querySelector('textarea[name="' + q.id + '"]').value.trim();
-      else value = [...form.querySelectorAll('input[name="' + q.id + '"]:checked')].map(input => input.value).join(', ');
-      if (q.required && !value) { notice('Please answer the required question: ' + q.question, true); return; }
-      if (value) answers.push(q.question + ': ' + value);
+      const selected = q.type === 'text' ? [] : [...form.querySelectorAll('input[name="' + q.id + '"]:checked')].map(input => input.value);
+      const answerField = form.querySelector('textarea[name="' + q.id + '__answer"]');
+      const instructionField = form.querySelector('textarea[name="' + q.id + '__instructions"]');
+      const written = (answerField?.value || instructionField?.value || '').trim();
+      if (q.required && !selected.length && !written) { notice('Please answer the required question: ' + q.question, true); return; }
+      if (selected.length || written) {
+        const parts = [];
+        if (selected.length) parts.push('Selected option' + (selected.length > 1 ? 's' : '') + ': ' + selected.join(', '));
+        if (written) parts.push(q.type === 'text' ? 'Written answer: ' + written : 'Additional instructions: ' + written);
+        answers.push(q.question + ': ' + parts.join('\n  '));
+      }
     }
     if (!answers.length) { notice('Please answer at least one question so Studio can continue.', true); return; }
-    $('box').value = 'My answers to the feature questions:\n' + answers.join('\n');
+    $('box').value = 'My answers to the feature questions. Treat my written instructions as authoritative; where they explicitly refine or conflict with a selected option, follow the written instruction. Preserve all constraints:\n' + answers.join('\n');
     submit.disabled = true; submit.textContent = 'Sending answers…';
     $('send').click();
   });
