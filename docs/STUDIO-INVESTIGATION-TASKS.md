@@ -30,6 +30,45 @@ approval rules remain in force. A future phase should add source-version
 invalidation, structured evidence requirements, explicit resume and draft
 knowledge review before promoting reusable notes into approved documentation.
 
+## Canonical knowledge registry contract
+
+The task checkpoint's `knowledge_entries` array is the machine-first working registry. It is distinct from the approved `memory` schema and cannot approve or overwrite project memory.
+
+```json
+{
+  "schema_version": 1,
+  "identity": {
+    "entry_id": "knowledge-<sha256-prefix>",
+    "knowledge_key": "<capability>:<canonical-concept-key>",
+    "concept_key": "<stable-concept-identifier>"
+  },
+  "fields": {
+    "capability": "documentation|repository|database|delivery|runtime",
+    "title": "string",
+    "body": "string",
+    "source_refs": ["string"],
+    "task_ids": ["string"],
+    "status": "draft_unverified",
+    "reported_status": "verified|inferred|conflicting|unverified",
+    "revision": 1,
+    "revision_history": [
+      {"revision": 1, "body": "string", "source_refs": ["string"], "task_id": "string"}
+    ]
+  },
+  "write_policy": {
+    "search_before_create": true,
+    "match_order": ["entry_id", "knowledge_key", "concept_key", "normalised_claim"],
+    "existing_match": "update_in_place",
+    "source_match": "merge_source_refs",
+    "changed_body": "append_revision_same_entry",
+    "new_entry": "only_for_genuinely_new_concept",
+    "approved_memory": "immutable_to_ai"
+  }
+}
+```
+
+Before any knowledge write, search the relevant document catalogue, project-memory entries, source files, and prior task knowledge. Inspect candidate matches in context. Reuse the existing `entry_id` or `concept_key`; do not mint a new identity for a paraphrase or a new source. When a source adds support, merge its reference. When the claim changes, append a revision to the same draft entry. If an approved memory item needs changing, create a linked revision draft using `supersedes`; never mutate the approved item.
+
 ## Draft knowledge extraction
 
 Completed and partial tasks also checkpoint deduplicated, source-referenced
