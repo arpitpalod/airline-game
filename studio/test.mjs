@@ -938,6 +938,7 @@ assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalida
     findings:[{claim:'Refit has a fee', source:'docs/SPEC.md', status:'verified', confidence:'high'},
       {claim:'Refit has a fee', source:'docs/SPEC.md', status:'verified', confidence:'high'},
       {claim:'No source', source:'', status:'unverified'}], unresolved_questions:['Check fee'], limitations:[]});
+  console.log('KNOWLEDGE_DRAFT_DEBUG', JSON.stringify({status:finished.status,capability:finished.capability,findings:finished.findings,drafts:finished.knowledge_drafts}));
   assert.equal(finished.knowledge_drafts.length, 1);
   assert.equal(finished.knowledge_drafts[0].status, 'draft_unverified');
   assert.equal(draftKnowledgeFromTask({...task, status:'blocked'}).length, 0);
