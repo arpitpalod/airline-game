@@ -812,3 +812,8 @@ assert.equal(validateOrchestrationState(singleCard), true);
 assert.throws(() => transitionOrchestration(singleCard, {
   pass: 'card_creation', event: 'started'
 }), /terminal orchestration state/);
+
+
+const orchestrationMigration = readFileSync(new URL('../supabase/migrations/0096_studio_chat_orchestration_state.sql', import.meta.url), 'utf8');
+assert.ok(orchestrationMigration.includes('ADD COLUMN IF NOT EXISTS orchestration_state jsonb'));
+assert.ok(orchestrationMigration.includes('jsonb_typeof(orchestration_state) = \'object\''));
