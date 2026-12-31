@@ -12,6 +12,7 @@ import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent, buildProgress, aggregateBuildProgress } from './lib/cards.js';
 import { validateProductionGameRoute } from './lib/production-browser.js';
 import { normaliseModelToolCalls } from './lib/model-tool-calls.js';
+import { createOrchestrationState, transitionOrchestration, validateOrchestrationState, createInvestigationHandoff } from './lib/orchestration-contract.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
 
 // a card survives being written to and read back from GitHub, even with tricky text
@@ -743,3 +744,133 @@ const nvidiaCost = calculateModelCostInr({
   gst_rate: 0, rate_includes_gst: false
 }, { prompt_tokens: 1000, completion_tokens: 500 });
 assert.equal(nvidiaCost.total_inr, 0.01216442); // Metering rounds INR to 8 decimal places.
+
+
+// Studio Chat uses a versioned, deterministic pass-to-pass orchestration contract.
+const orchestrationIds = {
+  requestId: '11111111-1111-4111-8111-111111111111',
+  conversationId: '22222222-2222-4222-8222-222222222222'
+};
+let orchestration = createOrchestrationState(orchestrationIds);
+assert.equal(orchestration.schema_version, 1);
+assert.throws(() => transitionOrchestration(orchestration, {
+  pass: 'card_creation', event: 'started', validation: { single_card: true }
+}), /begin with intake/, 'Every request begins at intake.');
+orchestration = transitionOrchestration(orchestration, { pass: 'intake', event: 'started' });
+orchestration = transitionOrchestration(orchestration, { pass: 'planning', event: 'started' });
+orchestration = transitionOrchestration(orchestration, { pass: 'plan_validation', event: 'started' });
+assert.throws(() => transitionOrchestration(orchestration, {
+  pass: 'plan_validation', event: 'validated'
+}), /successful validator result/, 'A model assertion cannot substitute for validator success.');
+orchestration = transitionOrchestration(orchestration, {
+  pass: 'plan_validation', event: 'validated', validation: { plan_validated: true }
+});
+orchestration = transitionOrchestration(orchestration, { pass: 'card_creation', event: 'started' });
+orchestration = transitionOrchestration(orchestration, {
+  pass: 'card_validation', event: 'validated', validation: { cards_validated: true }
+});
+orchestration = transitionOrchestration(orchestration, {
+  pass: 'owner_handoff', event: 'awaiting_approval', status: 'awaiting_owner'
+});
+assert.equal(orchestration.status, 'awaiting_owner');
+assert.equal(orchestration.plan_validated, true);
+assert.equal(orchestration.cards_validated, true);
+assert.equal(validateOrchestrationState(orchestration), true);
+assert.throws(() => transitionOrchestration(orchestration, {
+  pass: 'response', event: 'completed', status: 'completed'
+}), /cannot transition again/, 'Owner handoff remains pending until owner action.');
+
+let rejectedPlan = createOrchestrationState(orchestrationIds);
+rejectedPlan = transitionOrchestration(rejectedPlan, { pass: 'intake', event: 'started' });
+rejectedPlan = transitionOrchestration(rejectedPlan, { pass: 'planning', event: 'started' });
+rejectedPlan = transitionOrchestration(rejectedPlan, { pass: 'plan_validation', event: 'started' });
+rejectedPlan = transitionOrchestration(rejectedPlan, { pass: 'plan_validation', event: 'rejected' });
+assert.throws(() => transitionOrchestration(rejectedPlan, {
+  pass: 'card_creation', event: 'started'
+}), /validated plan or an explicitly single-card request/, 'A rejected plan cannot flow into card creation.');
+
+let questionnaire = createOrchestrationState(orchestrationIds);
+questionnaire = transitionOrchestration(questionnaire, { pass: 'intake', event: 'started' });
+questionnaire = transitionOrchestration(questionnaire, {
+  pass: 'questionnaire', event: 'awaiting_answer', status: 'awaiting_input'
+});
+assert.equal(questionnaire.status, 'awaiting_input');
+assert.equal(validateOrchestrationState(questionnaire), true);
+
+let singleCard = createOrchestrationState(orchestrationIds);
+singleCard = transitionOrchestration(singleCard, { pass: 'intake', event: 'started' });
+singleCard = transitionOrchestration(singleCard, {
+  pass: 'card_creation', event: 'started', validation: { single_card: true }
+});
+singleCard = transitionOrchestration(singleCard, {
+  pass: 'card_validation', event: 'validated', validation: { cards_validated: true }
+});
+singleCard = transitionOrchestration(singleCard, {
+  pass: 'owner_handoff', event: 'awaiting_approval', status: 'awaiting_owner'
+});
+assert.equal(validateOrchestrationState(singleCard), true);
+assert.throws(() => transitionOrchestration(singleCard, {
+  pass: 'card_creation', event: 'started'
+}), /cannot transition again/);
+
+
+const orchestrationMigration = readFileSync(new URL('../supabase/migrations/0096_studio_chat_orchestration_state.sql', import.meta.url), 'utf8');
+assert.ok(orchestrationMigration.includes('ADD COLUMN IF NOT EXISTS orchestration_state jsonb'));
+assert.ok(orchestrationMigration.includes('jsonb_typeof(orchestration_state) = \'object\''));
+
+
+const structuredEvidence = createInvestigationHandoff({
+  investigator: 'project',
+  content: JSON.stringify({
+    schema_version: 1, kind: 'investigation_handoff', investigator: 'project',
+    status: 'complete', summary: 'The requested PR exists.',
+    findings: [{ claim: 'PR #193 is merged.', source: 'GitHub PR #193', confidence: 'high', status: 'verified' }],
+    unresolved_questions: [], limitations: []
+  })
+});
+assert.equal(structuredEvidence.status, 'complete');
+assert.equal(structuredEvidence.findings[0].source, 'GitHub PR #193');
+assert.equal(createInvestigationHandoff({
+  investigator: 'rules', content: 'The documents may indicate a policy.'
+}).status, 'unstructured', 'Plain prose must not be silently promoted to verified findings.');
+assert.equal(createInvestigationHandoff({
+  investigator: 'data', content: JSON.stringify({
+    schema_version: 1, kind: 'investigation_handoff', investigator: 'data',
+    status: 'complete', summary: 'A claim without provenance.',
+    findings: [{ claim: 'A row exists.', source: '', confidence: 'high', status: 'verified' }]
+  })
+}).findings.length, 0, 'Evidence without source provenance is rejected.');
+
+
+let managerInvestigation = createOrchestrationState(orchestrationIds);
+managerInvestigation = transitionOrchestration(managerInvestigation, { pass: 'intake', event: 'started' });
+managerInvestigation = transitionOrchestration(managerInvestigation, { pass: 'manager_investigation', event: 'started' });
+managerInvestigation = transitionOrchestration(managerInvestigation, {
+  pass: 'manager_investigation', event: 'tool_dispatched', artifact_ref: 'search_project_documents'
+});
+managerInvestigation = transitionOrchestration(managerInvestigation, {
+  pass: 'manager_investigation', event: 'tool_returned', artifact_ref: 'search_project_documents'
+});
+managerInvestigation = transitionOrchestration(managerInvestigation, {
+  pass: 'specialist_investigation', event: 'started'
+});
+managerInvestigation = transitionOrchestration(managerInvestigation, {
+  pass: 'evidence_consolidation', event: 'completed'
+});
+assert.equal(validateOrchestrationState(managerInvestigation), true,
+  'Direct MCP investigation, specialist delegation and evidence consolidation share one transition contract.');
+
+
+assert.throws(() => transitionOrchestration(questionnaire, {
+  pass: 'response', event: 'completed', status: 'completed'
+}), /cannot transition again/, 'A yielded questionnaire waits for a new owner message.');
+let replanned = createOrchestrationState(orchestrationIds);
+replanned = transitionOrchestration(replanned, { pass: 'intake', event: 'started' });
+replanned = transitionOrchestration(replanned, { pass: 'planning', event: 'started' });
+replanned = transitionOrchestration(replanned, { pass: 'plan_validation', event: 'started' });
+replanned = transitionOrchestration(replanned, {
+  pass: 'plan_validation', event: 'validated', validation: { plan_validated: true }
+});
+assert.equal(replanned.plan_validated, true);
+replanned = transitionOrchestration(replanned, { pass: 'planning', event: 'started' });
+assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalidates the previous validation checkpoint.');
