@@ -531,7 +531,7 @@ const buildApiSource = readFileSync(new URL('./api/build.js', import.meta.url), 
 assert.ok(buildApiSource.includes("action === 'resume_child'"));
 assert.ok(buildApiSource.includes('updateBuildScope'));
 const chatApiSource = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
-assert.ok(chatApiSource.includes('investigate_specialist'), 'Chat delegates read-only investigations to specialist agents');
+assert.ok(chatApiSource.includes('investigate_capability'), 'Chat delegates read-only investigations to specialist agents');
 assert.ok(chatApiSource.includes('SPECIALIST_TOOL_ALLOWLIST'), 'Each specialist has a scoped tool allowlist');
 assert.ok(chatApiSource.includes('allowed_files: { type: \'array\''), 'Card proposals use the canonical allowed_files contract.');
 assert.ok(chatApiSource.includes('claimStudioChatRequest') && chatApiSource.includes('completeStudioChatRequest'), 'Chat claims and persists request outcomes before allowing safe replay.');
