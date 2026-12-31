@@ -963,6 +963,10 @@ assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalida
     {claim:'Cabin refit fee is one crore', source:'docs/PLAN.md', concept_key:'cabin-refit-fee'}
   ]});
   assert.equal(first[0].entry_id, repeated[0].entry_id, 'The same concept must retain one stable entry ID across tasks.');
+  const crossCapability = draftKnowledgeFromTask({...taskB, capability:'repository', status:'completed', findings:[
+    {claim:'A different paraphrase of the cabin refit fee', source:'studio/lib/refit.js', concept_key:'cabin-refit-fee'}
+  ]});
+  assert.equal(first[0].entry_id, crossCapability[0].entry_id, 'Concept identity must not be scoped to one investigator capability.');
   let registry = upsertKnowledgeEntries([], first);
   registry = upsertKnowledgeEntries(registry, repeated);
   assert.equal(registry.length, 1, 'A repeated concept from another task must update, not create another entry.');
