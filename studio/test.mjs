@@ -12,7 +12,7 @@ import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent, buildProgress, aggregateBuildProgress } from './lib/cards.js';
 import { validateProductionGameRoute } from './lib/production-browser.js';
 import { normaliseModelToolCalls } from './lib/model-tool-calls.js';
-import { createOrchestrationState, transitionOrchestration, validateOrchestrationState } from './lib/orchestration-contract.js';
+import { createOrchestrationState, transitionOrchestration, validateOrchestrationState, createInvestigationHandoff } from './lib/orchestration-contract.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
 
 // a card survives being written to and read back from GitHub, even with tricky text
@@ -817,3 +817,26 @@ assert.throws(() => transitionOrchestration(singleCard, {
 const orchestrationMigration = readFileSync(new URL('../supabase/migrations/0096_studio_chat_orchestration_state.sql', import.meta.url), 'utf8');
 assert.ok(orchestrationMigration.includes('ADD COLUMN IF NOT EXISTS orchestration_state jsonb'));
 assert.ok(orchestrationMigration.includes('jsonb_typeof(orchestration_state) = \'object\''));
+
+
+const structuredEvidence = createInvestigationHandoff({
+  investigator: 'project',
+  content: JSON.stringify({
+    schema_version: 1, kind: 'investigation_handoff', investigator: 'project',
+    status: 'complete', summary: 'The requested PR exists.',
+    findings: [{ claim: 'PR #193 is merged.', source: 'GitHub PR #193', confidence: 'high', status: 'verified' }],
+    unresolved_questions: [], limitations: []
+  })
+});
+assert.equal(structuredEvidence.status, 'complete');
+assert.equal(structuredEvidence.findings[0].source, 'GitHub PR #193');
+assert.equal(createInvestigationHandoff({
+  investigator: 'rules', content: 'The documents may indicate a policy.'
+}).status, 'unstructured', 'Plain prose must not be silently promoted to verified findings.');
+assert.equal(createInvestigationHandoff({
+  investigator: 'data', content: JSON.stringify({
+    schema_version: 1, kind: 'investigation_handoff', investigator: 'data',
+    status: 'complete', summary: 'A claim without provenance.',
+    findings: [{ claim: 'A row exists.', source: '', confidence: 'high', status: 'verified' }]
+  })
+}).findings.length, 0, 'Evidence without source provenance is rejected.');
