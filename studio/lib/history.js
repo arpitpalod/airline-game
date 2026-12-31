@@ -380,11 +380,11 @@ export async function findPriorInvestigationTasks({capability, question, request
     `, [OWNER, requestId]);
     const matches = [];
     for (const row of result.rows) for (const task of row.orchestration_state?.investigation_tasks || []) {
-      if (task.capability !== capability || task.status !== 'completed') continue;
+      if (task.capability !== capability || !['completed','partial'].includes(task.status)) continue;
       const haystack = (task.question + ' ' + task.summary).toLowerCase();
       const score = keywords.filter(k => haystack.includes(k)).length;
       if (score) matches.push({request_id:row.request_id, task_id:task.task_id, question:task.question,
-        summary:task.summary, findings:task.findings, score, status:'historical_unverified'});
+        summary:task.summary, findings:task.findings, score, prior_status:task.status, status:'historical_unverified'});
     }
     return matches.sort((a,b)=>b.score-a.score).slice(0, 6);
   });
