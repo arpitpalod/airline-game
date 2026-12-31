@@ -191,7 +191,7 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
     }
     await recordUsage(data);
     const rawMessage = data.choices[0].message || {};
-    const parsedCalls = normaliseModelToolCalls(rawMessage, d);
+    const parsedCalls = normaliseModelToolCalls(rawMessage, data);
     if (parsedCalls.error) throw new Error(investigator + ' investigator returned an invalid structured tool call: ' + parsedCalls.error);
     const message = parsedCalls.toolCalls.length
       ? { ...rawMessage, ...(parsedCalls.detected ? { content: null } : {}), tool_calls: parsedCalls.toolCalls }
@@ -584,7 +584,7 @@ export default async function handler(req, res) {
       }
       await recordUsage(d);
       const rawMessage = d.choices[0].message || {};
-      const parsedCalls = normaliseModelToolCalls(rawMessage);
+      const parsedCalls = normaliseModelToolCalls(rawMessage, d);
       if (parsedCalls.error) {
         return await finish('failure', {
           error: 'The model emitted an invalid structured tool call: ' + parsedCalls.error + ' No automatic retry was made.',
