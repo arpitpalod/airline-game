@@ -770,6 +770,12 @@ export default async function handler(req, res) {
   } catch (error) {
     const message = String(error?.message || error || 'The chat request failed.').slice(0, 1200);
     const failureData = { error: message, ...(error?.costUnknown ? { cost_unknown: true } : {}), ...(Number.isFinite(error?.costInr) && error.costInr > 0 ? { cost_inr: error.costInr } : {}) };
+    if (orchestrationState?.status === 'active' && orchestrationState.current_pass) {
+      try { await transition({ pass: orchestrationState.current_pass, event: 'failed', status: 'failed' }); }
+      catch (transitionError) {
+        console.error('Could not persist Studio Chat failure transition:', String(transitionError?.message || transitionError));
+      }
+    }
     if (requestClaimed) {
       try {
         await completeStudioChatRequest(requestId, conversationId, { event: 'failure', data: failureData });
