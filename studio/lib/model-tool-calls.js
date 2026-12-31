@@ -22,8 +22,8 @@ export function normaliseModelToolCalls(message) {
   const source = String(message?.content || '');
   // DSML uses full-width vertical bars; some gateways also insert zero-width
   // characters between the angle bracket and token.
-  const normalised = source.replace(/[\\u200B-\\u200D\\uFEFF]/g, '').replace(/｜/g, '|');
-  const invokePattern = /<\\|DSML\\|\\s*invoke\\b([^>]*)>/gi;
+  const normalised = source.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/｜/g, '|');
+  const invokePattern = /<\|DSML\|\s*invoke\b([^>]*)>/gi;
   const starts = [];
   let match;
   while ((match = invokePattern.exec(normalised))) starts.push({ index: match.index, end: invokePattern.lastIndex, attributes: match[1] });
@@ -38,7 +38,7 @@ export function normaliseModelToolCalls(message) {
     if (!name) return { toolCalls: [], detected: true, error: 'A DSML tool invocation did not include a tool name.' };
 
     const parameters = {};
-    const parameterPattern = /<\\|DSML\\|\\s*parameter\\b([^>]*)>([\\s\\S]*?)<\\/\\|DSML\\|\\s*parameter\\s*>/gi;
+    const parameterPattern = /<\|DSML\|\s*parameter\b([^>]*)>([\s\S]*?)<\/\|DSML\|\s*parameter\s*>/gi;
     let parameter;
     let argumentsValue = null;
     while ((parameter = parameterPattern.exec(block))) {
