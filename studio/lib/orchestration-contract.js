@@ -94,8 +94,10 @@ export function transitionOrchestration(state, input) {
     sequence: state.sequence + 1,
     current_pass: pass,
     status,
-    plan_validated: state.plan_validated || validation.plan_validated === true,
-    cards_validated: state.cards_validated || validation.cards_validated === true,
+    plan_validated: pass === 'planning' && event === 'started' || pass === 'plan_validation' && event === 'rejected'
+      ? false : state.plan_validated || validation.plan_validated === true,
+    cards_validated: pass === 'card_creation' && event === 'started' || pass === 'card_validation' && event === 'rejected'
+      ? false : state.cards_validated || validation.cards_validated === true,
     updated_at: input.at || new Date().toISOString()
   };
   const envelope = {
@@ -143,4 +145,52 @@ export function validateOrchestrationState(state) {
   return !!last && last.sequence === state.sequence
     && last.to_pass === state.current_pass && last.status === state.status
     && state.last_transition?.sequence === last.sequence;
+}
+
+
+const textList = (value, limit = 12, length = 500) => Array.isArray(value)
+  ? value.filter(item => typeof item === 'string' && item.trim()).slice(0, limit).map(item => item.trim().slice(0, length))
+  : [];
+
+/**
+ * Convert specialist prose/JSON into a stable, provenance-aware handoff.
+ * Non-conforming model output is retained as an explicitly unstructured
+ * summary; it is never promoted into fabricated verified findings.
+ */
+export function createInvestigationHandoff({ investigator, content }) {
+  const allowed = ['rules', 'data', 'project', 'game'];
+  if (!allowed.includes(investigator)) throw new Error('Unknown specialist investigator.');
+  const raw = String(content || '').trim().slice(0, 14_000);
+  let parsed = null;
+  try { parsed = JSON.parse(raw); } catch {}
+  if (parsed && parsed.schema_version === 1 && parsed.kind === 'investigation_handoff'
+    && parsed.investigator === investigator && typeof parsed.summary === 'string'
+    && Array.isArray(parsed.findings)) {
+    const findings = parsed.findings.slice(0, 30).map(item => ({
+      claim: typeof item?.claim === 'string' ? item.claim.trim().slice(0, 1200) : '',
+      source: typeof item?.source === 'string' ? item.source.trim().slice(0, 500) : '',
+      confidence: ['high', 'medium', 'low', 'unverified'].includes(item?.confidence) ? item.confidence : 'unverified',
+      status: ['verified', 'inferred', 'conflicting', 'unverified'].includes(item?.status) ? item.status : 'unverified'
+    })).filter(item => item.claim && item.source);
+    return {
+      schema_version: 1,
+      kind: 'investigation_handoff',
+      investigator,
+      status: ['complete', 'partial', 'no_findings'].includes(parsed.status) ? parsed.status : 'partial',
+      summary: parsed.summary.trim().slice(0, 4000),
+      findings,
+      unresolved_questions: textList(parsed.unresolved_questions),
+      limitations: textList(parsed.limitations)
+    };
+  }
+  return {
+    schema_version: 1,
+    kind: 'investigation_handoff',
+    investigator,
+    status: raw ? 'unstructured' : 'no_findings',
+    summary: raw || 'No findings returned.',
+    findings: [],
+    unresolved_questions: [],
+    limitations: raw ? ['Specialist output did not satisfy the structured evidence contract; its text is preserved without treating claims as verified.'] : []
+  };
 }
