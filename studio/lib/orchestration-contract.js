@@ -1,3 +1,4 @@
+import { upsertInvestigationTask } from './investigation-tasks.js';
 export const ORCHESTRATION_SCHEMA_VERSION = 1;
 
 export const ORCHESTRATION_PASSES = Object.freeze([
@@ -42,6 +43,7 @@ export function createOrchestrationState({ requestId, conversationId, at = new D
     plan_validated: false,
     cards_validated: false,
     events: [],
+    investigation_tasks: [],
     updated_at: at
   };
 }
@@ -94,6 +96,7 @@ export function transitionOrchestration(state, input) {
   const validation = input.validation && typeof input.validation === 'object' ? input.validation : {};
   const next = {
     ...state,
+    investigation_tasks: input.task ? upsertInvestigationTask(state.investigation_tasks || [], input.task) : (state.investigation_tasks || []),
     sequence: state.sequence + 1,
     current_pass: pass,
     status,
@@ -133,6 +136,7 @@ export function validateOrchestrationState(state) {
     || !ORCHESTRATION_PASSES.includes(state.current_pass)
     || !STATUSES.has(state.status) || !Array.isArray(state.events)
     || state.events.length > 100 || state.events.length !== Math.min(state.sequence, 100)
+    || (state.investigation_tasks !== undefined && (!Array.isArray(state.investigation_tasks) || state.investigation_tasks.length > 20))
     || typeof state.plan_validated !== 'boolean' || typeof state.cards_validated !== 'boolean') return false;
   const firstSequence = state.sequence - state.events.length + 1;
   for (let index = 0; index < state.events.length; index++) {
