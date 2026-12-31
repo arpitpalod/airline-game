@@ -778,7 +778,7 @@ assert.equal(orchestration.cards_validated, true);
 assert.equal(validateOrchestrationState(orchestration), true);
 assert.throws(() => transitionOrchestration(orchestration, {
   pass: 'response', event: 'completed', status: 'completed'
-}), /Invalid orchestration handoff/, 'Owner handoff remains pending until owner action.');
+}), /cannot transition again/, 'Owner handoff remains pending until owner action.');
 
 let rejectedPlan = createOrchestrationState(orchestrationIds);
 rejectedPlan = transitionOrchestration(rejectedPlan, { pass: 'intake', event: 'started' });
@@ -811,7 +811,7 @@ singleCard = transitionOrchestration(singleCard, {
 assert.equal(validateOrchestrationState(singleCard), true);
 assert.throws(() => transitionOrchestration(singleCard, {
   pass: 'card_creation', event: 'started'
-}), /Invalid orchestration handoff/);
+}), /cannot transition again/);
 
 
 const orchestrationMigration = readFileSync(new URL('../supabase/migrations/0096_studio_chat_orchestration_state.sql', import.meta.url), 'utf8');
@@ -859,3 +859,18 @@ managerInvestigation = transitionOrchestration(managerInvestigation, {
 });
 assert.equal(validateOrchestrationState(managerInvestigation), true,
   'Direct MCP investigation, specialist delegation and evidence consolidation share one transition contract.');
+
+
+assert.throws(() => transitionOrchestration(questionnaire, {
+  pass: 'response', event: 'completed', status: 'completed'
+}), /cannot transition again/, 'A yielded questionnaire waits for a new owner message.');
+let replanned = createOrchestrationState(orchestrationIds);
+replanned = transitionOrchestration(replanned, { pass: 'intake', event: 'started' });
+replanned = transitionOrchestration(replanned, { pass: 'planning', event: 'started' });
+replanned = transitionOrchestration(replanned, { pass: 'plan_validation', event: 'started' });
+replanned = transitionOrchestration(replanned, {
+  pass: 'plan_validation', event: 'validated', validation: { plan_validated: true }
+});
+assert.equal(replanned.plan_validated, true);
+replanned = transitionOrchestration(replanned, { pass: 'planning', event: 'started' });
+assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalidates the previous validation checkpoint.');
