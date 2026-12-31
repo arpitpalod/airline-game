@@ -60,7 +60,9 @@ export function transitionOrchestration(state, input) {
   if (!ORCHESTRATION_PASSES.includes(pass)) throw new Error('Unknown orchestration pass: ' + String(pass));
   if (!EVENTS.has(event)) throw new Error('Unknown orchestration event: ' + String(event));
   if (!STATUSES.has(status)) throw new Error('Unknown orchestration status: ' + String(status));
-  if (['completed', 'failed', 'blocked'].includes(state.status)) throw new Error('A terminal orchestration state cannot transition again.');
+  if (['awaiting_input', 'awaiting_owner', 'completed', 'failed', 'blocked'].includes(state.status)) {
+    throw new Error('A yielded or terminal orchestration cannot transition again without a new owner request.');
+  }
   if (state.current_pass !== pass) {
     if (state.current_pass === null) {
       if (pass !== 'intake' || event !== 'started') throw new Error('Every orchestration must begin with intake.');
