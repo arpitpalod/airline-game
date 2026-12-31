@@ -33,3 +33,22 @@ export function upsertInvestigationTask(tasks = [], task) {
   if (!prior && tasks.length>=20) throw new Error('Investigation ledger is full.');
   return [...tasks.filter(t=>t.task_id!==task.task_id),task];
 }
+
+/** Draft documentation is deliberately separate from approved project memory.
+ * Findings are model-reported leads; source references must be rechecked before approval.
+ */
+export function draftKnowledgeFromTask(task) {
+  if (!task || !Object.hasOwn(CAPABILITIES, task.capability) || !['completed','partial'].includes(task.status)) return [];
+  const seen = new Set();
+  return (task.findings || []).filter(f => {
+    if (!f?.claim?.trim() || !f?.source?.trim()) return false;
+    const key = f.source.trim().toLowerCase() + '\\n' + f.claim.trim().toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
+  }).slice(0, 12).map(f => ({
+    capability: task.capability, task_id: task.task_id,
+    title: task.question.slice(0, 140), body: f.claim.slice(0, 600),
+    source: f.source.slice(0, 400), status: 'draft_unverified',
+    reported_status: f.reported_status || 'unverified'
+  }));
+}
