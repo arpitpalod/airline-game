@@ -73,9 +73,4 @@ Before any knowledge write, search the relevant document catalogue, project-memo
 
 ## Draft knowledge extraction
 
-Completed and partial tasks also checkpoint deduplicated, source-referenced
-knowledge candidates with status `draft_unverified`. These are not approved
-memory, verified documentation, or proof of source contents. They are retained
-with the task and can be rediscovered as leads. No automatic write to the
-repository or approved memory occurs. A review/promotion UI and source-version
-verification are still required before these drafts can become approved memory.
+Completed and partial task findings feed the top-level, bounded `knowledge_entries` registry. Task findings remain the recoverable source; derived candidates are not duplicated inside each task record. Registry overflow does not block investigation: omitted candidates can be re-derived from task findings during retrieval. Entries remain `draft_unverified`, not approved memory, verified documentation, or proof of source contents. No automatic write to the repository or approved memory occurs. A review/promotion UI and source-version verification are still required before these drafts can become approved memory.
