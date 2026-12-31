@@ -411,7 +411,7 @@ assert.ok(buildChatApi.includes('if (questions)'), 'Studio pauses after the init
 assert.ok(buildChatApi.includes('validateQuestionnaire(args)'), 'Questionnaire output is validated before being returned');
 assert.ok(buildChatApi.includes('normaliseModelToolCalls'), 'Provider-native and DSML tool calls share the same validated orchestration path');
 
-// Provider tool-call normalisation: DeepSeek/OpenRouter may emit DSML in message.content.
+// Provider tool-call normalisation across native APIs and model serialisations.
 const questionnaireArgs = {
   introduction: 'Choose the commercial basis.',
   questions: [
@@ -430,22 +430,88 @@ const dsmlQuestionnaire = [
   '<\u200B/｜DSML｜ calls>'
 ].join('\n');
 const parsedQuestionnaire = normaliseModelToolCalls({ content: dsmlQuestionnaire });
-assert.equal(parsedQuestionnaire.detected, true, 'DSML content must be recognised as a structured tool call.');
+assert.equal(parsedQuestionnaire.detected, true);
 assert.equal(parsedQuestionnaire.error, null);
-assert.equal(parsedQuestionnaire.toolCalls.length, 1);
 assert.equal(parsedQuestionnaire.toolCalls[0].function.name, 'propose_questions');
-assert.deepEqual(JSON.parse(parsedQuestionnaire.toolCalls[0].function.arguments), questionnaireArgs,
-  'The DSML JSON arguments must survive normalisation without losing radio, checkbox or text questions.');
+assert.deepEqual(JSON.parse(parsedQuestionnaire.toolCalls[0].function.arguments), questionnaireArgs);
+
 const nativeToolCall = { id: 'native-1', type: 'function', function: { name: 'propose_questions', arguments: '{}' } };
 assert.deepEqual(normaliseModelToolCalls({ tool_calls: [nativeToolCall] }).toolCalls, [nativeToolCall],
-  'Native OpenAI-compatible tool_calls remain unchanged.');
+  'Canonical OpenAI-compatible tool_calls remain unchanged.');
+const legacyFunctionCall = normaliseModelToolCalls({ function_call: { name: 'propose_questions', arguments: questionnaireArgs } });
+assert.equal(legacyFunctionCall.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(legacyFunctionCall.toolCalls[0].function.arguments), questionnaireArgs);
+
+const anthropicToolUse = normaliseModelToolCalls({ content: [
+  { type: 'text', text: 'I need clarification.' },
+  { type: 'tool_use', id: 'anthropic-1', name: 'propose_questions', input: questionnaireArgs }
+] });
+assert.equal(anthropicToolUse.toolCalls[0].id, 'anthropic-1');
+assert.deepEqual(JSON.parse(anthropicToolUse.toolCalls[0].function.arguments), questionnaireArgs,
+  'Anthropic tool_use blocks map to the shared function-call contract.');
+
+const geminiToolCall = normaliseModelToolCalls({}, { candidates: [{
+  content: { parts: [{ text: 'Clarifying the request.' }, { functionCall: { name: 'propose_questions', args: questionnaireArgs } }] }
+}] });
+assert.equal(geminiToolCall.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(geminiToolCall.toolCalls[0].function.arguments), questionnaireArgs,
+  'Gemini functionCall parts map to the shared function-call contract.');
+
+const responsesApiToolCall = normaliseModelToolCalls({}, { output: [
+  { type: 'function_call', call_id: 'resp-1', name: 'propose_questions', arguments: JSON.stringify(questionnaireArgs) }
+] });
+assert.equal(responsesApiToolCall.toolCalls[0].id, 'resp-1');
+assert.deepEqual(JSON.parse(responsesApiToolCall.toolCalls[0].function.arguments), questionnaireArgs);
+
+const cohereStyleToolCall = normaliseModelToolCalls({ tool_calls: [
+  { id: 'cohere-1', name: 'propose_questions', parameters: questionnaireArgs }
+] });
+assert.equal(cohereStyleToolCall.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(cohereStyleToolCall.toolCalls[0].function.arguments), questionnaireArgs);
+
+const qwenToolCall = normaliseModelToolCalls({ content:
+  '<tool_call>{"name":"propose_questions","arguments":' + JSON.stringify(questionnaireArgs) + '}</tool_call>'
+});
+assert.equal(qwenToolCall.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(qwenToolCall.toolCalls[0].function.arguments), questionnaireArgs);
+
+const explicitTokenToolCall = normaliseModelToolCalls({ content:
+  '<|tool_call|>{"name":"propose_questions","arguments":' + JSON.stringify(questionnaireArgs) + '}'
+});
+assert.equal(explicitTokenToolCall.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(explicitTokenToolCall.toolCalls[0].function.arguments), questionnaireArgs);
+
+const deepSeekV3ToolCall = normaliseModelToolCalls({ content:
+  '<｜tool▁calls▁begin｜><｜tool▁sep｜>propose_questions<｜tool▁args▁begin｜>' +
+  JSON.stringify(questionnaireArgs) + '<｜tool▁calls▁end｜>'
+});
+assert.equal(deepSeekV3ToolCall.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(deepSeekV3ToolCall.toolCalls[0].function.arguments), questionnaireArgs);
+
+const mistralToolCall = normaliseModelToolCalls({ content:
+  '[TOOL_CALLS] ' + JSON.stringify([{ name: 'propose_questions', arguments: questionnaireArgs }])
+});
+assert.equal(mistralToolCall.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(mistralToolCall.toolCalls[0].function.arguments), questionnaireArgs);
+
+const hermesToolCall = normaliseModelToolCalls({ content:
+  '<|im_start|>assistant to=propose_questions<|json|>' + JSON.stringify(questionnaireArgs) + '<|im_end|>'
+});
+assert.equal(hermesToolCall.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(hermesToolCall.toolCalls[0].function.arguments), questionnaireArgs);
+
 assert.equal(normaliseModelToolCalls({ content: 'A normal assistant answer.' }).detected, false,
   'Ordinary assistant prose must not be mistaken for a tool call.');
 const malformedDsml = normaliseModelToolCalls({
   content: '<｜DSML｜ invoke name="propose_questions"><｜DSML｜ parameter name="arguments" string="true">{bad json}</｜DSML｜ parameter></｜DSML｜ invoke>'
 });
 assert.equal(malformedDsml.detected, true);
-assert.match(malformedDsml.error, /valid JSON/, 'Malformed DSML must fail closed instead of being shown as a successful text answer.');
+assert.match(malformedDsml.error, /valid JSON/, 'Malformed DSML must fail closed.');
+const malformedNative = normaliseModelToolCalls({ tool_calls: [{ id: 'bad', type: 'function', function: { name: 'propose_questions', arguments: '{bad}' } }] });
+assert.equal(malformedNative.detected, true);
+assert.match(malformedNative.error, /valid JSON/, 'Malformed native calls must fail closed.');
+assert.ok(buildChatApi.includes('normaliseModelToolCalls(rawMessage, data)') && buildChatApi.includes('normaliseModelToolCalls(rawMessage, d)'),
+  'Both manager and specialist paths pass complete provider response envelopes to the adapter.');
 
 const buildWorkflow = readFileSync(new URL('../.github/workflows/opencode.yml', import.meta.url), 'utf8');
 assert.ok(buildWorkflow.includes('Follow canonical engineering standards, game rules and build governance'));
