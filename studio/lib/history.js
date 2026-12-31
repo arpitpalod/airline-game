@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { makeTitle, normaliseMessages, validConversationId } from './history-validation.js';
 import { tidy } from './cards.js';
 import { validateOrchestrationState } from './orchestration-contract.js';
+import { draftKnowledgeFromTask } from './investigation-tasks.js';
 
 const { Pool } = pg;
 const OWNER = 'studio-owner';
@@ -381,7 +382,11 @@ export async function findPriorInvestigationTasks({capability, question, request
     const matches = [];
     for (const row of result.rows) for (const task of row.orchestration_state?.investigation_tasks || []) {
       if (task.capability !== capability || !['completed','partial'].includes(task.status)) continue;
-      const knowledge_drafts = Array.isArray(task.knowledge_drafts) ? task.knowledge_drafts : [];
+      const derivedDrafts = draftKnowledgeFromTask(task);
+      const registry = row.orchestration_state?.knowledge_entries || [];
+      const relatedEntries = registry.filter(entry => (entry.task_ids || []).includes(task.task_id));
+      const knowledge_drafts = derivedDrafts.map(draft =>
+        relatedEntries.find(entry => entry.entry_id === draft.entry_id || entry.knowledge_key === draft.knowledge_key) || draft);
       const haystack = [task.question, task.summary, ...knowledge_drafts.flatMap(entry =>
         [entry.title, entry.body, ...(entry.source_refs || [])])].join(' ').toLowerCase();
       const score = keywords.filter(k => haystack.includes(k)).length;
