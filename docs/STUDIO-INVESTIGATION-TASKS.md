@@ -45,7 +45,8 @@ The task checkpoint's `knowledge_entries` array is the machine-first working reg
     "concept_key": "<stable-concept-identifier>"
   },
   "fields": {
-    "capability": "documentation|repository|database|delivery|runtime",
+    "capability": "primary capability",
+    "capabilities": ["documentation|repository|database|delivery|runtime"],
     "title": "string",
     "body": "string",
     "source_refs": ["string"],
