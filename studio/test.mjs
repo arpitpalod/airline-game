@@ -840,3 +840,22 @@ assert.equal(createInvestigationHandoff({
     findings: [{ claim: 'A row exists.', source: '', confidence: 'high', status: 'verified' }]
   })
 }).findings.length, 0, 'Evidence without source provenance is rejected.');
+
+
+let managerInvestigation = createOrchestrationState(orchestrationIds);
+managerInvestigation = transitionOrchestration(managerInvestigation, { pass: 'intake', event: 'started' });
+managerInvestigation = transitionOrchestration(managerInvestigation, { pass: 'manager_investigation', event: 'started' });
+managerInvestigation = transitionOrchestration(managerInvestigation, {
+  pass: 'manager_investigation', event: 'tool_dispatched', artifact_ref: 'search_project_documents'
+});
+managerInvestigation = transitionOrchestration(managerInvestigation, {
+  pass: 'manager_investigation', event: 'tool_returned', artifact_ref: 'search_project_documents'
+});
+managerInvestigation = transitionOrchestration(managerInvestigation, {
+  pass: 'specialist_investigation', event: 'started'
+});
+managerInvestigation = transitionOrchestration(managerInvestigation, {
+  pass: 'evidence_consolidation', event: 'completed'
+});
+assert.equal(validateOrchestrationState(managerInvestigation), true,
+  'Direct MCP investigation, specialist delegation and evidence consolidation share one transition contract.');
