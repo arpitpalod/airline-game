@@ -813,6 +813,38 @@ assert.throws(() => transitionOrchestration(singleCard, {
   pass: 'card_creation', event: 'started'
 }), /cannot transition again/);
 
+let rejectedCards = createOrchestrationState(orchestrationIds);
+rejectedCards = transitionOrchestration(rejectedCards, { pass: 'intake', event: 'started' });
+rejectedCards = transitionOrchestration(rejectedCards, { pass: 'planning', event: 'started' });
+rejectedCards = transitionOrchestration(rejectedCards, { pass: 'plan_validation', event: 'started' });
+rejectedCards = transitionOrchestration(rejectedCards, {
+  pass: 'plan_validation', event: 'validated', validation: { plan_validated: true }
+});
+rejectedCards = transitionOrchestration(rejectedCards, { pass: 'card_creation', event: 'started' });
+rejectedCards = transitionOrchestration(rejectedCards, {
+  pass: 'card_validation', event: 'rejected', detail: 'Child IDs do not match the validated plan.'
+});
+assert.equal(rejectedCards.current_pass, 'card_validation');
+assert.equal(rejectedCards.cards_validated, false);
+assert.equal(rejectedCards.last_transition.detail, 'Child IDs do not match the validated plan.',
+  'Card-validation failures retain the actionable validator error.');
+rejectedCards = transitionOrchestration(rejectedCards, {
+  pass: 'card_validation', event: 'model_pass_started'
+});
+assert.equal(rejectedCards.current_pass, 'card_validation',
+  'A rejected card proposal may continue in the same validation pass for model recovery.');
+rejectedCards = transitionOrchestration(rejectedCards, { pass: 'card_creation', event: 'started' });
+rejectedCards = transitionOrchestration(rejectedCards, {
+  pass: 'card_validation', event: 'validated', validation: { cards_validated: true }
+});
+assert.equal(rejectedCards.cards_validated, true);
+assert.equal(validateOrchestrationState(rejectedCards), true,
+  'A corrected proposal can recover from card validation and proceed to owner handoff.');
+assert.throws(() => transitionOrchestration(rejectedPlan, {
+  pass: 'card_validation', event: 'started'
+}), /Invalid orchestration handoff|Card validation must follow card creation/,
+  'Card validation cannot be entered from a rejected plan or another unrelated pass.');
+
 
 const orchestrationMigration = readFileSync(new URL('../supabase/migrations/0096_studio_chat_orchestration_state.sql', import.meta.url), 'utf8');
 assert.ok(orchestrationMigration.includes('ADD COLUMN IF NOT EXISTS orchestration_state jsonb'));

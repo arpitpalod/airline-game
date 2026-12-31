@@ -80,7 +80,7 @@ export function transitionOrchestration(state, input) {
     && input.validation?.single_card !== true) {
     throw new Error('Card creation requires a validated plan or an explicitly single-card request.');
   }
-  if (pass === 'card_validation' && state.current_pass !== 'card_creation') {
+  if (pass === 'card_validation' && state.current_pass !== pass && state.current_pass !== 'card_creation') {
     throw new Error('Card validation must follow card creation.');
   }
   if (pass === 'owner_handoff' && (state.current_pass !== 'card_validation' || state.cards_validated !== true)) {
@@ -113,6 +113,7 @@ export function transitionOrchestration(state, input) {
     to_pass: pass,
     status,
     artifact_ref: typeof input.artifact_ref === 'string' ? input.artifact_ref.slice(0, 200) : null,
+    detail: typeof input.detail === 'string' ? input.detail.slice(0, 2000) : null,
     validation: {
       plan_validated: validation.plan_validated === true,
       cards_validated: validation.cards_validated === true,

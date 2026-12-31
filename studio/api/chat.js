@@ -753,7 +753,11 @@ export default async function handler(req, res) {
             }
           }
           if (toolName === 'propose_cards' && orchestrationState?.current_pass === 'card_creation') {
-            await transition({ pass: 'card_validation', event: 'rejected' });
+            await transition({
+              pass: 'card_validation',
+              event: 'rejected',
+              detail: String(error?.message || error).slice(0, 2000)
+            });
           }
           output = 'Tool error: ' + String(error?.message || error).slice(0, 2000);
         }
