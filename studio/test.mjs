@@ -1,4 +1,4 @@
-import { CAPABILITIES, CAPABILITY_OWNER, investigationTask, finishInvestigationTask, upsertInvestigationTask } from './lib/investigation-tasks.js';
+import { draftKnowledgeFromTask, CAPABILITIES, CAPABILITY_OWNER, investigationTask, finishInvestigationTask, upsertInvestigationTask } from './lib/investigation-tasks.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
@@ -930,4 +930,15 @@ assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalida
   const checkpoint = transitionOrchestration(intake, {pass:'specialist_investigation',event:'started',task});
   assert.equal(checkpoint.investigation_tasks[0].status, 'running');
   assert.ok(validateOrchestrationState(checkpoint));
+}
+
+{
+  const task = investigationTask({task_id:'doc-1', capability:'documentation', question:'Find cabin refit rules'});
+  const finished = finishInvestigationTask(task, {status:'partial', summary:'Found a lead',
+    findings:[{claim:'Refit has a fee', source:'docs/SPEC.md', status:'verified', confidence:'high'},
+      {claim:'Refit has a fee', source:'docs/SPEC.md', status:'verified', confidence:'high'},
+      {claim:'No source', source:'', status:'unverified'}], unresolved_questions:['Check fee'], limitations:[]});
+  assert.equal(finished.knowledge_drafts.length, 1);
+  assert.equal(finished.knowledge_drafts[0].status, 'draft_unverified');
+  assert.equal(draftKnowledgeFromTask({...task, status:'blocked'}).length, 0);
 }
