@@ -102,7 +102,7 @@ export async function getConversation(id) {
       ORDER BY created_at
     `, [id]);
     const chatRequests = await client.query(`
-      SELECT r.request_id, r.status, r.created_at
+      SELECT r.request_id, r.status, r.created_at, r.orchestration_state
       FROM studio_private.chat_requests r
       JOIN studio_private.messages u
         ON u.id = r.request_id AND u.conversation_id = r.conversation_id AND u.role = 'user'
