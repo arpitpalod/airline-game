@@ -13,9 +13,10 @@ Planning and card proposals are blocked while a recorded task is incomplete.
 A task may be retried with the same identity; its question and capability
 cannot be changed under that ID.
 
-Prior completed and partial task notes are retrieved from the owner's recent
-chat-request checkpoints by capability and keyword overlap. They are supplied
-to the next investigator as historical, unverified leads. Recheck current
+Prior completed and partial task findings are retrieved from the owner's recent
+chat-request checkpoints by keyword overlap across capabilities. They are supplied
+to the next investigator as historical, unverified leads. Only documentation-capability
+tasks may turn findings into reusable knowledge drafts after the full documentation sweep. Recheck current
 sources before relying on them. This is a bounded, automatically accumulated
 working knowledge index, not a canonical rule registry or an approved memory
 entry. No raw tool output or chat transcript is indexed by this retrieval.
@@ -32,7 +33,7 @@ knowledge review before promoting reusable notes into approved documentation.
 
 ## Canonical knowledge registry contract
 
-The task checkpoint's `knowledge_entries` array is the machine-first working registry. It is distinct from the approved `memory` schema and cannot approve or overwrite project memory.
+The task checkpoint's `knowledge_entries` array is the machine-first working registry. Only documentation-capability tasks may create or revise its entries after exhaustive documentation and memory search; other capabilities contribute source-backed findings. It is distinct from the approved `memory` schema and cannot approve or overwrite project memory.
 
 ```json
 {
