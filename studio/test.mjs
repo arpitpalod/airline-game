@@ -929,6 +929,7 @@ assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalida
   const intake = transitionOrchestration(initial, {pass:'intake',event:'started'});
   const checkpoint = transitionOrchestration(intake, {pass:'specialist_investigation',event:'started',task});
   assert.equal(checkpoint.investigation_tasks[0].status, 'running');
+  assert.equal('knowledge_drafts' in checkpoint.investigation_tasks[0], false, 'The task ledger must not duplicate the top-level knowledge registry.');
   assert.ok(validateOrchestrationState(checkpoint));
 }
 
@@ -978,8 +979,9 @@ assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalida
   assert.equal(registry[0].revision_history.length, 2);
   assert.match(registry[0].revision_history[0].body, /one crore$/);
   assert.match(registry[0].body, /per-seat charge$/);
-  assert.throws(()=>upsertKnowledgeEntries(registry, Array.from({length:1},()=>null).concat(
-    Array.from({length:200},(_,i)=>({entry_id:'e'+i,knowledge_key:'k'+i,body:'b',source_refs:[],task_ids:[]})))), /full/);
+  const fullRegistry = Array.from({length:24},(_,i)=>({entry_id:'e'+i,knowledge_key:'k'+i,body:'b',source_refs:[],task_ids:[]}));
+  assert.equal(upsertKnowledgeEntries(fullRegistry,[{entry_id:'overflow',knowledge_key:'overflow',body:'b',source_refs:[],task_ids:[]}]).length,24,
+    'Registry overflow must not block investigation; task findings remain the recoverable source.');
   const initial = createOrchestrationState({requestId:'33333333-3333-4333-8333-333333333333', conversationId:'44444444-4444-4444-8444-444444444444'});
   const started = transitionOrchestration(initial,{pass:'intake',event:'started'});
   const checkpoint = transitionOrchestration(started,{pass:'specialist_investigation',event:'started',knowledge_entries:first});
