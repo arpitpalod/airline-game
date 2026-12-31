@@ -26,10 +26,9 @@ entry. No raw tool output or chat transcript is indexed by this retrieval.
 The existing four-task request limit and five-pass investigator limit remain.
 A later request can reuse notes, but does not automatically resume the old
 execution. There is no automatic modification of repository documentation,
-owner-approved memory, or the game specification. Existing project memory
-approval rules remain in force. A future phase should add source-version
-invalidation, structured evidence requirements, explicit resume and draft
-knowledge review before promoting reusable notes into approved documentation.
+project memory, or the game specification. A future phase should add
+source-version invalidation, structured evidence requirements and explicit
+execution resume.
 
 ## Canonical knowledge registry contract
 
@@ -67,14 +66,13 @@ The task checkpoint's `knowledge_entries` array is the machine-first working reg
     "existing_match": "update_in_place",
     "source_match": "merge_source_refs",
     "changed_body": "append_revision_same_entry",
-    "new_entry": "only_for_genuinely_new_concept",
-    "approved_memory": "immutable_to_ai"
+    "new_entry": "only_for_genuinely_new_concept"
   }
 }
 ```
 
-Before any knowledge write, search the relevant document catalogue, project-memory entries, source files, and prior task knowledge. Inspect candidate matches in context. Reuse the existing `entry_id` or `concept_key`; do not mint a new identity for a paraphrase or a new source. When a source adds support, merge its reference. When the claim changes, append a revision to the same draft entry. If an approved memory item needs changing, create a linked revision draft using `supersedes`; never mutate the approved item.
+Before any knowledge write, search the relevant document catalogue, project-memory entries, source files, and prior task knowledge. Inspect candidate matches in context. Reuse the existing `entry_id` or `concept_key`; do not mint a new identity for a paraphrase or a new source. When a source adds support, merge its reference. When the claim changes, append a revision to the same draft entry. Project-memory entries may be updated in place using the same identity and provenance rules; do not create a parallel entry for an existing concept.
 
 ## Draft knowledge extraction
 
-Completed and partial task findings feed the top-level, bounded `knowledge_entries` registry. Task findings remain the recoverable source; derived candidates are not duplicated inside each task record. Registry overflow does not block investigation: omitted candidates can be re-derived from task findings during retrieval. Entries remain `draft_unverified`, not approved memory, verified documentation, or proof of source contents. No automatic write to the repository or approved memory occurs. A review/promotion UI and source-version verification are still required before these drafts can become approved memory.
+Completed and partial task findings feed the top-level, bounded `knowledge_entries` registry. Task findings remain the recoverable source; derived candidates are not duplicated inside each task record. Registry overflow does not block investigation: omitted candidates can be re-derived from task findings during retrieval. Entries remain `draft_unverified`, not approved memory, verified documentation, or proof of source contents. No automatic write to the repository or approved memory occurs. Source-version verification is still required before these drafts can be treated as verified knowledge.
