@@ -19,7 +19,7 @@ const NEXT = Object.freeze({
   manager_investigation: new Set(['manager_investigation', 'specialist_investigation', 'evidence_consolidation', 'planning', 'questionnaire', 'card_creation', 'response']),
   specialist_investigation: new Set(['specialist_investigation', 'manager_investigation', 'evidence_consolidation', 'planning', 'questionnaire', 'card_creation', 'response']),
   evidence_consolidation: new Set(['manager_investigation', 'specialist_investigation', 'planning', 'questionnaire', 'card_creation', 'response']),
-  planning: new Set(['specialist_investigation', 'evidence_consolidation', 'questionnaire', 'plan_validation', 'card_creation', 'response']),
+  planning: new Set(['manager_investigation', 'specialist_investigation', 'evidence_consolidation', 'questionnaire', 'plan_validation', 'card_creation', 'response']),
   plan_validation: new Set(['planning', 'manager_investigation', 'specialist_investigation', 'evidence_consolidation', 'card_creation', 'response', 'blocked']),
   card_creation: new Set(['card_validation', 'response', 'blocked']),
   card_validation: new Set(['card_creation', 'owner_handoff', 'response', 'blocked']),
