@@ -60,7 +60,7 @@ export function draftKnowledgeFromTask(task) {
     const suppliedKey = normalise(finding.concept_key || finding.entry_id);
     const identity = suppliedKey || normalise(claim);
     if (!identity) continue;
-    const knowledge_key = task.capability + ':' + identity;
+    const knowledge_key = suppliedKey ? 'concept:' + suppliedKey : 'claim:' + identity;
     const entry_id = finding.entry_id || 'knowledge-' + digest(knowledge_key).slice(0,24);
     const existing = byKey.get(knowledge_key);
     if (existing) {
@@ -90,7 +90,7 @@ export function upsertKnowledgeEntries(existing = [], incoming = []) {
     revision_history:[...(entry.revision_history || [])]}));
   for (const candidate of incoming) {
     if (!candidate?.knowledge_key || !candidate?.entry_id || !candidate?.body) continue;
-    let index = entries.findIndex(entry => entry.entry_id === candidate.entry_id || entry.knowledge_key === candidate.knowledge_key);
+    let index = entries.findIndex(entry => entry.entry_id === candidate.entry_id || entry.knowledge_key === candidate.knowledge_key || (entry.concept_key && normalise(entry.concept_key) === normalise(candidate.concept_key)));
     if (index < 0) {
       if (entries.length >= 24) continue; // Findings remain in the task record and can be re-derived during retrieval.
       entries.push({...candidate});
