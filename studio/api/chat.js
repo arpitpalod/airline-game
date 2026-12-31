@@ -764,6 +764,7 @@ export default async function handler(req, res) {
         return await finish('complete', { reply: 'Build-plan validation failed three times. No cards were proposed or saved. Please review the dependency errors and retry with consistent child IDs.', cost, cost_unknown: costUnknown, cards: [], questions: null });
       }
       if (questions) return await finish('complete', { reply: questions.introduction, cost, cost_unknown: costUnknown, cards: [], questions });
+      if (cards.length) return await finish('complete', { reply: 'Here are the cards. Review them below before adding them to the backlog.', cost, cost_unknown: costUnknown, cards, questions: null });
     }
     return await finish('complete', { reply: cards.length ? 'Here are the cards.' : 'I read too much without finishing. Ask a narrower question.', cost, cost_unknown: costUnknown, cards, questions });
   } catch (error) {
