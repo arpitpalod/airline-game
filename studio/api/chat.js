@@ -104,7 +104,7 @@ const specialistTool = {
   type: 'function',
   function: {
     name: 'investigate_capability',
-    description: 'Delegate a focused, read-only investigation to one specialist. Returns evidence and source provenance; it cannot modify the project.',
+    description: 'Run one independently tracked read-only investigation task using the required capability. Prior task notes are retrieved as unverified leads.',
     parameters: {
       type: 'object',
       properties: {
@@ -724,6 +724,8 @@ export default async function handler(req, res) {
             await transition({ pass: 'evidence_consolidation', event: 'completed', task:finished });
             output = JSON.stringify({task:finished, handoff:JSON.parse(output), prior_notes_used:leads.length});
           } else if (toolName === 'propose_cards') {
+            const incomplete = (orchestrationState.investigation_tasks || []).filter(t => t.status !== 'completed');
+            if (incomplete.length) throw new Error('Investigation tasks remain incomplete: ' + incomplete.map(t => t.task_id).join(', ') + '. Resolve or explicitly report blockers to the owner before proposing cards.');
             if (message.tool_calls.length !== 1) throw new Error('A card proposal must be a separate model pass after all investigations and plan validation have returned their results.');
             const proposedCount = Array.isArray(args.cards) ? args.cards.length : 0;
             await transition({ pass: 'card_creation', event: 'started', validation: { single_card: proposedCount === 1 } });
@@ -735,6 +737,8 @@ export default async function handler(req, res) {
             output = 'Build cards have been presented to the owner for review. Nothing has been saved yet.';
           } else {
             if (toolName.endsWith('__validate_build_plan')) {
+              const incomplete = (orchestrationState.investigation_tasks || []).filter(t => t.status !== 'completed');
+              if (incomplete.length) throw new Error('Investigation tasks remain incomplete: ' + incomplete.map(t => t.task_id).join(', ') + '.');
               await transition({ pass: 'planning', event: 'started' });
               await transition({ pass: 'plan_validation', event: 'started' });
             } else if (orchestrationState.current_pass !== 'manager_investigation') {
