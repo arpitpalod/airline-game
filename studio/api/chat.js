@@ -191,7 +191,7 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
     }
     await recordUsage(data);
     const rawMessage = data.choices[0].message || {};
-    const parsedCalls = normaliseModelToolCalls(rawMessage);
+    const parsedCalls = normaliseModelToolCalls(rawMessage, d);
     if (parsedCalls.error) throw new Error(investigator + ' investigator returned an invalid structured tool call: ' + parsedCalls.error);
     const message = parsedCalls.toolCalls.length
       ? { ...rawMessage, ...(parsedCalls.detected ? { content: null } : {}), tool_calls: parsedCalls.toolCalls }
