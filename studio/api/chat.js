@@ -7,6 +7,8 @@ import { getStudioModel, resolveStudioModelRef, calculateModelCostInr, recordStu
 import { claimStudioChatRequest, completeStudioChatRequest } from '../lib/history.js';
 import { normaliseMessages } from '../lib/history-validation.js';
 import { normaliseModelToolCalls } from '../lib/model-tool-calls.js';
+import { createOrchestrationState, transitionOrchestration } from '../lib/orchestration-contract.js';
+import { persistStudioChatOrchestration } from '../lib/history.js';
 
 export const config = { maxDuration: 300 };
 
@@ -430,7 +432,15 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
       console.error('Could not persist Studio chat usage:', String(error?.message || error));
     }
   }
-  const call = data.choices[0].message?.tool_calls?.find(c => c.function?.name === 'propose_cards');
+  const rawMessage = data.choices[0].message || {};
+  const normalised = normaliseModelToolCalls(rawMessage, data);
+  if (normalised.error) {
+    const error = new Error('The model returned an invalid structured card handoff: ' + normalised.error);
+    error.costUnknown = costUnknown;
+    error.costInr = usageCost?.total_inr || 0;
+    throw error;
+  }
+  const call = normalised.toolCalls.find(c => c.function?.name === 'propose_cards');
   if (!call) {
     const error = new Error('The model did not return a structured build card. No automatic retry was made.');
     error.costUnknown = costUnknown;
@@ -488,9 +498,24 @@ export default async function handler(req, res) {
   const progress = (label, detail = '') => sendEvent(res, 'activity', { label, detail, at: Date.now() });
   let mcpClients = [];
   let requestId = null, conversationId = null, requestClaimed = false;
+  let orchestrationState = null;
+  const transition = async input => {
+    if (!orchestrationState) return null;
+    orchestrationState = transitionOrchestration(orchestrationState, input);
+    await persistStudioChatOrchestration(requestId, conversationId, orchestrationState);
+    progress('Orchestration · ' + input.pass, input.event + ' · #' + orchestrationState.sequence);
+    return orchestrationState.last_transition;
+  };
   const deadline = Date.now() + 270_000;
 
   const finish = async (event, data) => {
+    if (orchestrationState && !['completed', 'failed', 'blocked'].includes(orchestrationState.status)) {
+      if (event === 'failure') {
+        await transition({ pass: orchestrationState.current_pass || 'intake', event: 'failed', status: 'failed' });
+      } else if (orchestrationState.status === 'active') {
+        await transition({ pass: 'response', event: 'completed', status: 'completed' });
+      }
+    }
     if (requestClaimed) {
       await completeStudioChatRequest(requestId, conversationId, { event, data });
       requestClaimed = false;
@@ -519,6 +544,8 @@ export default async function handler(req, res) {
       return res.end();
     }
     requestClaimed = true;
+    orchestrationState = createOrchestrationState({ requestId, conversationId });
+    await transition({ pass: 'intake', event: 'started' });
 
     const resolvedModelRef = await resolveStudioModelRef(model || 'default', 'chat');
     const modelConfig = await getStudioModel(resolvedModelRef, { mode: 'chat' });
@@ -597,6 +624,7 @@ export default async function handler(req, res) {
       if (!message.tool_calls?.length) {
         if (!cards.length && !questions && validatedBuildPlan) {
           try {
+            await transition({ pass: 'card_creation', event: 'started' });
             progress('Converting validated plan into cards', 'One structured follow-up inference using the selected Chat model; usage is metered.');
             const recovered = await recoverExplicitCardProposal(
               modelConfig, chat, message,
@@ -604,6 +632,8 @@ export default async function handler(req, res) {
               validatedBuildPlan, deadline
             );
             cards = recovered.cards;
+            await transition({ pass: 'card_validation', event: 'validated', validation: { cards_validated: true } });
+            await transition({ pass: 'owner_handoff', event: 'awaiting_approval', status: 'awaiting_owner' });
             cost += recovered.cost;
             costUnknown ||= recovered.cost_unknown;
             return await finish('complete', {
@@ -618,9 +648,12 @@ export default async function handler(req, res) {
           }
         }
         if (!cards.length && !questions && /(?:create|make|draft|propose) (?:a )?build card|add (?:this|it|the card) (?:to|into) (?:the )?backlog|build card:/i.test(String([...messages].reverse().find(m => m?.role === 'user')?.content || ''))) {
+          await transition({ pass: 'card_creation', event: 'started', validation: { single_card: true } });
           progress('Converting request into a card', 'One structured follow-up inference using the selected Chat model; usage is metered.');
           const recovered = await recoverExplicitCardProposal(modelConfig, chat, message, null, null, deadline);
           cards = recovered.cards;
+          await transition({ pass: 'card_validation', event: 'validated', validation: { cards_validated: true } });
+          await transition({ pass: 'owner_handoff', event: 'awaiting_approval', status: 'awaiting_owner' });
           cost += recovered.cost;
           costUnknown ||= recovered.cost_unknown;
           return await finish('complete', { reply: message.content?.trim() || 'I have converted your request into a structured build card. Review it below before adding it to the backlog.', cost, cost_unknown: costUnknown, cards, questions });
@@ -652,22 +685,33 @@ export default async function handler(req, res) {
           if (toolName === 'propose_questions') {
             if (message.tool_calls.length !== 1) throw new Error('A questionnaire must be the only tool action in a model pass. Complete it before any other action.');
             questions = validateQuestionnaire(args);
+            await transition({ pass: 'questionnaire', event: 'awaiting_answer', status: 'awaiting_input' });
             output = 'The complete feature questionnaire has been presented. Wait for the owner answers before proposing build cards.';
           } else if (toolName === 'investigate_specialist') {
             if (specialistCalls >= 4) throw new Error('This request has reached the four-investigation delegation limit. Synthesize the evidence already collected or ask the owner to narrow the next question.');
             specialistCalls++;
+            await transition({ pass: 'specialist_investigation', event: 'started' });
             output = await runSpecialistInvestigation({
               ...args, modelConfig, registry, recordUsage, progress,
               browserInspectionEnabled: args.investigator === 'game' && browserInspectionEnabled === true,
               deadline
             });
+            await transition({ pass: 'evidence_consolidation', event: 'completed' });
           } else if (toolName === 'propose_cards') {
             if (message.tool_calls.length !== 1) throw new Error('A card proposal must be a separate model pass after all investigations and plan validation have returned their results.');
+            const proposedCount = Array.isArray(args.cards) ? args.cards.length : 0;
+            await transition({ pass: 'card_creation', event: 'started', validation: { single_card: proposedCount === 1 } });
             const proposed = cardTool(toolName, args, planValidatedBeforeThisTurn);
             if (!proposed) throw new Error('The model supplied an invalid card proposal.');
             cards = proposed;
+            await transition({ pass: 'card_validation', event: 'validated', validation: { cards_validated: true } });
+            await transition({ pass: 'owner_handoff', event: 'awaiting_approval', status: 'awaiting_owner' });
             output = 'Build cards have been presented to the owner for review. Nothing has been saved yet.';
           } else {
+            if (toolName.endsWith('__validate_build_plan')) {
+              await transition({ pass: 'planning', event: 'started' });
+              await transition({ pass: 'plan_validation', event: 'started' });
+            }
             const target = registry.targets.get(toolName);
             if (!target) throw new Error('Unknown MCP tool: ' + toolName);
             const result = await target.client.callTool({ name: target.toolName, arguments: args });
@@ -675,9 +719,11 @@ export default async function handler(req, res) {
               if (isSuccessfulBuildPlanValidation(result)) {
                 validatedBuildPlan = structuredClone(args.plan);
                 buildPlanValidationFailures = 0;
+                await transition({ pass: 'plan_validation', event: 'validated', validation: { plan_validated: true } });
               } else {
                 validatedBuildPlan = null;
                 buildPlanValidationFailures++;
+                await transition({ pass: 'plan_validation', event: 'rejected' });
               }
             }
             output = toolText(result);
@@ -686,6 +732,12 @@ export default async function handler(req, res) {
           if (toolName.endsWith('__validate_build_plan')) {
             validatedBuildPlan = null;
             buildPlanValidationFailures++;
+            if (orchestrationState?.current_pass === 'plan_validation' && orchestrationState.status === 'active') {
+              await transition({ pass: 'plan_validation', event: 'rejected' });
+            }
+          }
+          if (toolName === 'propose_cards' && orchestrationState?.current_pass === 'card_creation') {
+            await transition({ pass: 'card_validation', event: 'rejected' });
           }
           output = 'Tool error: ' + String(error?.message || error).slice(0, 2000);
         }
