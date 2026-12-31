@@ -37,6 +37,8 @@ The task checkpoint's `knowledge_entries` array is the machine-first working reg
 ```json
 {
   "schema_version": 1,
+  "max_entries": 24,
+  "overflow_policy": "retain_findings_in_task_and_rederive_on_retrieval",
   "identity": {
     "entry_id": "knowledge-<sha256-prefix>",
     "knowledge_key": "<capability>:<canonical-concept-key>",
