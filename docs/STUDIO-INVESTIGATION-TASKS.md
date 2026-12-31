@@ -52,6 +52,8 @@ The task checkpoint's `knowledge_entries` array is the machine-first working reg
     "body": "string",
     "source_refs": ["string"],
     "task_ids": ["string"],
+    "created_at": "ISO-8601|null",
+    "updated_at": "ISO-8601|null",
     "status": "draft_unverified",
     "reported_status": "verified|inferred|conflicting|unverified",
     "revision": 1,
