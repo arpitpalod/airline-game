@@ -578,6 +578,7 @@ export default async function handler(req, res) {
 
     for (let turn = 0; turn < 8; turn++) {
       boundToolTranscript(chat, 75_000);
+      await transition({ pass: orchestrationState.current_pass || 'intake', event: 'model_pass_started' });
       progress('Thinking with the selected model', 'Pass ' + (turn + 1) + ' of 8 · ' + model);
       const requestStarted = Date.now();
       let r;
@@ -712,6 +713,7 @@ export default async function handler(req, res) {
               await transition({ pass: 'planning', event: 'started' });
               await transition({ pass: 'plan_validation', event: 'started' });
             }
+            await transition({ pass: orchestrationState.current_pass, event: 'tool_dispatched', artifact_ref: toolName });
             const target = registry.targets.get(toolName);
             if (!target) throw new Error('Unknown MCP tool: ' + toolName);
             const result = await target.client.callTool({ name: target.toolName, arguments: args });
@@ -727,6 +729,7 @@ export default async function handler(req, res) {
               }
             }
             output = toolText(result);
+            await transition({ pass: orchestrationState.current_pass, event: 'tool_returned', artifact_ref: toolName });
           }
         } catch (error) {
           if (toolName.endsWith('__validate_build_plan')) {
