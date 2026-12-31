@@ -20,11 +20,20 @@ Categories: business rule, architecture, technical decision, product decision, d
 ## Status
 
 draft -> approved -> superseded or archived. A draft may also be rejected (archived).
-- AI can only create drafts. Only the owner's tap approves.
-- An approved entry is never edited by AI. A change is a new draft that supersedes it.
+- AI may create a draft or update an existing matching draft in place; it must search by concept, stable ID, title, category and source before creating. Revisions append a new immutable version to the same draft entry; they do not create a second entry for the same concept.
+- An approved entry is never edited by AI. A change is a revision draft linked to the approved entry by `supersedes`; only the owner's tap approves.
 - Approving the new one marks the old one superseded, in the same step.
 - An entry cannot be approved without a source.
 - Nothing is deleted.
+
+## Draft identity and update-in-place
+
+- `entries.id` is the stable identity of a knowledge concept; updates to a draft retain it.
+- `versions` is append-only. A draft update adds a version and advances `current_version`; it does not create a duplicate entry.
+- Merge new source references into the existing entry. Do not create a second source or relation row when the same relationship already exists.
+- Resolve matches using category, canonical concept key, stable ID, title/aliases, body and provenance. Exact-text matching alone is insufficient; uncertain matches require review before creation.
+- A genuinely new concept receives a new entry ID. A new source, investigation, agent or paraphrase alone does not establish a new concept.
+- Approved entries and their versions remain immutable to AI. Propose a separate revision draft and a single `supersedes` relation; the owner approves it.
 
 ## Who can do what
 
