@@ -112,6 +112,45 @@ function parseTaggedJson(source) {
   return null;
 }
 
+
+function parseOtherTaggedFormats(source) {
+  // DeepSeek's token-delimited format: tool separator, tool name, JSON args.
+  const deepSeek = source.replace(/▁/g, '_');
+  const deepSeekBlock = deepSeek.match(/<\|tool_calls_begin\|>([\s\S]*?)<\|tool_calls_end\|>/i);
+  if (deepSeekBlock) {
+    const segments = deepSeekBlock[1].split(/<\|tool_sep\|>/i).filter(Boolean);
+    return segments.map((segment, index) => {
+      const split = segment.match(/^\s*([^\s<]+)\s*<\|tool_args_begin\|>([\s\S]*)$/i);
+      if (!split) throw new Error('A DeepSeek token-delimited tool call was incomplete.');
+      let args;
+      try { args = JSON.parse(split[2].trim()); }
+      catch { throw new Error('A DeepSeek token-delimited tool-call payload was not valid JSON.'); }
+      return makeCall(split[1], args, null, index);
+    });
+  }
+
+  // Mistral serialises one or more calls after [TOOL_CALLS].
+  const mistral = source.match(/\[TOOL_CALLS\]\s*([\s\S]*?)\s*$/i);
+  if (mistral) {
+    let payload;
+    try { payload = JSON.parse(mistral[1].trim()); }
+    catch { throw new Error('The Mistral TOOL_CALLS payload was not valid JSON.'); }
+    return normaliseCallArray(Array.isArray(payload) ? payload : [payload], 'Mistral TOOL_CALLS');
+  }
+
+  // Hermes-style assistant-to-tool messages embedded in a text completion.
+  const hermesPattern = /<\|im_start\|>assistant\s+to=([^\s<]+)[^\n<]*?(?:<\|json\|>)?([\s\S]*?)<\|im_end\|>/gi;
+  const hermesCalls = [];
+  let match;
+  while ((match = hermesPattern.exec(source))) {
+    let args;
+    try { args = JSON.parse(match[2].trim()); }
+    catch { throw new Error('A Hermes-style tool-call payload was not valid JSON.'); }
+    hermesCalls.push(makeCall(match[1], args, null, hermesCalls.length));
+  }
+  return hermesCalls.length ? hermesCalls : null;
+}
+
 function callsFromBlocks(blocks) {
   if (!Array.isArray(blocks)) return null;
   const calls = blocks.filter(block => plainObject(block) &&
@@ -175,6 +214,8 @@ export function normaliseModelToolCalls(message, response = null) {
     if (dsml) return { toolCalls: dsml, detected: true, error: null };
     const tagged = parseTaggedJson(cleaned);
     if (tagged) return { toolCalls: tagged, detected: true, error: null };
+    const otherTagged = parseOtherTaggedFormats(cleaned);
+    if (otherTagged) return { toolCalls: otherTagged, detected: true, error: null };
     return { toolCalls: [], detected: false, error: null };
   } catch (error) {
     return { toolCalls: [], detected: true, error: String(error?.message || error) };
