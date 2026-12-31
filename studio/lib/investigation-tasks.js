@@ -26,7 +26,8 @@ export function finishInvestigationTask(task, handoff) {
   const status = handoff?.status === 'complete' && handoff.findings?.length &&
     !handoff.unresolved_questions?.length && !handoff.limitations?.length ? 'completed'
     : handoff?.status === 'no_findings' ? 'blocked' : 'partial';
-  const result = {...task, status, summary:bounded(handoff?.summary, 1200),
+  const completed_at = new Date().toISOString();
+  const result = {...task, status, completed_at, summary:bounded(handoff?.summary, 1200),
     findings:(handoff?.findings || []).slice(0,12).map(f=>({
       claim:bounded(f.claim,600), source:bounded(f.source,400),
       concept_key:bounded(f.concept_key,160), entry_id:bounded(f.entry_id,100),
@@ -71,6 +72,7 @@ export function draftKnowledgeFromTask(task) {
       entry_id, knowledge_key, concept_key: finding.concept_key || identity,
       capability:task.capability, capabilities:[task.capability], title:task.question.slice(0,140), body:claim,
       source_refs:[source], task_ids:[task.task_id], status:'draft_unverified',
+      created_at:task.completed_at || null, updated_at:task.completed_at || null,
       reported_status:finding.reported_status || 'unverified', revision:1,
       revision_history:[{revision:1,body:claim,source_refs:[source],task_id:task.task_id}]
     });
@@ -105,6 +107,7 @@ export function upsertKnowledgeEntries(existing = [], incoming = []) {
     const history = [...(prior.revision_history || [])];
     if (changed) history.push({revision:revision+1,body:candidate.body,source_refs:candidate.source_refs || [],task_id:candidate.task_ids?.[0] || null});
     entries[index] = {...prior, title:candidate.title || prior.title, body:candidate.body,
+      created_at:prior.created_at || candidate.created_at || null,
       source_refs:sources, task_ids:taskIds, capabilities, status:'draft_unverified',
       reported_status:candidate.reported_status || prior.reported_status,
       revision:changed ? revision+1 : revision,
