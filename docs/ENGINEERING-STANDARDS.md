@@ -10,12 +10,9 @@ These are the repository-wide engineering rules for every Studio build. They are
 - If documentation, source code and live schema disagree, identify the discrepancy and its evidence.
 
 ## Documentation and knowledge maintenance
-- Search the existing canonical documentation, project-memory entries, code/specification sources and prior investigation registry for the same concept before creating or appending an entry. Search by subject, aliases, stable identifier, source path and relevant section; inspect the matching entry, not just search snippets.
-- Prefer update-in-place. Reuse the existing document, section, task, evidence record or draft-memory entry and preserve its stable identifier. Add new information to the existing record, merge additional provenance/source references, and retain an append-only revision history where the artifact contract requires history.
-- Create a new entry only when the concept is genuinely new or the existing artifact's identity is materially different. Similar wording, a new investigation, a new agent, or a new source is not by itself a reason to create another entry.
-- For uncertain semantic matches, record the candidate match and resolve identity before writing; do not create a duplicate merely because exact text differs.
+- **DOC-CANONICAL-001 — Documentation reuse and deduplication:** This section is the single canonical policy for repository documentation and knowledge maintenance. Search the complete relevant document catalogue, project-memory entries, code/specification sources and prior investigation registry by subject, aliases, stable identifiers, source paths and relevant sections; inspect matches in context. Prefer updating the existing canonical document, section, task or knowledge entry in place, preserving stable identity and merging provenance. Create a new concept only when no semantically equivalent entry exists; a new source, investigation, agent or paraphrase is not sufficient. Resolve uncertain matches before writing. Cross-reference this policy by ID instead of copying it into other instructions or documents.
+- Retain artifact-specific revision history and provenance where required; do not create parallel records merely to preserve another copy of the same information.
 - Keep canonical artifacts machine-first: explicit schema/version, stable IDs, typed fields, provenance, source version, verification state, timestamps and relationships. Human-readable summaries are secondary projections.
-- Preserve the project-memory approval boundary: AI may update draft entries through versioned changes, but must never mutate approved entries. Propose a revision draft linked by `supersedes`; owner approval remains the only promotion path.
 
 ## Requirements and decisions
 - Implement the owner's stated outcome and acceptance criteria; do not invent product behaviour, business rules, formulas, prices, revenue assumptions or data definitions.
