@@ -481,6 +481,25 @@ const explicitTokenToolCall = normaliseModelToolCalls({ content:
 assert.equal(explicitTokenToolCall.toolCalls[0].function.name, 'propose_questions');
 assert.deepEqual(JSON.parse(explicitTokenToolCall.toolCalls[0].function.arguments), questionnaireArgs);
 
+const deepSeekV3ToolCall = normaliseModelToolCalls({ content:
+  '<｜tool▁calls▁begin｜><｜tool▁sep｜>propose_questions<｜tool▁args▁begin｜>' +
+  JSON.stringify(questionnaireArgs) + '<｜tool▁calls▁end｜>'
+});
+assert.equal(deepSeekV3ToolCall.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(deepSeekV3ToolCall.toolCalls[0].function.arguments), questionnaireArgs);
+
+const mistralToolCall = normaliseModelToolCalls({ content:
+  '[TOOL_CALLS] ' + JSON.stringify([{ name: 'propose_questions', arguments: questionnaireArgs }])
+});
+assert.equal(mistralToolCall.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(mistralToolCall.toolCalls[0].function.arguments), questionnaireArgs);
+
+const hermesToolCall = normaliseModelToolCalls({ content:
+  '<|im_start|>assistant to=propose_questions<|json|>' + JSON.stringify(questionnaireArgs) + '<|im_end|>'
+});
+assert.equal(hermesToolCall.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(hermesToolCall.toolCalls[0].function.arguments), questionnaireArgs);
+
 assert.equal(normaliseModelToolCalls({ content: 'A normal assistant answer.' }).detected, false,
   'Ordinary assistant prose must not be mistaken for a tool call.');
 const malformedDsml = normaliseModelToolCalls({
