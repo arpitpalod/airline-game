@@ -1,3 +1,5 @@
+import { CAPABILITIES, CAPABILITY_OWNER, investigationTask, finishInvestigationTask, upsertInvestigationTask } from '../lib/investigation-tasks.js';
+import { findPriorInvestigationTasks } from '../lib/history.js';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { guard } from '../lib/core.js';
 import { tidy } from '../lib/cards.js';
@@ -13,7 +15,8 @@ export const config = { maxDuration: 300 };
 
 const SYSTEM = `You are the Manager / Architect for the Airline Game Studio. The owner expects technical, evidence-led investigation and concise synthesis.
 
-You orchestrate specialist investigators as tools. Delegate selectively:
+You orchestrate capability-based investigation tasks. Choose the capability needed, not a specialist name. Decompose complex investigations into independently trackable tasks with stable task_id and focused question. Capabilities: documentation, repository, database, delivery, runtime. Reuse prior task notes as leads only; verify against current sources. A partial task can be retried with the same task_id, capability and question; specify missing evidence in the question initially. Do not claim completion when required evidence is missing. Report blockers and ask the owner when needed. Runtime is optional and requires explicit browser enablement.
+Delegate selectively:
 - rules: authoritative game rules, engineering standards, owner decisions, and project documentation.
 - data: live PostgreSQL schema, business dictionary, relationships, and bounded live records.
 - project: GitHub issues, pull requests, repository structure, build artefacts and workflow history.
@@ -27,7 +30,7 @@ Before proposing cards, read docs/ENGINEERING-STANDARDS.md and apply it as canon
 
 For new or materially underspecified feature requests, investigate first, then call propose_questions exactly once with one compact questionnaire containing all feature-specific decisions needed and all material decisions. Do not propose cards in that turn. After answers, ask targeted follow-ups only for remaining material ambiguity; when sufficiently specified, call propose_cards. If the request is already specified or a direct questionnaire follow-up, do not restart the questionnaire or intake. When the owner answers a questionnaire, preserve each answer together with its question. Treat any free-text instruction entered for a question as authoritative owner direction: it may add constraints, clarify intent, or explicitly override the selected radio/checkbox option. Do not discard, summarise away, or silently contradict written instructions; if they are materially ambiguous, ask a targeted follow-up.
 
-Delegate at most four specialist investigations per user request; each specialist is independently bounded to five model/tool passes. For every child, both the validated plan and its proposal must contain the same explicit, non-empty repository-relative allowed_files array. Copy objective, deliverable, acceptance criteria, file scope, estimate, dependency identifiers and child order unchanged from the validated plan into its card. For master plans, assign every child a unique stable id and preserve exact dependency identifiers. Validate through airline_project__validate_build_plan in one model pass, then propose cards in a separate pass after seeing the validation result. Default child/master build caps are ₹23.393125 / ₹46.78625. Chat inference is separately accounted in INR; specialist calls use the same selected Chat model and existing usage ledger. No new hard spending ceiling is imposed on specialist investigations.
+Delegate at most four capability investigation tasks per user request; each task is independently bounded to five model/tool passes. Use the task ledger and prior evidence leads to avoid repeating work. A partial or blocked result is not completion. For every child, both the validated plan and its proposal must contain the same explicit, non-empty repository-relative allowed_files array. Copy objective, deliverable, acceptance criteria, file scope, estimate, dependency identifiers and child order unchanged from the validated plan into its card. For master plans, assign every child a unique stable id and preserve exact dependency identifiers. Validate through airline_project__validate_build_plan in one model pass, then propose cards in a separate pass after seeing the validation result. Default child/master build caps are ₹23.393125 / ₹46.78625. Chat inference is separately accounted in INR; specialist calls use the same selected Chat model and existing usage ledger. No new hard spending ceiling is imposed on specialist investigations.
 
 When the owner explicitly supplies a build card, asks to create one, or asks to add work to backlog, you MUST call propose_cards. Never claim a proposal has been saved. Report unavailable tools and uninspected sources plainly.`;
 
@@ -100,15 +103,16 @@ const proposeQuestionsTool = {
 const specialistTool = {
   type: 'function',
   function: {
-    name: 'investigate_specialist',
+    name: 'investigate_capability',
     description: 'Delegate a focused, read-only investigation to one specialist. Returns evidence and source provenance; it cannot modify the project.',
     parameters: {
       type: 'object',
       properties: {
-        investigator: { type: 'string', enum: ['rules', 'data', 'project', 'game'] },
+        task_id: { type: 'string', description: 'Stable task identifier; reuse for follow-up of the same question.' },
+        capability: { type: 'string', enum: Object.keys(CAPABILITIES) },
         question: { type: 'string', minLength: 8, maxLength: 3000 }
       },
-      required: ['investigator', 'question']
+      required: ['task_id', 'capability', 'question']
     }
   }
 };
@@ -138,11 +142,11 @@ function modelToolFromMcp(server, tool) {
   };
 }
 
-async function runSpecialistInvestigation({ investigator, question, modelConfig, registry, recordUsage, progress, browserInspectionEnabled = false, deadline = Date.now() + 240_000 }) {
+async function runSpecialistInvestigation({ investigator, capability, question, modelConfig, registry, recordUsage, progress, browserInspectionEnabled = false, deadline = Date.now() + 240_000 }) {
   if (investigator === 'game' && browserInspectionEnabled !== true) {
     return JSON.stringify(createInvestigationHandoff({ investigator, content: 'DISABLED: Production browser inspection is OFF in the Studio toolbar. No browser session was created and no Vercel Sandbox was started. Turn Browser ON only when you explicitly want a live Production inspection.' }));
   }
-  const allowed = new Set(SPECIALIST_TOOL_ALLOWLIST[investigator] || []);
+  const allowed = new Set(CAPABILITIES[capability] || []);
   const tools = registry.discovered
     .filter(item => allowed.has(item.tool.name))
     .map(item => modelToolFromMcp({ name: 'airline_project' }, item.tool));
@@ -699,16 +703,26 @@ export default async function handler(req, res) {
             questions = validateQuestionnaire(args);
             await transition({ pass: 'questionnaire', event: 'awaiting_answer', status: 'awaiting_input' });
             output = 'The complete feature questionnaire has been presented. Wait for the owner answers before proposing build cards.';
-          } else if (toolName === 'investigate_specialist') {
+          } else if (toolName === 'investigate_capability') {
             if (specialistCalls >= 4) throw new Error('This request has reached the four-investigation delegation limit. Synthesize the evidence already collected or ask the owner to narrow the next question.');
+            const task = investigationTask(args);
+            upsertInvestigationTask(orchestrationState.investigation_tasks || [], task);
             specialistCalls++;
-            await transition({ pass: 'specialist_investigation', event: 'started' });
+            await transition({ pass: 'specialist_investigation', event: 'started', task });
+            let leads = [];
+            try { leads = await findPriorInvestigationTasks({capability:task.capability, question:task.question, requestId}); }
+            catch { progress('Prior investigation notes unavailable', 'Continuing with current sources.'); }
+            const investigator = CAPABILITY_OWNER[task.capability];
             output = await runSpecialistInvestigation({
-              ...args, modelConfig, registry, recordUsage, progress,
-              browserInspectionEnabled: args.investigator === 'game' && browserInspectionEnabled === true,
+              investigator, capability:task.capability,
+              question:task.question + (leads.length ? '\\nPrior task notes (unverified leads; recheck current sources):\\n' + JSON.stringify(leads).slice(0, 10000) : ''),
+              modelConfig, registry, recordUsage, progress,
+              browserInspectionEnabled: task.capability === 'runtime' && browserInspectionEnabled === true,
               deadline
             });
-            await transition({ pass: 'evidence_consolidation', event: 'completed' });
+            const finished = finishInvestigationTask(task, JSON.parse(output));
+            await transition({ pass: 'evidence_consolidation', event: 'completed', task:finished });
+            output = JSON.stringify({task:finished, handoff:JSON.parse(output), prior_notes_used:leads.length});
           } else if (toolName === 'propose_cards') {
             if (message.tool_calls.length !== 1) throw new Error('A card proposal must be a separate model pass after all investigations and plan validation have returned their results.');
             const proposedCount = Array.isArray(args.cards) ? args.cards.length : 0;
