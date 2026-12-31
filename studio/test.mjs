@@ -688,6 +688,10 @@ assert.ok(html.includes('showChatRequestStatus(wait, recoveryPayload)') && html.
 assert.ok(html.includes("type === 'pending'"), 'The SSE client distinguishes in-flight requests from transport failures.');
 assert.ok(!html.includes('Retry request'), 'The UI does not offer a blind duplicate-inference retry.');
 assert.ok(html.includes('type === \'multiple\' ? \'checkbox\' : \'radio\''), 'Questionnaire supports multi-select and single-select controls');
+assert.ok(html.includes('Additional instructions or context (optional)'), 'Every choice-based question exposes a free-text instruction field');
+assert.ok(html.includes('Additional instructions: '), 'Free-text instructions are included alongside selected questionnaire options');
+assert.ok(html.includes('Treat my written instructions as authoritative'), 'Explicit written instructions take precedence over conflicting selected options');
+assert.ok(html.includes('q.required && !selected.length && !written'), 'Required questions accept either a structured choice or a written answer');
 assert.ok(html.includes('questionnaireTranscript'), 'Question text is preserved in conversation context');
 assert.ok(html.includes('Submit answers'), 'Questionnaire submits answers back into the same chat');
 assert.ok(html.includes("'/api/drafts/' + encodeURIComponent(c.draftId) + '/add'"), 'Draft action uses its idempotent backlog endpoint');
