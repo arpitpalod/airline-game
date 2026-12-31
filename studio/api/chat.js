@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { CAPABILITIES, CAPABILITY_OWNER, investigationTask, finishInvestigationTask, upsertInvestigationTask } from '../lib/investigation-tasks.js';
 import { findPriorInvestigationTasks } from '../lib/history.js';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -142,7 +143,7 @@ function modelToolFromMcp(server, tool) {
   };
 }
 
-async function runSpecialistInvestigation({ investigator, capability, question, modelConfig, registry, recordUsage, progress, browserInspectionEnabled = false, deadline = Date.now() + 240_000 }) {
+async function runSpecialistInvestigation({ investigator, capability, question, modelConfig, registry, recordUsage, progress, evidenceReceipts = [], browserInspectionEnabled = false, deadline = Date.now() + 240_000 }) {
   if (investigator === 'game' && browserInspectionEnabled !== true) {
     return JSON.stringify(createInvestigationHandoff({ investigator, content: 'DISABLED: Production browser inspection is OFF in the Studio toolbar. No browser session was created and no Vercel Sandbox was started. Turn Browser ON only when you explicitly want a live Production inspection.' }));
   }
@@ -216,6 +217,13 @@ async function runSpecialistInvestigation({ investigator, capability, question, 
         const args = JSON.parse(call.function.arguments || '{}');
         const result = await target.client.callTool({ name: target.toolName, arguments: args });
         output = toolText(result);
+        // A receipt fingerprints the actual tool response, not the model's claim.
+        // It is not proof that a claim is correct or that the source is unchanged.
+        if (evidenceReceipts.length < 30 && !result?.isError) {
+          const hash = value => createHash('sha256').update(String(value)).digest('hex');
+          evidenceReceipts.push({tool:target.toolName, arguments_hash:hash(JSON.stringify(args)),
+            response_hash:hash(output), observed_at:new Date().toISOString()});
+        }
       } catch (error) {
         output = 'Investigation tool error: ' + String(error?.message || error).slice(0, 1200);
       }
@@ -720,11 +728,12 @@ export default async function handler(req, res) {
             try { leads = await findPriorInvestigationTasks({capability:task.capability, question:task.question, requestId}); }
             catch { progress('Prior investigation notes unavailable', 'Continuing with current sources.'); }
             const investigator = CAPABILITY_OWNER[task.capability];
+            const evidenceReceipts = [];
             try {
             output = await runSpecialistInvestigation({
               investigator, capability:task.capability,
               question:task.question + (leads.length ? '\\nPrior task notes (unverified leads; recheck current sources):\\n' + JSON.stringify(leads).slice(0, 10000) : ''),
-              modelConfig, registry, recordUsage, progress,
+              modelConfig, registry, recordUsage, progress, evidenceReceipts,
               browserInspectionEnabled: task.capability === 'runtime' && browserInspectionEnabled === true,
               deadline
             });
@@ -733,7 +742,7 @@ export default async function handler(req, res) {
                 task: {...task, status:'blocked', summary:String(error?.message || error).slice(0,1200), findings:[], unresolved_questions:[], limitations:['Investigation failed.']} });
               throw error;
             }
-            const finished = finishInvestigationTask(task, JSON.parse(output));
+            const finished = {...finishInvestigationTask(task, JSON.parse(output)), evidence_receipts:evidenceReceipts};
             await transition({ pass: 'evidence_consolidation', event: 'completed', task:finished });
             output = JSON.stringify({task:finished, handoff:JSON.parse(output), prior_notes_used:leads.length});
           } else if (toolName === 'propose_cards') {
