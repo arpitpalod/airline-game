@@ -1,4 +1,4 @@
-import { draftKnowledgeFromTask, CAPABILITIES, CAPABILITY_OWNER, investigationTask, finishInvestigationTask, upsertInvestigationTask } from './lib/investigation-tasks.js';
+import { draftKnowledgeFromTask, CAPABILITIES, CAPABILITY_OWNER, investigationTask, finishInvestigationTask, upsertInvestigationTask, upsertKnowledgeEntries } from './lib/investigation-tasks.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
@@ -941,4 +941,39 @@ assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalida
   assert.equal(finished.knowledge_drafts.length, 1);
   assert.equal(finished.knowledge_drafts[0].status, 'draft_unverified');
   assert.equal(draftKnowledgeFromTask({...task, status:'blocked'}).length, 0);
+}
+
+
+{
+  const taskA = investigationTask({task_id:'memory-a', capability:'documentation', question:'Find existing cabin refit fee rule'});
+  const taskB = investigationTask({task_id:'memory-b', capability:'documentation', question:'Recheck cabin refit fee rule'});
+  const first = draftKnowledgeFromTask({...taskA, status:'partial', findings:[
+    {claim:'Cabin refit fee is one crore', source:'docs/SPEC.md', concept_key:'cabin-refit-fee'}
+  ]});
+  const repeated = draftKnowledgeFromTask({...taskB, status:'completed', findings:[
+    {claim:'Cabin refit fee is one crore', source:'docs/PLAN.md', concept_key:'cabin-refit-fee'}
+  ]});
+  assert.equal(first[0].entry_id, repeated[0].entry_id, 'The same concept must retain one stable entry ID across tasks.');
+  let registry = upsertKnowledgeEntries([], first);
+  registry = upsertKnowledgeEntries(registry, repeated);
+  assert.equal(registry.length, 1, 'A repeated concept from another task must update, not create another entry.');
+  assert.deepEqual(registry[0].source_refs.sort(), ['docs/PLAN.md','docs/SPEC.md']);
+  assert.deepEqual(registry[0].task_ids.sort(), ['memory-a','memory-b']);
+  const revision = draftKnowledgeFromTask({...taskB, status:'completed', findings:[
+    {claim:'Cabin refit fee is one crore plus a per-seat charge', source:'docs/SPEC.md', concept_key:'cabin-refit-fee'}
+  ]});
+  registry = upsertKnowledgeEntries(registry, revision);
+  assert.equal(registry.length, 1, 'A changed claim with the same concept key must revise the same entry.');
+  assert.equal(registry[0].entry_id, first[0].entry_id);
+  assert.equal(registry[0].revision, 2);
+  assert.equal(registry[0].revision_history.length, 2);
+  assert.match(registry[0].revision_history[0].body, /one crore$/);
+  assert.match(registry[0].body, /per-seat charge$/);
+  assert.throws(()=>upsertKnowledgeEntries(registry, Array.from({length:1},()=>null).concat(
+    Array.from({length:200},(_,i)=>({entry_id:'e'+i,knowledge_key:'k'+i,body:'b',source_refs:[],task_ids:[]})))), /full/);
+  const initial = createOrchestrationState({requestId:'33333333-3333-4333-8333-333333333333', conversationId:'44444444-4444-4444-8444-444444444444'});
+  const started = transitionOrchestration(initial,{pass:'intake',event:'started'});
+  const checkpoint = transitionOrchestration(started,{pass:'specialist_investigation',event:'started',knowledge_entries:first});
+  assert.equal(checkpoint.knowledge_entries.length,1);
+  assert.ok(validateOrchestrationState(checkpoint));
 }
