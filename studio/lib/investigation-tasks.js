@@ -17,13 +17,14 @@ export function finishInvestigationTask(task, handoff) {
   const status = handoff?.status === 'complete' && handoff.findings?.length &&
     !handoff.unresolved_questions?.length && !handoff.limitations?.length ? 'completed'
     : handoff?.status === 'no_findings' ? 'blocked' : 'partial';
-  return {...task, status, summary:String(handoff?.summary || '').slice(0,1200),
+  const result = {...task, status, summary:String(handoff?.summary || '').slice(0,1200),
     findings:(handoff?.findings || []).slice(0,12).map(f=>({
       claim:String(f.claim||'').slice(0,600), source:String(f.source||'').slice(0,400),
       status:'unverified', reported_status:f.status, confidence:f.confidence
     })),
     unresolved_questions:(handoff?.unresolved_questions || []).slice(0,8),
     limitations:(handoff?.limitations || []).slice(0,8)};
+  return {...result, knowledge_drafts:draftKnowledgeFromTask(result)};
 }
 export function upsertInvestigationTask(tasks = [], task) {
   if (!Array.isArray(tasks) || !task?.task_id) throw new Error('Invalid task ledger.');
