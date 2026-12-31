@@ -1,4 +1,4 @@
-import { upsertInvestigationTask } from './investigation-tasks.js';
+import { upsertInvestigationTask, upsertKnowledgeEntries } from './investigation-tasks.js';
 export const ORCHESTRATION_SCHEMA_VERSION = 1;
 
 export const ORCHESTRATION_PASSES = Object.freeze([
@@ -44,6 +44,7 @@ export function createOrchestrationState({ requestId, conversationId, at = new D
     cards_validated: false,
     events: [],
     investigation_tasks: [],
+    knowledge_entries: [],
     updated_at: at
   };
 }
@@ -97,6 +98,7 @@ export function transitionOrchestration(state, input) {
   const next = {
     ...state,
     investigation_tasks: input.task ? upsertInvestigationTask(state.investigation_tasks || [], input.task) : (state.investigation_tasks || []),
+    knowledge_entries: upsertKnowledgeEntries(state.knowledge_entries || [], [ ...(input.knowledge_entries || []), ...(input.task?.knowledge_drafts || []) ]),
     sequence: state.sequence + 1,
     current_pass: pass,
     status,
@@ -137,6 +139,7 @@ export function validateOrchestrationState(state) {
     || !STATUSES.has(state.status) || !Array.isArray(state.events)
     || state.events.length > 100 || state.events.length !== Math.min(state.sequence, 100)
     || (state.investigation_tasks !== undefined && (!Array.isArray(state.investigation_tasks) || state.investigation_tasks.length > 20))
+    || (state.knowledge_entries !== undefined && (!Array.isArray(state.knowledge_entries) || state.knowledge_entries.length > 200))
     || typeof state.plan_validated !== 'boolean' || typeof state.cards_validated !== 'boolean') return false;
   const firstSequence = state.sequence - state.events.length + 1;
   for (let index = 0; index < state.events.length; index++) {
@@ -176,6 +179,8 @@ export function createInvestigationHandoff({ investigator, content }) {
     && Array.isArray(parsed.findings)) {
     const findings = parsed.findings.slice(0, 30).map(item => ({
       claim: typeof item?.claim === 'string' ? item.claim.trim().slice(0, 1200) : '',
+      concept_key: typeof item?.concept_key === 'string' ? item.concept_key.trim().slice(0, 160) : '',
+      entry_id: typeof item?.entry_id === 'string' ? item.entry_id.trim().slice(0, 100) : '',
       source: typeof item?.source === 'string' ? item.source.trim().slice(0, 500) : '',
       confidence: ['high', 'medium', 'low', 'unverified'].includes(item?.confidence) ? item.confidence : 'unverified',
       status: ['verified', 'inferred', 'conflicting', 'unverified'].includes(item?.status) ? item.status : 'unverified'
