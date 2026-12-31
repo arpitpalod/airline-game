@@ -29,3 +29,12 @@ owner-approved memory, or the game specification. Existing project memory
 approval rules remain in force. A future phase should add source-version
 invalidation, structured evidence requirements, explicit resume and draft
 knowledge review before promoting reusable notes into approved documentation.
+
+## Draft knowledge extraction
+
+Completed and partial tasks also checkpoint deduplicated, source-referenced
+knowledge candidates with status `draft_unverified`. These are not approved
+memory, verified documentation, or proof of source contents. They are retained
+with the task and can be rediscovered as leads. No automatic write to the
+repository or approved memory occurs. A review/promotion UI and source-version
+verification are still required before these drafts can become approved memory.
