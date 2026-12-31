@@ -778,7 +778,7 @@ assert.equal(orchestration.cards_validated, true);
 assert.equal(validateOrchestrationState(orchestration), true);
 assert.throws(() => transitionOrchestration(orchestration, {
   pass: 'response', event: 'completed', status: 'completed'
-}), /terminal orchestration state/, 'Owner handoff remains pending until owner action.');
+}), /Invalid orchestration handoff/, 'Owner handoff remains pending until owner action.');
 
 let rejectedPlan = createOrchestrationState(orchestrationIds);
 rejectedPlan = transitionOrchestration(rejectedPlan, { pass: 'intake', event: 'started' });
@@ -811,7 +811,7 @@ singleCard = transitionOrchestration(singleCard, {
 assert.equal(validateOrchestrationState(singleCard), true);
 assert.throws(() => transitionOrchestration(singleCard, {
   pass: 'card_creation', event: 'started'
-}), /terminal orchestration state/);
+}), /Invalid orchestration handoff/);
 
 
 const orchestrationMigration = readFileSync(new URL('../supabase/migrations/0096_studio_chat_orchestration_state.sql', import.meta.url), 'utf8');
