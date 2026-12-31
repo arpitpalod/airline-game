@@ -19,9 +19,9 @@ const NEXT = Object.freeze({
   specialist_investigation: new Set(['specialist_investigation', 'evidence_consolidation', 'planning', 'questionnaire', 'response']),
   evidence_consolidation: new Set(['specialist_investigation', 'planning', 'questionnaire', 'response']),
   planning: new Set(['specialist_investigation', 'evidence_consolidation', 'questionnaire', 'plan_validation', 'response']),
-  plan_validation: new Set(['planning', 'card_creation', 'blocked']),
-  card_creation: new Set(['card_validation', 'blocked']),
-  card_validation: new Set(['card_creation', 'owner_handoff', 'blocked']),
+  plan_validation: new Set(['planning', 'specialist_investigation', 'evidence_consolidation', 'card_creation', 'response', 'blocked']),
+  card_creation: new Set(['card_validation', 'response', 'blocked']),
+  card_validation: new Set(['card_creation', 'owner_handoff', 'response', 'blocked']),
   owner_handoff: new Set(['completed']),
   response: new Set(['completed'])
 });
@@ -71,8 +71,7 @@ export function transitionOrchestration(state, input) {
   if (pass === 'plan_validation' && event === 'validated' && input.validation?.plan_validated !== true) {
     throw new Error('A plan cannot be marked validated without a successful validator result.');
   }
-  if (pass === 'card_creation' && state.current_pass !== 'card_validation'
-    && state.current_pass !== 'plan_validation' && state.plan_validated !== true
+  if (pass === 'card_creation' && state.plan_validated !== true
     && input.validation?.single_card !== true) {
     throw new Error('Card creation requires a validated plan or an explicitly single-card request.');
   }
