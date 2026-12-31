@@ -638,6 +638,13 @@ export default async function handler(req, res) {
         ? { ...rawMessage, ...(parsedCalls.detected ? { content: null } : {}), tool_calls: parsedCalls.toolCalls }
         : rawMessage;
       if (!message.tool_calls?.length) {
+        const incompleteTasks = (orchestrationState.investigation_tasks || []).filter(t => t.status !== 'completed');
+        if (incompleteTasks.length && !questions && !cards.length) {
+          return await finish('complete', {
+            reply: 'Investigation remains incomplete: ' + incompleteTasks.map(t => t.task_id + ' (' + t.status + '): ' + (t.summary || t.question)).join('; ') + '. No build cards were proposed. Ask me to continue with the missing evidence.',
+            cost, cost_unknown: costUnknown, cards: [], questions: null
+          });
+        }
         if (!cards.length && !questions && validatedBuildPlan) {
           try {
             await transition({ pass: 'card_creation', event: 'started' });
@@ -713,6 +720,7 @@ export default async function handler(req, res) {
             try { leads = await findPriorInvestigationTasks({capability:task.capability, question:task.question, requestId}); }
             catch { progress('Prior investigation notes unavailable', 'Continuing with current sources.'); }
             const investigator = CAPABILITY_OWNER[task.capability];
+            try {
             output = await runSpecialistInvestigation({
               investigator, capability:task.capability,
               question:task.question + (leads.length ? '\\nPrior task notes (unverified leads; recheck current sources):\\n' + JSON.stringify(leads).slice(0, 10000) : ''),
@@ -720,6 +728,11 @@ export default async function handler(req, res) {
               browserInspectionEnabled: task.capability === 'runtime' && browserInspectionEnabled === true,
               deadline
             });
+            } catch (error) {
+              await transition({ pass: 'evidence_consolidation', event: 'completed',
+                task: {...task, status:'blocked', summary:String(error?.message || error).slice(0,1200), findings:[], unresolved_questions:[], limitations:['Investigation failed.']} });
+              throw error;
+            }
             const finished = finishInvestigationTask(task, JSON.parse(output));
             await transition({ pass: 'evidence_consolidation', event: 'completed', task:finished });
             output = JSON.stringify({task:finished, handoff:JSON.parse(output), prior_notes_used:leads.length});
