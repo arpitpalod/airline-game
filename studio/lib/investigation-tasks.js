@@ -81,9 +81,8 @@ export function draftKnowledgeFromTask(task) {
 }
 
 /**
- * Merge new observations into the existing draft registry. Matching entries retain
+ * Merge new observations into the existing working registry. Matching entries retain
  * their stable identity; changed bodies append a revision instead of creating a row.
- * Approved memory is intentionally outside this function and remains immutable.
  */
 export function upsertKnowledgeEntries(existing = [], incoming = []) {
   if (!Array.isArray(existing) || !Array.isArray(incoming)) throw new Error('Invalid knowledge registry.');
