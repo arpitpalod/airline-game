@@ -4,11 +4,10 @@ import { tidy } from '../lib/cards.js';
 import { validateBuildPlan, validateBuildCardHandoff } from '../lib/build-governance.js';
 import { isSuccessfulBuildPlanValidation } from '../lib/build-plan-recovery.js';
 import { getStudioModel, resolveStudioModelRef, calculateModelCostInr, recordStudioChatUsage, recordStudioModelHealth } from '../lib/provider-registry.js';
-import { claimStudioChatRequest, completeStudioChatRequest } from '../lib/history.js';
+import { claimStudioChatRequest, completeStudioChatRequest, persistStudioChatOrchestration } from '../lib/history.js';
 import { normaliseMessages } from '../lib/history-validation.js';
 import { normaliseModelToolCalls } from '../lib/model-tool-calls.js';
 import { createOrchestrationState, transitionOrchestration } from '../lib/orchestration-contract.js';
-import { persistStudioChatOrchestration } from '../lib/history.js';
 
 export const config = { maxDuration: 300 };
 
