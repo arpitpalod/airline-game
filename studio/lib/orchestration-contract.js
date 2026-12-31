@@ -16,9 +16,9 @@ const EVENTS = new Set([
 const NEXT = Object.freeze({
   intake: new Set(['questionnaire', 'specialist_investigation', 'evidence_consolidation', 'planning', 'plan_validation', 'card_creation', 'response']),
   questionnaire: new Set(['response']),
-  specialist_investigation: new Set(['specialist_investigation', 'evidence_consolidation', 'planning', 'questionnaire', 'response']),
-  evidence_consolidation: new Set(['specialist_investigation', 'planning', 'questionnaire', 'response']),
-  planning: new Set(['specialist_investigation', 'evidence_consolidation', 'questionnaire', 'plan_validation', 'response']),
+  specialist_investigation: new Set(['specialist_investigation', 'evidence_consolidation', 'planning', 'questionnaire', 'card_creation', 'response']),
+  evidence_consolidation: new Set(['specialist_investigation', 'planning', 'questionnaire', 'card_creation', 'response']),
+  planning: new Set(['specialist_investigation', 'evidence_consolidation', 'questionnaire', 'plan_validation', 'card_creation', 'response']),
   plan_validation: new Set(['planning', 'specialist_investigation', 'evidence_consolidation', 'card_creation', 'response', 'blocked']),
   card_creation: new Set(['card_validation', 'response', 'blocked']),
   card_validation: new Set(['card_creation', 'owner_handoff', 'response', 'blocked']),
@@ -48,7 +48,9 @@ export function createOrchestrationState({ requestId, conversationId, at = new D
 export function transitionOrchestration(state, input) {
   if (!state || state.schema_version !== ORCHESTRATION_SCHEMA_VERSION
     || !isId(state.request_id) || !isId(state.conversation_id)
-    || !Number.isSafeInteger(state.sequence) || state.sequence < 0) {
+    || !Number.isSafeInteger(state.sequence) || state.sequence < 0
+    || (state.sequence === 0 && (state.current_pass !== null || state.status !== 'active' || state.events?.length !== 0))
+    || (state.sequence > 0 && !validateOrchestrationState(state))) {
     throw new Error('Invalid orchestration state envelope.');
   }
   const pass = input?.pass;
@@ -124,9 +126,21 @@ export function validateOrchestrationState(state) {
     || !Number.isSafeInteger(state.sequence) || state.sequence < 1
     || !ORCHESTRATION_PASSES.includes(state.current_pass)
     || !STATUSES.has(state.status) || !Array.isArray(state.events)
-    || state.events.length > 100 || state.events.length !== Math.min(state.sequence, 100)) return false;
+    || state.events.length > 100 || state.events.length !== Math.min(state.sequence, 100)
+    || typeof state.plan_validated !== 'boolean' || typeof state.cards_validated !== 'boolean') return false;
+  const firstSequence = state.sequence - state.events.length + 1;
+  for (let index = 0; index < state.events.length; index++) {
+    const event = state.events[index];
+    if (!event || event.schema_version !== ORCHESTRATION_SCHEMA_VERSION
+      || event.request_id !== state.request_id || event.conversation_id !== state.conversation_id
+      || event.sequence !== firstSequence + index
+      || !EVENTS.has(event.transition) || !ORCHESTRATION_PASSES.includes(event.to_pass)
+      || (event.from_pass !== null && !ORCHESTRATION_PASSES.includes(event.from_pass))
+      || !STATUSES.has(event.status) || typeof event.occurred_at !== 'string'
+      || !event.validation || typeof event.validation !== 'object') return false;
+  }
   const last = state.events.at(-1);
   return !!last && last.sequence === state.sequence
-    && last.request_id === state.request_id && last.conversation_id === state.conversation_id
-    && last.to_pass === state.current_pass && last.status === state.status;
+    && last.to_pass === state.current_pass && last.status === state.status
+    && state.last_transition?.sequence === last.sequence;
 }
