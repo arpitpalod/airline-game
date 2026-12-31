@@ -198,7 +198,7 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
     const message = parsedCalls.toolCalls.length
       ? { ...rawMessage, ...(parsedCalls.detected ? { content: null } : {}), tool_calls: parsedCalls.toolCalls }
       : rawMessage;
-    if (!message.tool_calls?.length) return JSON.stringify(createInvestigationHandoff({ investigator, content: String(message.content || 'No findings returned.').slice(0, 14000) }));
+    if (!message.tool_calls?.length) return JSON.stringify(createInvestigationHandoff({ investigator, content: messageText(message.content || 'No findings returned.').slice(0, 14000) }));
     transcript.push(message);
     for (const [callIndex, call] of message.tool_calls.entries()) {
       let output;
@@ -302,6 +302,17 @@ async function connectMcpRegistry(deadline = Date.now() + 240_000) {
     throw new Error('No MCP services are available. ' + unavailable.join('; '));
   }
   return { clients, tools, targets, unavailable, discovered };
+}
+
+function messageText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map(part => typeof part === 'string' ? part
+      : typeof part?.text === 'string' ? part.text
+        : typeof part?.content === 'string' ? part.content : '')
+      .filter(Boolean).join('\\n');
+  }
+  return typeof content === 'number' ? String(content) : '';
 }
 
 function toolText(result) {
@@ -638,7 +649,7 @@ export default async function handler(req, res) {
             cost += recovered.cost;
             costUnknown ||= recovered.cost_unknown;
             return await finish('complete', {
-              reply: message.content?.trim() || 'The validated master/child plan is ready for your review.',
+              reply: messageText(message.content).trim() || 'The validated master/child plan is ready for your review.',
               cost, cost_unknown: costUnknown, cards, questions
             });
           } catch (error) {
@@ -657,9 +668,9 @@ export default async function handler(req, res) {
           await transition({ pass: 'owner_handoff', event: 'awaiting_approval', status: 'awaiting_owner' });
           cost += recovered.cost;
           costUnknown ||= recovered.cost_unknown;
-          return await finish('complete', { reply: message.content?.trim() || 'I have converted your request into a structured build card. Review it below before adding it to the backlog.', cost, cost_unknown: costUnknown, cards, questions });
+          return await finish('complete', { reply: messageText(message.content).trim() || 'I have converted your request into a structured build card. Review it below before adding it to the backlog.', cost, cost_unknown: costUnknown, cards, questions });
         }
-        if (message.content?.trim()) return await finish('complete', { reply: message.content, cost, cost_unknown: costUnknown, cards, questions });
+        if (messageText(message.content).trim()) return await finish('complete', { reply: messageText(message.content), cost, cost_unknown: costUnknown, cards, questions });
         if (cards.length) return await finish('complete', { reply: 'Here are the cards.', cost, cost_unknown: costUnknown, cards, questions });
         return await finish('complete', { reply: `The model ${model} returned an empty response (finish reason: ${d.choices[0].finish_reason || 'unknown'}). No further retries were sent. Please choose another available model.`, cost, cost_unknown: costUnknown });
       }
