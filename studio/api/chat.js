@@ -712,6 +712,8 @@ export default async function handler(req, res) {
             if (toolName.endsWith('__validate_build_plan')) {
               await transition({ pass: 'planning', event: 'started' });
               await transition({ pass: 'plan_validation', event: 'started' });
+            } else if (orchestrationState.current_pass !== 'manager_investigation') {
+              await transition({ pass: 'manager_investigation', event: 'started' });
             }
             await transition({ pass: orchestrationState.current_pass, event: 'tool_dispatched', artifact_ref: toolName });
             const target = registry.targets.get(toolName);
