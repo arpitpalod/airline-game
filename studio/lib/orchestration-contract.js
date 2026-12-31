@@ -142,7 +142,7 @@ export function validateOrchestrationState(state) {
     || !STATUSES.has(state.status) || !Array.isArray(state.events)
     || state.events.length > 100 || state.events.length !== Math.min(state.sequence, 100)
     || (state.investigation_tasks !== undefined && (!Array.isArray(state.investigation_tasks) || state.investigation_tasks.length > 20))
-    || (state.knowledge_entries !== undefined && (!Array.isArray(state.knowledge_entries) || state.knowledge_entries.length > 200))
+    || (state.knowledge_entries !== undefined && (!Array.isArray(state.knowledge_entries) || state.knowledge_entries.length > 24))
     || typeof state.plan_validated !== 'boolean' || typeof state.cards_validated !== 'boolean') return false;
   const firstSequence = state.sequence - state.events.length + 1;
   for (let index = 0; index < state.events.length; index++) {
