@@ -967,6 +967,7 @@ assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalida
   assert.equal(registry.length, 1, 'A repeated concept from another task must update, not create another entry.');
   assert.deepEqual(registry[0].source_refs.sort(), ['docs/PLAN.md','docs/SPEC.md']);
   assert.deepEqual(registry[0].task_ids.sort(), ['memory-a','memory-b']);
+  assert.equal(registry[0].revision, 1, 'A new source and a differently worded task must not create a content revision.');
   const revision = draftKnowledgeFromTask({...taskB, status:'completed', findings:[
     {claim:'Cabin refit fee is one crore plus a per-seat charge', source:'docs/SPEC.md', concept_key:'cabin-refit-fee'}
   ]});
