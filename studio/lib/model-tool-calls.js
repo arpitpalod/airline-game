@@ -4,8 +4,8 @@
  * DSML calls as assistant message content instead of populating tool_calls.
  */
 function decodeAttribute(source, name) {
-  const match = source.match(new RegExp('(?:^|\\s)' + name + '\\s*=\\s*(["\\'])(.*?)\\1', 'i'));
-  return match ? match[2] : null;
+  const match = source.match(new RegExp('(?:^|\\s)' + name + '\\s*=\\s*["\\x27]([^"\\x27]*)["\\x27]', 'i'));
+  return match ? match[1] : null;
 }
 
 function parseParameterValue(raw, isString) {
