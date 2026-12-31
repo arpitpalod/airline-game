@@ -428,7 +428,7 @@ const dsmlQuestionnaire = [
   '<\u200B/｜DSML｜ parameter>',
   '<\u200B/｜DSML｜ invoke>',
   '<\u200B/｜DSML｜ calls>'
-].join('\\n');
+].join('\n');
 const parsedQuestionnaire = normaliseModelToolCalls({ content: dsmlQuestionnaire });
 assert.equal(parsedQuestionnaire.detected, true);
 assert.equal(parsedQuestionnaire.error, null);
