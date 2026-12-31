@@ -2,6 +2,7 @@ import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { makeTitle, normaliseMessages, validConversationId } from './history-validation.js';
 import { tidy } from './cards.js';
+import { validateOrchestrationState } from './orchestration-contract.js';
 
 const { Pool } = pg;
 const OWNER = 'studio-owner';
@@ -324,3 +325,40 @@ export async function completeStudioChatRequest(requestId, conversationId, respo
   });
 }
 
+
+
+/**
+ * Persist each validated orchestration transition while the request is active.
+ * The row lock and monotonic sequence prevent stale/out-of-order writers from
+ * overwriting a newer checkpoint. This never reclaims or replays inference.
+ */
+export async function persistStudioChatOrchestration(requestId, conversationId, state) {
+  if (!validConversationId(requestId) || !validConversationId(conversationId)
+    || !validateOrchestrationState(state)
+    || state.request_id !== requestId || state.conversation_id !== conversationId) {
+    throw new Error('Invalid Studio Chat orchestration checkpoint.');
+  }
+  const serialised = JSON.stringify(state);
+  if (serialised.length > 100_000) throw new Error('Studio Chat orchestration history exceeds its persistence limit.');
+  return withHistory(async client => {
+    const current = await client.query(`
+      SELECT status, orchestration_state
+      FROM studio_private.chat_requests
+      WHERE request_id = $1 AND conversation_id = $2
+      FOR UPDATE
+    `, [requestId, conversationId]);
+    if (!current.rowCount || current.rows[0].status !== 'processing') {
+      throw new Error('Studio Chat orchestration checkpoint is no longer writable.');
+    }
+    const previousSequence = Number(current.rows[0].orchestration_state?.sequence || 0);
+    if (state.sequence !== previousSequence + 1) {
+      throw new Error('Studio Chat orchestration sequence conflict; refusing to overwrite a newer checkpoint.');
+    }
+    await client.query(`
+      UPDATE studio_private.chat_requests
+      SET orchestration_state = $3::jsonb, updated_at = now()
+      WHERE request_id = $1 AND conversation_id = $2 AND status = 'processing'
+    `, [requestId, conversationId, serialised]);
+    return { sequence: state.sequence };
+  });
+}
