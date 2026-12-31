@@ -95,10 +95,13 @@ export function transitionOrchestration(state, input) {
     throw new Error('Completion must follow a response or owner handoff.');
   }
   const validation = input.validation && typeof input.validation === 'object' ? input.validation : {};
+  const taskForLedger = input.task ? {...input.task} : null;
+  const taskKnowledgeDrafts = taskForLedger?.knowledge_drafts || [];
+  if (taskForLedger) delete taskForLedger.knowledge_drafts;
   const next = {
     ...state,
-    investigation_tasks: input.task ? upsertInvestigationTask(state.investigation_tasks || [], input.task) : (state.investigation_tasks || []),
-    knowledge_entries: upsertKnowledgeEntries(state.knowledge_entries || [], [ ...(input.knowledge_entries || []), ...(input.task?.knowledge_drafts || []) ]),
+    investigation_tasks: taskForLedger ? upsertInvestigationTask(state.investigation_tasks || [], taskForLedger) : (state.investigation_tasks || []),
+    knowledge_entries: upsertKnowledgeEntries(state.knowledge_entries || [], [ ...(input.knowledge_entries || []), ...taskKnowledgeDrafts ]),
     sequence: state.sequence + 1,
     current_pass: pass,
     status,
