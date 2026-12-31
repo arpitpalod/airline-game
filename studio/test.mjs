@@ -963,19 +963,17 @@ assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalida
     {claim:'Cabin refit fee is one crore', source:'docs/PLAN.md', concept_key:'cabin-refit-fee'}
   ]});
   assert.equal(first[0].entry_id, repeated[0].entry_id, 'The same concept must retain one stable entry ID across tasks.');
-  const crossCapability = draftKnowledgeFromTask({...taskB, capability:'repository', status:'completed', findings:[
+  assert.equal(draftKnowledgeFromTask({...taskB, capability:'repository', status:'completed', findings:[
     {claim:'A different paraphrase of the cabin refit fee', source:'studio/lib/refit.js', concept_key:'cabin-refit-fee'}
-  ]});
-  assert.equal(first[0].entry_id, crossCapability[0].entry_id, 'Concept identity must not be scoped to one investigator capability.');
+  ]}).length, 0, 'Non-documentation capabilities contribute findings but do not create knowledge drafts.');
   let registry = upsertKnowledgeEntries([], first);
   registry = upsertKnowledgeEntries(registry, repeated);
   assert.equal(registry.length, 1, 'A repeated concept from another task must update, not create another entry.');
   assert.deepEqual(registry[0].source_refs.sort(), ['docs/PLAN.md','docs/SPEC.md']);
   assert.deepEqual(registry[0].task_ids.sort(), ['memory-a','memory-b']);
-  const crossCapabilitySame = draftKnowledgeFromTask({...taskB, capability:'repository', status:'completed', findings:[
-    {claim:'Cabin refit fee is one crore', source:'studio/lib/refit.js', concept_key:'cabin-refit-fee'}
-  ]});
-  registry = upsertKnowledgeEntries(registry, crossCapabilitySame);
+  const crossCapabilitySame = {...repeated[0], capability:'repository', capabilities:['repository'],
+    source_refs:['studio/lib/refit.js'], task_ids:['memory-b']};
+  registry = upsertKnowledgeEntries(registry, [crossCapabilitySame]);
   assert.equal(registry.length, 1, 'A concept discovered by another capability must update the same entry.');
   assert.ok(registry[0].capabilities.includes('repository'));
   assert.ok(registry[0].source_refs.includes('studio/lib/refit.js'));
