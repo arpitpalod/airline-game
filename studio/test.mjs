@@ -997,3 +997,20 @@ assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalida
   assert.equal(checkpoint.knowledge_entries.length,1);
   assert.ok(validateOrchestrationState(checkpoint));
 }
+
+{
+  const standards = readFileSync(new URL('../docs/ENGINEERING-STANDARDS.md', import.meta.url), 'utf8');
+  const memory = readFileSync(new URL('../docs/PROJECT-MEMORY.md', import.meta.url), 'utf8');
+  const investigationDocs = readFileSync(new URL('../docs/STUDIO-INVESTIGATION-TASKS.md', import.meta.url), 'utf8');
+  const chatSource = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
+  const investigatorSource = readFileSync(new URL('./lib/investigation-tasks.js', import.meta.url), 'utf8');
+  assert.equal((standards.match(/DOC-CANONICAL-001/g) || []).length, 1,
+    'The documentation reuse policy must have exactly one canonical definition.');
+  assert.match(investigationDocs, /DOC-CANONICAL-001/);
+  assert.match(chatSource, /DOC-CANONICAL-001/);
+  assert.doesNotMatch(memory, /supersedes|approved entries? (?:are|remain) immutable/i,
+    'Project memory must not reintroduce the approved-entry immutability/supersedes rule.');
+  assert.doesNotMatch(investigationDocs, /supersedes|approved memory is immutable/i);
+  assert.doesNotMatch(chatSource, /approved project-memory entries are immutable|revision draft linked by supersedes/i);
+  assert.doesNotMatch(investigatorSource, /approved memory.{0,50}immutable/i);
+}
