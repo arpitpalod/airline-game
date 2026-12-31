@@ -69,7 +69,7 @@ export function draftKnowledgeFromTask(task) {
     }
     byKey.set(knowledge_key, {
       entry_id, knowledge_key, concept_key: finding.concept_key || identity,
-      capability:task.capability, title:task.question.slice(0,140), body:claim,
+      capability:task.capability, capabilities:[task.capability], title:task.question.slice(0,140), body:claim,
       source_refs:[source], task_ids:[task.task_id], status:'draft_unverified',
       reported_status:finding.reported_status || 'unverified', revision:1,
       revision_history:[{revision:1,body:claim,source_refs:[source],task_id:task.task_id}]
@@ -99,12 +99,13 @@ export function upsertKnowledgeEntries(existing = [], incoming = []) {
     const prior = entries[index];
     const sources = [...new Set([...(prior.source_refs || []), ...(candidate.source_refs || [])])].slice(0,5);
     const taskIds = [...new Set([...(prior.task_ids || []), ...(candidate.task_ids || [])])].slice(0,8);
+    const capabilities = [...new Set([...(prior.capabilities || [prior.capability]), ...(candidate.capabilities || [candidate.capability])])];
     const changed = normalise(prior.body) !== normalise(candidate.body);
     const revision = Number.isSafeInteger(prior.revision) ? prior.revision : 1;
     const history = [...(prior.revision_history || [])];
     if (changed) history.push({revision:revision+1,body:candidate.body,source_refs:candidate.source_refs || [],task_id:candidate.task_ids?.[0] || null});
     entries[index] = {...prior, title:candidate.title || prior.title, body:candidate.body,
-      source_refs:sources, task_ids:taskIds, status:'draft_unverified',
+      source_refs:sources, task_ids:taskIds, capabilities, status:'draft_unverified',
       reported_status:candidate.reported_status || prior.reported_status,
       revision:changed ? revision+1 : revision,
       revision_history:history.slice(-5), updated_at:new Date().toISOString()};
