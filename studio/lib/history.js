@@ -387,14 +387,14 @@ export async function findPriorInvestigationTasks({capability, question, request
       const relatedEntries = registry.filter(entry => (entry.task_ids || []).includes(task.task_id));
       const knowledge_drafts = derivedDrafts.map(draft =>
         relatedEntries.find(entry => entry.entry_id === draft.entry_id || entry.knowledge_key === draft.knowledge_key) || draft);
-      const taskText = task.capability === capability ? [task.question, task.summary].join(' ') : '';
+      const taskText = [task.question, task.summary, ...(task.findings || []).flatMap(finding => [finding.claim, finding.source])].join(' ');
       const knowledgeText = knowledge_drafts.flatMap(entry =>
         [entry.title, entry.body, ...(entry.source_refs || [])]).join(' ');
       const taskScore = keywords.filter(k => taskText.toLowerCase().includes(k)).length;
       const knowledgeScore = keywords.filter(k => knowledgeText.toLowerCase().includes(k)).length;
       const score = Math.max(taskScore, knowledgeScore);
       if (score) matches.push({request_id:row.request_id, task_id:task.task_id, question:task.question,
-        summary:task.summary, findings:task.capability === capability ? task.findings : [], knowledge_drafts,
+        summary:task.summary, capability:task.capability, findings:task.findings, knowledge_drafts,
         score, prior_status:task.status, status:'historical_unverified'});
     }
     return matches.sort((a,b)=>b.score-a.score).slice(0, 6);
