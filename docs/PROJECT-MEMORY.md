@@ -15,12 +15,10 @@ Code, database schema and `docs/SPEC.md` stay the authority for their own subjec
 
 Categories: business rule, architecture, technical decision, product decision, data knowledge, development history, known issue.
 
-"Supersedes" lives only in `relations`, so it is not stored twice.
-
 ## Status
 
 draft -> approved or archived. A draft may also be rejected (archived).
-- AI may create a draft or update an existing matching draft in place; it must search by concept, stable ID, title, category and source before creating. Revisions append a new immutable version to the same draft entry; they do not create a second entry for the same concept.
+- Apply DOC-CANONICAL-001 for concept matching, reuse and duplicate avoidance. Memory-specific version writes follow the append-only `versions` table contract.
 - An entry cannot be approved without a source.
 - Nothing is deleted.
 
@@ -29,8 +27,7 @@ draft -> approved or archived. A draft may also be rejected (archived).
 - `entries.id` is the stable identity of a knowledge concept; updates to a draft retain it.
 - `versions` is append-only. A draft update adds a version and advances `current_version`; it does not create a duplicate entry.
 - Merge new source references into the existing entry. Do not create a second source or relation row when the same relationship already exists.
-- Resolve matches using category, canonical concept key, stable ID, title/aliases, body and provenance. Exact-text matching alone is insufficient; uncertain matches require review before creation.
-- A genuinely new concept receives a new entry ID. A new source, investigation, agent or paraphrase alone does not establish a new concept.
+- Resolve memory records using their canonical concept identity and provenance; apply DOC-CANONICAL-001 when deciding whether an existing concept should be reused.
 
 ## Who can do what
 
