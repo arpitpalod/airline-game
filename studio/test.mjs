@@ -11,6 +11,7 @@ import { loadDataDictionary, searchDataDictionary, inspectDataDictionary } from 
 import { DOCUMENTS, parseHeadings, sectionId, listProjectDocuments } from './lib/project-documents.js';
 import { tidy, body, read, readProgress, ours, prFor, stage, clash, blocker, merge, isExplicitBuildIntent, buildProgress, aggregateBuildProgress } from './lib/cards.js';
 import { validateProductionGameRoute } from './lib/production-browser.js';
+import { normaliseModelToolCalls } from './lib/model-tool-calls.js';
 const c = (o) => ({ ...tidy({ title: 't', task: 'do', files: ['app/src/a.tsx'], ...o }), number: o.number || 1, stage: o.stage || 'backlog' });
 
 // a card survives being written to and read back from GitHub, even with tricky text
@@ -408,6 +409,44 @@ assert.ok(buildChatApi.includes('ask targeted follow-ups only'), 'Feature intake
 assert.ok(buildChatApi.includes('do not restart the questionnaire'), 'Follow-ups do not restart the initial questionnaire');
 assert.ok(buildChatApi.includes('if (questions)'), 'Studio pauses after the initial questionnaire instead of generating cards prematurely');
 assert.ok(buildChatApi.includes('validateQuestionnaire(args)'), 'Questionnaire output is validated before being returned');
+assert.ok(buildChatApi.includes('normaliseModelToolCalls'), 'Provider-native and DSML tool calls share the same validated orchestration path');
+
+// Provider tool-call normalisation: DeepSeek/OpenRouter may emit DSML in message.content.
+const questionnaireArgs = {
+  introduction: 'Choose the commercial basis.',
+  questions: [
+    { id: 'basis', question: 'Which basis?', type: 'single', required: true, options: ['Live route data', 'Illustrative'] },
+    { id: 'metrics', question: 'Which metrics?', type: 'multiple', required: true, options: ['Revenue', 'Profit'] },
+    { id: 'notes', question: 'Any constraints?', type: 'text', required: false }
+  ]
+};
+const dsmlQuestionnaire = [
+  '<\u200B｜DSML｜ calls>',
+  '<\u200B｜DSML｜ invoke name="propose_questions">',
+  '<\u200B｜DSML｜ parameter name="arguments" string="true">',
+  JSON.stringify(questionnaireArgs),
+  '<\u200B/｜DSML｜ parameter>',
+  '<\u200B/｜DSML｜ invoke>',
+  '<\u200B/｜DSML｜ calls>'
+].join('\n');
+const parsedQuestionnaire = normaliseModelToolCalls({ content: dsmlQuestionnaire });
+assert.equal(parsedQuestionnaire.detected, true, 'DSML content must be recognised as a structured tool call.');
+assert.equal(parsedQuestionnaire.error, null);
+assert.equal(parsedQuestionnaire.toolCalls.length, 1);
+assert.equal(parsedQuestionnaire.toolCalls[0].function.name, 'propose_questions');
+assert.deepEqual(JSON.parse(parsedQuestionnaire.toolCalls[0].function.arguments), questionnaireArgs,
+  'The DSML JSON arguments must survive normalisation without losing radio, checkbox or text questions.');
+const nativeToolCall = { id: 'native-1', type: 'function', function: { name: 'propose_questions', arguments: '{}' } };
+assert.deepEqual(normaliseModelToolCalls({ tool_calls: [nativeToolCall] }).toolCalls, [nativeToolCall],
+  'Native OpenAI-compatible tool_calls remain unchanged.');
+assert.equal(normaliseModelToolCalls({ content: 'A normal assistant answer.' }).detected, false,
+  'Ordinary assistant prose must not be mistaken for a tool call.');
+const malformedDsml = normaliseModelToolCalls({
+  content: '<｜DSML｜ invoke name="propose_questions"><｜DSML｜ parameter name="arguments" string="true">{bad json}</｜DSML｜ parameter></｜DSML｜ invoke>'
+});
+assert.equal(malformedDsml.detected, true);
+assert.match(malformedDsml.error, /valid JSON/, 'Malformed DSML must fail closed instead of being shown as a successful text answer.');
+
 const buildWorkflow = readFileSync(new URL('../.github/workflows/opencode.yml', import.meta.url), 'utf8');
 assert.ok(buildWorkflow.includes('Follow canonical engineering standards, game rules and build governance'));
 assert.ok(!buildWorkflow.includes('Temporary exception: for Issue #174'), 'No temporary Issue #174 budget bypass may remain in the build prompt.');
