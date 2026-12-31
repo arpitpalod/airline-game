@@ -42,7 +42,6 @@ function normaliseCallArray(calls, sourceName) {
     const fn = plainObject(call.function) ? call.function : {};
     const name = fn.name ?? call.name ?? call.tool_name;
     const args = fn.arguments ?? call.arguments ?? call.input ?? call.parameters ?? call.args;
-    // Preserve the canonical OpenAI-compatible object byte-for-byte.
     if (call.type === 'function' && typeof fn.name === 'string' && typeof fn.arguments === 'string') {
       parseArguments(fn.arguments);
       return call;
@@ -52,14 +51,13 @@ function normaliseCallArray(calls, sourceName) {
 }
 
 function decodeAttribute(source, name) {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = source.match(new RegExp('(?:^|\\s)' + escaped + '\\s*=\\s*["\\x27]([^"\\x27]*)["\\x27]', 'i'));
+  const match = source.match(new RegExp('(?:^|\\s)' + name + '\\s*=\\s*["\\x27]([^"\\x27]*)["\\x27]', 'i'));
   return match ? match[1] : null;
 }
 
 function parseDsml(source) {
-  const normalised = source.replace(/[\\u200B-\\u200D\\uFEFF]/g, '').replace(/｜/g, '|');
-  const invokePattern = /<\\|DSML\\|\\s*invoke\\b([^>]*)>/gi;
+  const normalised = source.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/｜/g, '|');
+  const invokePattern = /<\|DSML\|\s*invoke\b([^>]*)>/gi;
   const starts = [];
   let match;
   while ((match = invokePattern.exec(normalised))) starts.push({ index: match.index, end: invokePattern.lastIndex, attributes: match[1] });
@@ -73,7 +71,7 @@ function parseDsml(source) {
     const name = decodeAttribute(current.attributes, 'name');
     if (!name) throw new Error('A DSML tool invocation did not include a tool name.');
     const parameters = {};
-    const parameterPattern = /<\\|DSML\\|\\s*parameter\\b([^>]*)>([\\s\\S]*?)<\\/\\|DSML\\|\\s*parameter\\s*>/gi;
+    const parameterPattern = /<\|DSML\|\s*parameter\b([^>]*)>([\s\S]*?)<\/\|DSML\|\s*parameter\s*>/gi;
     let parameter;
     let argumentsValue;
     while ((parameter = parameterPattern.exec(block))) {
@@ -94,8 +92,8 @@ function parseDsml(source) {
 
 function parseTaggedJson(source) {
   const patterns = [
-    /<tool_call>\\s*([\\s\\S]*?)\\s*<\\/tool_call>/gi,
-    /<\\|tool_call\\|>\\s*([\\s\\S]*?)(?=<\\|tool_call\\|>|$)/gi
+    /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/gi,
+    /<\|tool_call\|>\s*([\s\S]*?)(?=<\|tool_call\|>|$)/gi
   ];
   const calls = [];
   for (const pattern of patterns) {
@@ -114,7 +112,7 @@ function parseTaggedJson(source) {
   return null;
 }
 
-function callsFromBlocks(blocks, label) {
+function callsFromBlocks(blocks) {
   if (!Array.isArray(blocks)) return null;
   const calls = blocks.filter(block => plainObject(block) &&
     ['tool_use', 'function_call', 'functionCall'].includes(block.type));
@@ -140,10 +138,19 @@ export function normaliseModelToolCalls(message, response = null) {
       return { toolCalls: [makeCall(fn.name, fn.arguments ?? fn.parameters ?? {}, fn.id, 0)], detected: true, error: null };
     }
 
-    const blocks = callsFromBlocks(message?.content, 'message.content')
-      || callsFromBlocks(message?.parts, 'message.parts')
-      || callsFromBlocks(response?.content, 'response.content');
+    const blocks = callsFromBlocks(message?.content)
+      || callsFromBlocks(message?.parts)
+      || callsFromBlocks(response?.content);
     if (blocks) return { toolCalls: blocks, detected: true, error: null };
+
+    if (Array.isArray(response?.output)) {
+      const outputCalls = response.output.filter(item => item?.type === 'function_call');
+      if (outputCalls.length) {
+        return { toolCalls: outputCalls.map((item, index) =>
+          makeCall(item.name, item.arguments ?? item.input ?? {}, item.call_id ?? item.id, index)
+        ), detected: true, error: null };
+      }
+    }
 
     const candidates = response?.candidates;
     if (Array.isArray(candidates)) {
@@ -163,7 +170,7 @@ export function normaliseModelToolCalls(message, response = null) {
       : typeof response?.output_text === 'string' ? response.output_text : '';
     if (!source) return { toolCalls: [], detected: false, error: null };
 
-    const cleaned = source.replace(/[\\u200B-\\u200D\\uFEFF]/g, '').replace(/｜/g, '|');
+    const cleaned = source.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/｜/g, '|');
     const dsml = parseDsml(cleaned);
     if (dsml) return { toolCalls: dsml, detected: true, error: null };
     const tagged = parseTaggedJson(cleaned);
