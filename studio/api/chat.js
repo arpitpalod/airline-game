@@ -218,7 +218,7 @@ async function runSpecialistInvestigation({ investigator, question, modelConfig,
       transcript.push({ role: 'tool', tool_call_id: call.id, content: String(output).slice(0, 16000) });
     }
   }
-  return 'Investigation reached its bounded five-pass limit. Evidence collected so far:\n' + transcript.filter(m => m.role === 'tool').map(m => m.content).join('\n').slice(0, 12000);
+  return JSON.stringify(createInvestigationHandoff({ investigator, content: 'Investigation reached its bounded five-pass limit. Evidence collected so far:\n' + transcript.filter(m => m.role === 'tool').map(m => m.content).join('\n').slice(0, 12000) }));
 }
 
 function validateQuestionnaire(value) {
