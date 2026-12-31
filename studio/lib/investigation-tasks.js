@@ -92,13 +92,13 @@ export function upsertKnowledgeEntries(existing = [], incoming = []) {
     if (!candidate?.knowledge_key || !candidate?.entry_id || !candidate?.body) continue;
     let index = entries.findIndex(entry => entry.entry_id === candidate.entry_id || entry.knowledge_key === candidate.knowledge_key);
     if (index < 0) {
-      if (entries.length >= 200) throw new Error('Knowledge registry is full; update or archive an existing draft before adding another.');
+      if (entries.length >= 24) continue; // Findings remain in the task record and can be re-derived during retrieval.
       entries.push({...candidate});
       continue;
     }
     const prior = entries[index];
-    const sources = [...new Set([...(prior.source_refs || []), ...(candidate.source_refs || [])])].slice(0,30);
-    const taskIds = [...new Set([...(prior.task_ids || []), ...(candidate.task_ids || [])])].slice(0,40);
+    const sources = [...new Set([...(prior.source_refs || []), ...(candidate.source_refs || [])])].slice(0,5);
+    const taskIds = [...new Set([...(prior.task_ids || []), ...(candidate.task_ids || [])])].slice(0,8);
     const changed = normalise(prior.body) !== normalise(candidate.body);
     const revision = Number.isSafeInteger(prior.revision) ? prior.revision : 1;
     const history = [...(prior.revision_history || [])];
@@ -107,7 +107,7 @@ export function upsertKnowledgeEntries(existing = [], incoming = []) {
       source_refs:sources, task_ids:taskIds, status:'draft_unverified',
       reported_status:candidate.reported_status || prior.reported_status,
       revision:changed ? revision+1 : revision,
-      revision_history:history.slice(-20), updated_at:new Date().toISOString()};
+      revision_history:history.slice(-5), updated_at:new Date().toISOString()};
   }
   return entries;
 }
