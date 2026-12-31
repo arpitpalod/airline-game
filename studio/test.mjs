@@ -1,3 +1,4 @@
+import { CAPABILITIES, CAPABILITY_OWNER, investigationTask, finishInvestigationTask, upsertInvestigationTask } from './lib/investigation-tasks.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
@@ -910,3 +911,23 @@ replanned = transitionOrchestration(replanned, {
 assert.equal(replanned.plan_validated, true);
 replanned = transitionOrchestration(replanned, { pass: 'planning', event: 'started' });
 assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalidates the previous validation checkpoint.');
+
+{
+  const task = investigationTask({task_id:'cabin-ui', capability:'repository', question:'Locate cabin screen source'});
+  assert.equal(CAPABILITY_OWNER[task.capability], 'project');
+  assert.ok(CAPABILITIES.repository.includes('read_file'));
+  assert.ok(!CAPABILITIES.repository.includes('query_database'));
+  assert.throws(()=>investigationTask({task_id:'bad', capability:'unknown', question:'Find source'}));
+  const partial = finishInvestigationTask(task, {status:'partial', summary:'Found directory', findings:[], unresolved_questions:['Need file'], limitations:[]});
+  assert.equal(partial.status, 'partial');
+  const complete = finishInvestigationTask(task, {status:'complete', summary:'Found file', findings:[{claim:'Screen exists', source:'app/src/screen.tsx', status:'verified', confidence:'high'}], unresolved_questions:[], limitations:[]});
+  assert.equal(complete.status, 'completed');
+  assert.equal(complete.findings[0].status, 'unverified');
+  assert.equal(upsertInvestigationTask([partial], complete).length, 1);
+  assert.throws(()=>upsertInvestigationTask([partial], {...complete, capability:'database'}));
+  const initial = createOrchestrationState({requestId:'11111111-1111-4111-8111-111111111111', conversationId:'22222222-2222-4222-8222-222222222222'});
+  const intake = transitionOrchestration(initial, {pass:'intake',event:'started'});
+  const checkpoint = transitionOrchestration(intake, {pass:'specialist_investigation',event:'started',task});
+  assert.equal(checkpoint.investigation_tasks[0].status, 'running');
+  assert.ok(validateOrchestrationState(checkpoint));
+}
