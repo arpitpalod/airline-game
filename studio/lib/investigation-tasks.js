@@ -99,7 +99,7 @@ export function upsertKnowledgeEntries(existing = [], incoming = []) {
     const prior = entries[index];
     const sources = [...new Set([...(prior.source_refs || []), ...(candidate.source_refs || [])])].slice(0,30);
     const taskIds = [...new Set([...(prior.task_ids || []), ...(candidate.task_ids || [])])].slice(0,40);
-    const changed = normalise(prior.body) !== normalise(candidate.body) || normalise(prior.title) !== normalise(candidate.title);
+    const changed = normalise(prior.body) !== normalise(candidate.body);
     const revision = Number.isSafeInteger(prior.revision) ? prior.revision : 1;
     const history = [...(prior.revision_history || [])];
     if (changed) history.push({revision:revision+1,body:candidate.body,source_refs:candidate.source_refs || [],task_id:candidate.task_ids?.[0] || null});
