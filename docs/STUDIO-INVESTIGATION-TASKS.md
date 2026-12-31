@@ -41,7 +41,7 @@ The task checkpoint's `knowledge_entries` array is the machine-first working reg
   "overflow_policy": "retain_findings_in_task_and_rederive_on_retrieval",
   "identity": {
     "entry_id": "knowledge-<sha256-prefix>",
-    "knowledge_key": "<capability>:<canonical-concept-key>",
+    "knowledge_key": "concept:<canonical-concept-key> | claim:<normalised-claim>",
     "concept_key": "<stable-concept-identifier>"
   },
   "fields": {
@@ -59,7 +59,7 @@ The task checkpoint's `knowledge_entries` array is the machine-first working reg
   },
   "write_policy": {
     "search_before_create": true,
-    "match_order": ["entry_id", "knowledge_key", "concept_key", "normalised_claim"],
+    "match_order": ["entry_id", "concept_key", "knowledge_key", "normalised_claim"],
     "existing_match": "update_in_place",
     "source_match": "merge_source_refs",
     "changed_body": "append_revision_same_entry",
