@@ -32,7 +32,7 @@ execution resume.
 
 ## Canonical knowledge registry contract
 
-The task checkpoint's `knowledge_entries` array is the machine-first working registry. Only documentation-capability tasks may create or revise its entries after exhaustive documentation and memory search; other capabilities contribute source-backed findings. It is distinct from the approved `memory` schema and cannot approve or overwrite project memory.
+The task checkpoint's `knowledge_entries` array is the machine-first working registry. Documentation-capability tasks may create or revise its entries under DOC-CANONICAL-001; other capabilities contribute source-backed findings. It is distinct from the approved `memory` schema and cannot approve or overwrite project memory.
 
 ```json
 {
@@ -71,7 +71,7 @@ The task checkpoint's `knowledge_entries` array is the machine-first working reg
 }
 ```
 
-Before any knowledge write, search the relevant document catalogue, project-memory entries, source files, and prior task knowledge. Inspect candidate matches in context. Reuse the existing `entry_id` or `concept_key`; do not mint a new identity for a paraphrase or a new source. When a source adds support, merge its reference. When the claim changes, append a revision to the same draft entry. Project-memory entries may be updated in place using the same identity and provenance rules; do not create a parallel entry for an existing concept.
+Apply DOC-CANONICAL-001 to all knowledge writes. This registry's specific write contract preserves `entry_id`/`concept_key`, merges source and task provenance, and appends a revision when the body changes.
 
 ## Draft knowledge extraction
 
