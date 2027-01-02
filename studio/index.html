@@ -678,6 +678,10 @@ async function applyChatResult(result, wait, payload) {
   const costKey = 'chatCostApplied:' + payload.request_id;
   if (store(costKey) !== '1') { spent += result.cost || 0; store('spent', spent); store(costKey, '1'); }
   wait.textContent = result.reply;
+  if (result.experiment) {
+    const e = result.experiment;
+    wait.append(el('div', 'Experiment · ' + e.strategy + ' · ' + e.model_passes + ' model passes · ' + (e.elapsed_ms / 1000).toFixed(1) + 's · ' + (e.cost_unknown ? 'cost incomplete' : money(e.cost_inr)) + ' · ' + e.card_count + ' cards', 'activityline'));
+  }
   renderQuestionnaire(wait, result.questions);
   const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', content: assistantContent, model: payload.model, cost: result.cost || 0 };
   const draftCards = (result.cards || []).map(card => ({ ...card, draftId: crypto.randomUUID() }));
