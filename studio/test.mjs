@@ -1,3 +1,4 @@
+import { draftKnowledgeFromTask, CAPABILITIES, CAPABILITY_OWNER, investigationTask, finishInvestigationTask, upsertInvestigationTask, upsertKnowledgeEntries } from './lib/investigation-tasks.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
@@ -530,7 +531,7 @@ const buildApiSource = readFileSync(new URL('./api/build.js', import.meta.url), 
 assert.ok(buildApiSource.includes("action === 'resume_child'"));
 assert.ok(buildApiSource.includes('updateBuildScope'));
 const chatApiSource = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
-assert.ok(chatApiSource.includes('investigate_specialist'), 'Chat delegates read-only investigations to specialist agents');
+assert.ok(chatApiSource.includes('investigate_capability'), 'Chat delegates read-only investigations to specialist agents');
 assert.ok(chatApiSource.includes('SPECIALIST_TOOL_ALLOWLIST'), 'Each specialist has a scoped tool allowlist');
 assert.ok(chatApiSource.includes('allowed_files: { type: \'array\''), 'Card proposals use the canonical allowed_files contract.');
 assert.ok(chatApiSource.includes('claimStudioChatRequest') && chatApiSource.includes('completeStudioChatRequest'), 'Chat claims and persists request outcomes before allowing safe replay.');
@@ -910,3 +911,131 @@ replanned = transitionOrchestration(replanned, {
 assert.equal(replanned.plan_validated, true);
 replanned = transitionOrchestration(replanned, { pass: 'planning', event: 'started' });
 assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalidates the previous validation checkpoint.');
+
+{
+  const task = investigationTask({task_id:'cabin-ui', capability:'repository', question:'Locate cabin screen source'});
+  assert.equal(CAPABILITY_OWNER[task.capability], 'project');
+  assert.ok(CAPABILITIES.repository.includes('read_file'));
+  assert.ok(!CAPABILITIES.repository.includes('query_database'));
+  assert.throws(()=>investigationTask({task_id:'bad', capability:'unknown', question:'Find source'}));
+  const partial = finishInvestigationTask(task, {status:'partial', summary:'Found directory', findings:[], unresolved_questions:['Need file'], limitations:[]});
+  assert.equal(partial.status, 'partial');
+  const complete = finishInvestigationTask(task, {status:'complete', summary:'Found file', findings:[{claim:'Screen exists', source:'app/src/screen.tsx', status:'verified', confidence:'high'}], unresolved_questions:[], limitations:[]});
+  assert.equal(complete.status, 'completed');
+  assert.equal(complete.findings[0].status, 'unverified');
+  assert.equal(upsertInvestigationTask([partial], complete).length, 1);
+  assert.throws(()=>upsertInvestigationTask([partial], {...complete, capability:'database'}));
+  const initial = createOrchestrationState({requestId:'11111111-1111-4111-8111-111111111111', conversationId:'22222222-2222-4222-8222-222222222222'});
+  const intake = transitionOrchestration(initial, {pass:'intake',event:'started'});
+  const checkpoint = transitionOrchestration(intake, {pass:'specialist_investigation',event:'started',task});
+  assert.equal(checkpoint.investigation_tasks[0].status, 'running');
+  assert.equal('knowledge_drafts' in checkpoint.investigation_tasks[0], false, 'The task ledger must not duplicate the top-level knowledge registry.');
+  assert.ok(validateOrchestrationState(checkpoint));
+}
+
+{
+  const task = investigationTask({task_id:'doc-1', capability:'documentation', question:'Find cabin refit rules'});
+  const finished = finishInvestigationTask(task, {status:'partial', summary:'Found a lead',
+    findings:[{claim:'Refit has a fee', source:'docs/SPEC.md', status:'verified', confidence:'high'},
+      {claim:'Refit has a fee', source:'docs/SPEC.md', status:'verified', confidence:'high'},
+      {claim:'No source', source:'', status:'unverified'}], unresolved_questions:['Check fee'], limitations:[]});
+  assert.equal(finished.knowledge_drafts.length, 1);
+  assert.equal(finished.knowledge_drafts[0].status, 'draft_unverified');
+  assert.equal(draftKnowledgeFromTask({...task, status:'blocked'}).length, 0);
+  const fallbackA = draftKnowledgeFromTask({...task, status:'partial', findings:[
+    {claim:'A stable concept without an explicit key', source:'docs/one.md'}
+  ]});
+  const fallbackB = draftKnowledgeFromTask({...task, task_id:'doc-2', status:'partial', findings:[
+    {claim:'A stable concept without an explicit key', source:'docs/two.md'}
+  ]});
+  assert.equal(fallbackA[0].entry_id, fallbackB[0].entry_id,
+    'Fallback identity must not depend on task ID or source path.');
+}
+
+
+{
+  const taskA = investigationTask({task_id:'memory-a', capability:'documentation', question:'Find existing cabin refit fee rule'});
+  const taskB = investigationTask({task_id:'memory-b', capability:'documentation', question:'Recheck cabin refit fee rule'});
+  const first = draftKnowledgeFromTask({...taskA, status:'partial', findings:[
+    {claim:'Cabin refit fee is one crore', source:'docs/SPEC.md', concept_key:'cabin-refit-fee'}
+  ]});
+  const repeated = draftKnowledgeFromTask({...taskB, status:'completed', findings:[
+    {claim:'Cabin refit fee is one crore', source:'docs/PLAN.md', concept_key:'cabin-refit-fee'}
+  ]});
+  assert.equal(first[0].entry_id, repeated[0].entry_id, 'The same concept must retain one stable entry ID across tasks.');
+  assert.equal(draftKnowledgeFromTask({...taskB, capability:'repository', status:'completed', findings:[
+    {claim:'A different paraphrase of the cabin refit fee', source:'studio/lib/refit.js', concept_key:'cabin-refit-fee'}
+  ]}).length, 0, 'Non-documentation capabilities contribute findings but do not create knowledge drafts.');
+  let registry = upsertKnowledgeEntries([], first);
+  registry = upsertKnowledgeEntries(registry, repeated);
+  assert.equal(registry.length, 1, 'A repeated concept from another task must update, not create another entry.');
+  assert.deepEqual(registry[0].source_refs.sort(), ['docs/PLAN.md','docs/SPEC.md']);
+  assert.deepEqual(registry[0].task_ids.sort(), ['memory-a','memory-b']);
+  const crossCapabilitySame = {...repeated[0], capability:'repository', capabilities:['repository'],
+    source_refs:['studio/lib/refit.js'], task_ids:['memory-b']};
+  registry = upsertKnowledgeEntries(registry, [crossCapabilitySame]);
+  assert.equal(registry.length, 1, 'A concept discovered by another capability must update the same entry.');
+  assert.ok(registry[0].capabilities.includes('repository'));
+  assert.ok(registry[0].source_refs.includes('studio/lib/refit.js'));
+  assert.equal(registry[0].revision, 1, 'A new source and a differently worded task must not create a content revision.');
+  const revision = draftKnowledgeFromTask({...taskB, status:'completed', findings:[
+    {claim:'Cabin refit fee is one crore plus a per-seat charge', source:'docs/SPEC.md', concept_key:'cabin-refit-fee'}
+  ]});
+  registry = upsertKnowledgeEntries(registry, revision);
+  assert.equal(registry.length, 1, 'A changed claim with the same concept key must revise the same entry.');
+  assert.equal(registry[0].entry_id, first[0].entry_id);
+  assert.equal(registry[0].revision, 2);
+  assert.equal(registry[0].revision_history.length, 2);
+  assert.match(registry[0].revision_history[0].body, /one crore$/);
+  assert.match(registry[0].body, /per-seat charge$/);
+  const fullRegistry = Array.from({length:24},(_,i)=>({entry_id:'e'+i,knowledge_key:'k'+i,body:'b',source_refs:[],task_ids:[]}));
+  assert.equal(upsertKnowledgeEntries(fullRegistry,[{entry_id:'overflow',knowledge_key:'overflow',body:'b',source_refs:[],task_ids:[]}]).length,24,
+    'Registry overflow must not block investigation; task findings remain the recoverable source.');
+  const initial = createOrchestrationState({requestId:'33333333-3333-4333-8333-333333333333', conversationId:'44444444-4444-4444-8444-444444444444'});
+  const started = transitionOrchestration(initial,{pass:'intake',event:'started'});
+  const checkpoint = transitionOrchestration(started,{pass:'specialist_investigation',event:'started',knowledge_entries:first});
+  assert.equal(checkpoint.knowledge_entries.length,1);
+  assert.ok(validateOrchestrationState(checkpoint));
+}
+
+{
+  const standards = readFileSync(new URL('../docs/ENGINEERING-STANDARDS.md', import.meta.url), 'utf8');
+  const memory = readFileSync(new URL('../docs/PROJECT-MEMORY.md', import.meta.url), 'utf8');
+  const investigationDocs = readFileSync(new URL('../docs/STUDIO-INVESTIGATION-TASKS.md', import.meta.url), 'utf8');
+  const chatSource = readFileSync(new URL('./api/chat.js', import.meta.url), 'utf8');
+  const investigatorSource = readFileSync(new URL('./lib/investigation-tasks.js', import.meta.url), 'utf8');
+  assert.equal((standards.match(/DOC-CANONICAL-001/g) || []).length, 1,
+    'The documentation reuse policy must have exactly one canonical definition.');
+  assert.match(investigationDocs, /DOC-CANONICAL-001/);
+  assert.match(chatSource, /DOC-CANONICAL-001/);
+  assert.doesNotMatch(memory, /supersedes|approved entries? (?:are|remain) immutable/i,
+    'Project memory must not reintroduce the approved-entry immutability/supersedes rule.');
+  assert.doesNotMatch(investigationDocs, /supersedes|approved memory is immutable/i);
+  assert.doesNotMatch(chatSource, /approved project-memory entries are immutable|revision draft linked by supersedes/i);
+  assert.doesNotMatch(investigatorSource, /approved memory.{0,50}immutable/i);
+}
+
+ // Shared experiment contract: unknown usage must not be reported as zero.
+ {
+   const { CHAT_CARD_STRATEGIES, parseCardStrategy, summarizeCardRun } = await import('./lib/chat-card-experiment.js');
+   assert.deepEqual(CHAT_CARD_STRATEGIES, ['workflow', 'generalists', 'artifact']);
+   assert.throws(() => parseCardStrategy('unknown'));
+   const run = summarizeCardRun({ strategy: 'generalists', elapsedMs: 100, outcome: 'complete', calls: [{ input_tokens: 12, output_tokens: 3, cost_inr: 0.2 }, { input_tokens: 4, output_tokens: 2 }] });
+   assert.equal(run.input_tokens, 16);
+   assert.equal(run.cost_inr, null);
+   assert.equal(run.model_calls, 2);
+   assert.throws(() => summarizeCardRun({ strategy: 'workflow', elapsedMs: -1, outcome: 'complete' }));
+ }
+
+{
+  const { compileValidatedPlan, strategyInstruction } = await import('./lib/chat-card-experiment.js');
+  const plan = {title:'Example', estimated_cost: 1, children:[{id:'a', objective:'Implement A', deliverable:'A', acceptance_criteria:'A works', allowed_files:['studio/lib/a.js'], dependencies:[], estimated_cost:1}]};
+  const compiled = compileValidatedPlan(plan);
+  assert.equal(compiled.cards[0].child_key, 'a');
+  assert.equal(compiled.cards[0].what, plan.children[0].objective);
+  assert.deepEqual(compiled.cards[0].allowed_files, plan.children[0].allowed_files);
+  assert.equal(validateBuildCardHandoff(plan, compiled.cards).valid, true);
+  assert.throws(() => compileValidatedPlan({children:[]}));
+  assert.match(strategyInstruction('generalists'), /general-purpose/);
+  assert.match(strategyInstruction('artifact'), /canonical structured plan/);
+}

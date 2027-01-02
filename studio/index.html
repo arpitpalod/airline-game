@@ -169,7 +169,7 @@ dialog{width:min(92vw,520px);max-height:85dvh;overflow:auto;padding:22px;border:
 @media(min-width:701px){.sidebar #clear{background:#272727;border:1px solid #3d3d3d}.sidebar #historyBtn{border:1px solid #383838}}
 </style>
 <div class="app">
-<header><div class="brand"><div class="brandmark">✈</div><div><div class="brandname">Airline Studio</div></div></div><div class="controls"><button id="browserToggle" type="button" aria-pressed="true" title="Production browser inspection is enabled by default; turn it off to prevent Sandbox use."><span class="switch-dot"></span><span id="browserToggleLabel">Browser ON</span></button><select id="model" aria-label="AI model"></select><button id="tab">Build board</button></div></header>
+<header><div class="brand"><div class="brandmark">✈</div><div><div class="brandname">Airline Studio</div></div></div><div class="controls"><button id="browserToggle" type="button" aria-pressed="true" title="Production browser inspection is enabled by default; turn it off to prevent Sandbox use."><span class="switch-dot"></span><span id="browserToggleLabel">Browser ON</span></button><select id="cardStrategy" aria-label="Chat card strategy" title="Experimental chat-to-card strategy"><option value="workflow">Workflow</option><option value="generalists">Generalists</option><option value="artifact">Artifact</option></select><select id="model" aria-label="AI model"></select><button id="tab">Build board</button></div></header>
 <aside class="sidebar"><button id="clear">＋ &nbsp; New chat</button><button id="historyBtn">◷ &nbsp; Chat history</button><button id="buildHistoryBtn">▤ &nbsp; Build history</button><button id="docsBtn">⌕ &nbsp; Knowledge</button><div class="side-label">YOUR WORKSPACE</div><div class="side-foot">Private airline development workspace<br>Ideas → reviewed changes → releases</div></aside>
 <section class="workspace"><div id="notice" role="status" aria-live="polite" hidden></div><main id="log"></main><section id="board" hidden></section><footer id="foot"><div class="composer"><textarea id="box" rows="1" placeholder="Message Airline Studio…"></textarea><button id="send" aria-label="Send message">↑</button></div></footer></section>
 <dialog id="sheet"></dialog><dialog id="history"></dialog><section id="buildHistoryView" hidden aria-label="Build history"></section><section id="projectDocsView" hidden aria-label="Project knowledge"></section>
@@ -177,6 +177,9 @@ dialog{width:min(92vw,520px);max-height:85dvh;overflow:auto;padding:22px;border:
 <script>
 const $ = id => document.getElementById(id), store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v) } catch { return null } };
 let msgs = [];
+const cardStrategy = $('cardStrategy');
+cardStrategy.value = ['workflow','generalists','artifact'].includes(store('cardStrategy')) ? store('cardStrategy') : 'workflow';
+cardStrategy.onchange = () => store('cardStrategy', cardStrategy.value);
 let defaultChatModel = null, defaultBuildModel = null;
 let activeConversationId = store('activeConversation') || '';
 let spent = +store('spent') || 0;
@@ -636,7 +639,7 @@ $('send').onclick = () => busy($('send'), async () => {
       activeConversationId = made.conversation.id; store('activeConversation', activeConversationId);
     }
     const userMessage = { id: crypto.randomUUID(), role: 'user', content: text, model: $('model').value };
-    requestPayload = { request_id: userMessage.id, conversation_id: activeConversationId, model: $('model').value, messages: null, browserInspectionEnabled };
+    requestPayload = { request_id: userMessage.id, conversation_id: activeConversationId, model: $('model').value, messages: null, browserInspectionEnabled, card_strategy: cardStrategy.value };
     await api('/api/conversations/' + activeConversationId + '/messages', { messages: [userMessage] });
     msgs.push({ role: 'user', content: text }); add(text, 'u'); wait = add('Thinking…');
     requestPayload.messages = msgs.map(message => ({ ...message }));
@@ -675,6 +678,10 @@ async function applyChatResult(result, wait, payload) {
   const costKey = 'chatCostApplied:' + payload.request_id;
   if (store(costKey) !== '1') { spent += result.cost || 0; store('spent', spent); store(costKey, '1'); }
   wait.textContent = result.reply;
+  if (result.experiment) {
+    const e = result.experiment;
+    wait.append(el('div', 'Experiment · ' + e.strategy + ' · ' + e.model_passes + ' model passes · ' + (e.elapsed_ms / 1000).toFixed(1) + 's · ' + (e.cost_unknown ? 'cost incomplete' : money(e.cost_inr)) + ' · ' + e.card_count + ' cards', 'activityline'));
+  }
   renderQuestionnaire(wait, result.questions);
   const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', content: assistantContent, model: payload.model, cost: result.cost || 0 };
   const draftCards = (result.cards || []).map(card => ({ ...card, draftId: crypto.randomUUID() }));

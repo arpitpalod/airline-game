@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { makeTitle, normaliseMessages, validConversationId } from './history-validation.js';
 import { tidy } from './cards.js';
 import { validateOrchestrationState } from './orchestration-contract.js';
+import { draftKnowledgeFromTask } from './investigation-tasks.js';
 
 const { Pool } = pg;
 const OWNER = 'studio-owner';
@@ -360,5 +361,42 @@ export async function persistStudioChatOrchestration(requestId, conversationId, 
       WHERE request_id = $1 AND conversation_id = $2 AND status = 'processing'
     `, [requestId, conversationId, serialised]);
     return { sequence: state.sequence };
+  });
+}
+
+/** Prior task notes are leads, not authoritative evidence. Never expose raw chat messages. */
+export async function findPriorInvestigationTasks({capability, question, requestId}) {
+  const terms = String(question || '').toLowerCase().match(/[a-z0-9_]{4,}/g) || [];
+  const stop = new Set(['with','that','this','from','what','where','which','find','inspect','identify','their','have','into','only','should','need','then']);
+  const keywords = [...new Set(terms.filter(t => !stop.has(t)))].slice(0, 8);
+  if (!keywords.length) return [];
+  return withHistory(async client => {
+    const result = await client.query(`
+      SELECT r.request_id, r.orchestration_state
+      FROM studio_private.chat_requests r
+      JOIN studio_private.conversations c ON c.id = r.conversation_id
+      WHERE c.owner_key = $1 AND c.archived_at IS NULL AND r.request_id <> $2
+        AND r.status = 'completed' AND r.orchestration_state ? 'investigation_tasks'
+      ORDER BY r.updated_at DESC LIMIT 40
+    `, [OWNER, requestId]);
+    const matches = [];
+    for (const row of result.rows) for (const task of row.orchestration_state?.investigation_tasks || []) {
+      if (!['completed','partial'].includes(task.status)) continue;
+      const derivedDrafts = draftKnowledgeFromTask(task);
+      const registry = row.orchestration_state?.knowledge_entries || [];
+      const relatedEntries = registry.filter(entry => (entry.task_ids || []).includes(task.task_id));
+      const knowledge_drafts = derivedDrafts.map(draft =>
+        relatedEntries.find(entry => entry.entry_id === draft.entry_id || entry.knowledge_key === draft.knowledge_key) || draft);
+      const taskText = [task.question, task.summary, ...(task.findings || []).flatMap(finding => [finding.claim, finding.source])].join(' ');
+      const knowledgeText = knowledge_drafts.flatMap(entry =>
+        [entry.title, entry.body, ...(entry.source_refs || [])]).join(' ');
+      const taskScore = keywords.filter(k => taskText.toLowerCase().includes(k)).length;
+      const knowledgeScore = keywords.filter(k => knowledgeText.toLowerCase().includes(k)).length;
+      const score = Math.max(taskScore, knowledgeScore);
+      if (score) matches.push({request_id:row.request_id, task_id:task.task_id, question:task.question,
+        summary:task.summary, capability:task.capability, findings:task.findings, knowledge_drafts,
+        score, prior_status:task.status, status:'historical_unverified'});
+    }
+    return matches.sort((a,b)=>b.score-a.score).slice(0, 6);
   });
 }

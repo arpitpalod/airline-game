@@ -1,3 +1,4 @@
+import { upsertInvestigationTask, upsertKnowledgeEntries } from './investigation-tasks.js';
 export const ORCHESTRATION_SCHEMA_VERSION = 1;
 
 export const ORCHESTRATION_PASSES = Object.freeze([
@@ -42,6 +43,8 @@ export function createOrchestrationState({ requestId, conversationId, at = new D
     plan_validated: false,
     cards_validated: false,
     events: [],
+    investigation_tasks: [],
+    knowledge_entries: [],
     updated_at: at
   };
 }
@@ -92,8 +95,13 @@ export function transitionOrchestration(state, input) {
     throw new Error('Completion must follow a response or owner handoff.');
   }
   const validation = input.validation && typeof input.validation === 'object' ? input.validation : {};
+  const taskForLedger = input.task ? {...input.task} : null;
+  const taskKnowledgeDrafts = taskForLedger?.knowledge_drafts || [];
+  if (taskForLedger) delete taskForLedger.knowledge_drafts;
   const next = {
     ...state,
+    investigation_tasks: taskForLedger ? upsertInvestigationTask(state.investigation_tasks || [], taskForLedger) : (state.investigation_tasks || []),
+    knowledge_entries: upsertKnowledgeEntries(state.knowledge_entries || [], [ ...(input.knowledge_entries || []), ...taskKnowledgeDrafts ]),
     sequence: state.sequence + 1,
     current_pass: pass,
     status,
@@ -133,6 +141,8 @@ export function validateOrchestrationState(state) {
     || !ORCHESTRATION_PASSES.includes(state.current_pass)
     || !STATUSES.has(state.status) || !Array.isArray(state.events)
     || state.events.length > 100 || state.events.length !== Math.min(state.sequence, 100)
+    || (state.investigation_tasks !== undefined && (!Array.isArray(state.investigation_tasks) || state.investigation_tasks.length > 20))
+    || (state.knowledge_entries !== undefined && (!Array.isArray(state.knowledge_entries) || state.knowledge_entries.length > 24))
     || typeof state.plan_validated !== 'boolean' || typeof state.cards_validated !== 'boolean') return false;
   const firstSequence = state.sequence - state.events.length + 1;
   for (let index = 0; index < state.events.length; index++) {
@@ -162,7 +172,7 @@ const textList = (value, limit = 12, length = 500) => Array.isArray(value)
  * summary; it is never promoted into fabricated verified findings.
  */
 export function createInvestigationHandoff({ investigator, content }) {
-  const allowed = ['rules', 'data', 'project', 'game'];
+  const allowed = ['rules', 'data', 'project', 'game', 'generalist'];
   if (!allowed.includes(investigator)) throw new Error('Unknown specialist investigator.');
   const raw = String(content || '').trim().slice(0, 14_000);
   let parsed = null;
@@ -172,6 +182,8 @@ export function createInvestigationHandoff({ investigator, content }) {
     && Array.isArray(parsed.findings)) {
     const findings = parsed.findings.slice(0, 30).map(item => ({
       claim: typeof item?.claim === 'string' ? item.claim.trim().slice(0, 1200) : '',
+      concept_key: typeof item?.concept_key === 'string' ? item.concept_key.trim().slice(0, 160) : '',
+      entry_id: typeof item?.entry_id === 'string' ? item.entry_id.trim().slice(0, 100) : '',
       source: typeof item?.source === 'string' ? item.source.trim().slice(0, 500) : '',
       confidence: ['high', 'medium', 'low', 'unverified'].includes(item?.confidence) ? item.confidence : 'unverified',
       status: ['verified', 'inferred', 'conflicting', 'unverified'].includes(item?.status) ? item.status : 'unverified'

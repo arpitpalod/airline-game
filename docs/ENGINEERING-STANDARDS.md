@@ -9,6 +9,11 @@ These are the repository-wide engineering rules for every Studio build. They are
 - Trace affected call paths and dependencies; reuse established patterns and components. Do not duplicate existing functionality.
 - If documentation, source code and live schema disagree, identify the discrepancy and its evidence.
 
+## Documentation and knowledge maintenance
+- **DOC-CANONICAL-001 — Documentation reuse and deduplication:** This section is the single canonical policy for repository documentation and knowledge maintenance. Search the complete relevant document catalogue, project-memory entries, code/specification sources and prior investigation registry by subject, aliases, stable identifiers, source paths and relevant sections; inspect matches in context. Prefer updating the existing canonical document, section, task or knowledge entry in place, preserving stable identity and merging provenance. Create a new concept only when no semantically equivalent entry exists; a new source, investigation, agent or paraphrase is not sufficient. Resolve uncertain matches before writing. Cross-reference this policy by ID instead of copying it into other instructions or documents.
+- Retain artifact-specific revision history and provenance where required; do not create parallel records merely to preserve another copy of the same information.
+- Keep canonical artifacts machine-first: explicit schema/version, stable IDs, typed fields, provenance, source version, verification state, timestamps and relationships. Human-readable summaries are secondary projections.
+
 ## Requirements and decisions
 - Implement the owner's stated outcome and acceptance criteria; do not invent product behaviour, business rules, formulas, prices, revenue assumptions or data definitions.
 - Make technical implementation choices within the approved scope. Ask for an owner decision when a product/business decision, material ambiguity or conflicting requirement changes the outcome.
