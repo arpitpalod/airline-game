@@ -172,7 +172,7 @@ const textList = (value, limit = 12, length = 500) => Array.isArray(value)
  * summary; it is never promoted into fabricated verified findings.
  */
 export function createInvestigationHandoff({ investigator, content }) {
-  const allowed = ['rules', 'data', 'project', 'game'];
+  const allowed = ['rules', 'data', 'project', 'game', 'generalist'];
   if (!allowed.includes(investigator)) throw new Error('Unknown specialist investigator.');
   const raw = String(content || '').trim().slice(0, 14_000);
   let parsed = null;
