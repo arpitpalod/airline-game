@@ -1026,3 +1026,16 @@ assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalida
    assert.equal(run.model_calls, 2);
    assert.throws(() => summarizeCardRun({ strategy: 'workflow', elapsedMs: -1, outcome: 'complete' }));
  }
+
+{
+  const { compileValidatedPlan, strategyInstruction } = await import('./lib/chat-card-experiment.js');
+  const plan = {title:'Example', estimated_cost: 1, children:[{id:'a', objective:'Implement A', deliverable:'A', acceptance_criteria:'A works', allowed_files:['studio/lib/a.js'], dependencies:[], estimated_cost:1}]};
+  const compiled = compileValidatedPlan(plan);
+  assert.equal(compiled.cards[0].child_key, 'a');
+  assert.equal(compiled.cards[0].what, plan.children[0].objective);
+  assert.deepEqual(compiled.cards[0].allowed_files, plan.children[0].allowed_files);
+  assert.equal(validateBuildCardHandoff(plan, compiled.cards).valid, true);
+  assert.throws(() => compileValidatedPlan({children:[]}));
+  assert.match(strategyInstruction('generalists'), /general-purpose/);
+  assert.match(strategyInstruction('artifact'), /canonical structured plan/);
+}
