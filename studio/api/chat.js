@@ -522,6 +522,8 @@ export default async function handler(req, res) {
   const progress = (label, detail = '') => sendEvent(res, 'activity', { label, detail, at: Date.now() });
   let mcpClients = [];
   let requestId = null, conversationId = null, requestClaimed = false;
+  const experimentStarted = Date.now();
+  let experimentStrategy = 'workflow', modelPasses = 0;
   let orchestrationState = null;
   const transition = async input => {
     if (!orchestrationState) return null;
@@ -533,6 +535,7 @@ export default async function handler(req, res) {
   const deadline = Date.now() + 270_000;
 
   const finish = async (event, data) => {
+    data = { ...data, experiment: { strategy: experimentStrategy, elapsed_ms: Date.now() - experimentStarted, model_passes: modelPasses, cost_inr: data.cost ?? null, cost_unknown: data.cost_unknown === true, card_count: data.cards?.length || 0 } };
     if (orchestrationState && !['completed', 'failed', 'blocked'].includes(orchestrationState.status)) {
       if (event === 'failure') {
         await transition({ pass: orchestrationState.current_pass || 'intake', event: 'failed', status: 'failed' });
@@ -551,6 +554,7 @@ export default async function handler(req, res) {
   try {
     const { model, messages, browserInspectionEnabled = false, request_id, conversation_id } = req.body || {};
     const strategy = parseCardStrategy(req.body?.card_strategy || 'workflow');
+    experimentStrategy = strategy;
     if (!model || !Array.isArray(messages)) throw new Error('A model and conversation messages are required.');
     requestId = request_id;
     conversationId = conversation_id;
@@ -591,6 +595,7 @@ export default async function handler(req, res) {
     }
     let cost = 0, costUnknown = false, cards = [], questions = null, validatedBuildPlan = null, buildPlanValidationFailures = 0, specialistCalls = 0;
     const recordUsage = async data => {
+      modelPasses++;
       const usageCost = calculateKnownUsageCost(modelConfig, data?.usage);
       if (!usageCost) { costUnknown = true; return; }
       cost += usageCost.total_inr;
@@ -744,7 +749,7 @@ export default async function handler(req, res) {
             try {
             output = await runSpecialistInvestigation({
               investigator, capability:task.capability,
-              question:task.question + (leads.length ? '\\nPrior task notes (unverified leads; recheck current sources):\\n' + JSON.stringify(leads).slice(0, 10000) : ''),
+              question:task.question + (strategy === 'generalists' ? '\nShared current-request evidence (unverified; reuse and verify, avoid repeated searches):\n' + JSON.stringify((orchestrationState.investigation_tasks || []).filter(t => t.task_id !== task.task_id && t.status === 'completed').map(t => ({ task_id: t.task_id, summary: t.summary, findings: t.findings }))).slice(0, 12000) : '') + (leads.length ? '\\nPrior task notes (unverified leads; recheck current sources):\\n' + JSON.stringify(leads).slice(0, 10000) : ''),
               modelConfig, registry, recordUsage, progress, evidenceReceipts,
               browserInspectionEnabled: browserInspectionEnabled === true,
               deadline
