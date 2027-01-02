@@ -484,7 +484,7 @@ async function recoverExplicitCardProposal(modelConfig, chat, finalMessage, inst
     error.costInr = usageCost?.total_inr || 0;
     throw error;
   }
-  return { cards: proposed, cost: usageCost?.total_inr || 0, cost_unknown: costUnknown };
+  return { cards: proposed, cost: usageCost?.total_inr || 0, cost_unknown: costUnknown, usage: data.usage || null };
 }
 
 function providerRequestOptions(modelConfig) {
@@ -680,6 +680,7 @@ export default async function handler(req, res) {
             cards = recovered.cards;
             await transition({ pass: 'card_validation', event: 'validated', validation: { cards_validated: true } });
             await transition({ pass: 'owner_handoff', event: 'awaiting_approval', status: 'awaiting_owner' });
+            modelPasses++;
             cost += recovered.cost;
             costUnknown ||= recovered.cost_unknown;
             return await finish('complete', {
@@ -700,9 +701,13 @@ export default async function handler(req, res) {
           cards = recovered.cards;
           await transition({ pass: 'card_validation', event: 'validated', validation: { cards_validated: true } });
           await transition({ pass: 'owner_handoff', event: 'awaiting_approval', status: 'awaiting_owner' });
-          cost += recovered.cost;
+          modelPasses++;
+            cost += recovered.cost;
           costUnknown ||= recovered.cost_unknown;
           return await finish('complete', { reply: messageText(message.content).trim() || 'I have converted your request into a structured build card. Review it below before adding it to the backlog.', cost, cost_unknown: costUnknown, cards, questions });
+        }
+        if (strategy === 'artifact' && !questions && !cards.length && /(?:create|make|draft|propose) (?:a )?build card|add (?:this|it|the card) (?:to|into) (?:the )?backlog|build card:/i.test(String([...messages].reverse().find(m => m?.role === 'user')?.content || ''))) {
+          return await finish('complete', { reply: 'No validated plan artifact was produced. No cards were saved. Please retry with a validated plan.', cost, cost_unknown: costUnknown, cards: [], questions: null });
         }
         if (messageText(message.content).trim()) return await finish('complete', { reply: messageText(message.content), cost, cost_unknown: costUnknown, cards, questions });
         if (cards.length) return await finish('complete', { reply: 'Here are the cards.', cost, cost_unknown: costUnknown, cards, questions });
