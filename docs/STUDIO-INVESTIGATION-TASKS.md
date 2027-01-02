@@ -76,3 +76,13 @@ Apply DOC-CANONICAL-001 to all knowledge writes. This registry's specific write 
 ## Draft knowledge extraction
 
 Completed and partial task findings feed the top-level, bounded `knowledge_entries` registry. Task findings remain the recoverable source; derived candidates are not duplicated inside each task record. Registry overflow does not block investigation: omitted candidates can be re-derived from task findings during retrieval. Entries remain `draft_unverified`, not approved memory, verified documentation, or proof of source contents. No automatic write to the repository or approved memory occurs. Source-version verification is still required before these drafts can be treated as verified knowledge.
+
+## Chat-card experiment (experimental)
+
+The Chat strategy selector selects workflow, generalists or artifact per request. All use the existing read-only tool gateway, provider adapters, evidence ledger, question UI, plan/card validators, card renderer and owner-controlled backlog handoff. Apply DOC-CANONICAL-001 to all reusable resources.
+
+- workflow: existing manager loop with ordered investigation, plan validation and structured card proposal.
+- generalists: the manager delegates focused objectives to interchangeable general-purpose workers using the shared read-only tool set (runtime access remains gated). Workers receive completed current-request findings and prior leads; the manager synthesises and validates the plan. Workers are invoked per delegated task, not a persistent parallel swarm.
+- artifact: the manager produces a validated plan artifact; the Studio deterministically maps its children into cards and validates the handoff. This is request-local, not durable cross-request checkpoint/resume.
+
+The response shows strategy, elapsed time, completed model passes, reported INR cost and card count. Unknown usage must not be treated as a confirmed zero. These are per-request observations, not a controlled benchmark. Use identical prompts and model settings when comparing; prior conversation, cache and provider variability can affect results. No card is added to the backlog without the owner's explicit action.
