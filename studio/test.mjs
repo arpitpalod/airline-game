@@ -1014,3 +1014,15 @@ assert.equal(replanned.plan_validated, false, 'A changed/restarted plan invalida
   assert.doesNotMatch(chatSource, /approved project-memory entries are immutable|revision draft linked by supersedes/i);
   assert.doesNotMatch(investigatorSource, /approved memory.{0,50}immutable/i);
 }
+
+ // Shared experiment contract: unknown usage must not be reported as zero.
+ {
+   const { CHAT_CARD_STRATEGIES, parseCardStrategy, summarizeCardRun } = await import('./lib/chat-card-experiment.js');
+   assert.deepEqual(CHAT_CARD_STRATEGIES, ['workflow', 'generalists', 'artifact']);
+   assert.throws(() => parseCardStrategy('unknown'));
+   const run = summarizeCardRun({ strategy: 'generalists', elapsedMs: 100, outcome: 'complete', calls: [{ input_tokens: 12, output_tokens: 3, cost_inr: 0.2 }, { input_tokens: 4, output_tokens: 2 }] });
+   assert.equal(run.input_tokens, 16);
+   assert.equal(run.cost_inr, null);
+   assert.equal(run.model_calls, 2);
+   assert.throws(() => summarizeCardRun({ strategy: 'workflow', elapsedMs: -1, outcome: 'complete' }));
+ }
